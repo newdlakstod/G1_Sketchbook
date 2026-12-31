@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daymory 화면 흐름도</title>
+<meta name="claude:search" content="Daymory 스케치북 앱의 와이어프레임 관계도와 UX 흐름 검토. 청록 바탕 위에 모든 화면과 팝업을 휴대폰 모양으로 그리고 이동 경로를 화살표로 이었다. 화면을 누르면 연결이 강조되고 번호를 누르면 해당 문제와 개선안으로 간다. 유저 플로우, 화면 맵, UX 리뷰.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat+Brush&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fffdf8,#14171b);--ink:light-dark(#1e2d4c,#e7e9e4);--soft:light-dark(#56607a,#aab0a6);--line:light-dark(#d9d2c3,#3a4148);--teal:light-dark(#006a6a,#6fc7c4)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.in{max-width:1240px;margin:auto}
+h1{font-size:clamp(30px,4.6vw,48px);line-height:1.12;margin:0 0 14px;letter-spacing:-.02em;max-width:20em}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.2;margin:0 0 8px;letter-spacing:-.01em}
+h3{font-size:19px;line-height:1.35;margin:0 0 6px}
+p{margin:0 0 10px;max-width:44em}
+.soft{color:var(--soft);font-size:14px}
+.map{background:#006a6a;color:#fff;padding-block:24px 0}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:0 max(5vw,16px) 16px}
+.bar p{margin:0;flex:1 1 300px;font-size:15px}
+button{font:600 15px Pretendard,sans-serif;min-height:44px;padding:0 18px;border:1.5px solid #fff;background:none;color:#fff;border-radius:22px;cursor:pointer}
+button[aria-pressed=true]{background:#fff;color:#006a6a}
+:focus-visible{outline:3px solid #ffbf2a;outline-offset:2px}
+#view{overflow:auto;height:min(82vh,900px);cursor:grab;border-top:1px solid #ffffff40}
+#view.fit{height:auto;overflow:hidden;cursor:default}
+#map{display:block;width:1690px;height:1690px}
+.fit #map{width:100%;height:auto}
+#map text{font-family:Pretendard,"Malgun Gothic",sans-serif}
+.node{cursor:pointer}
+.edge{transition:opacity .15s}
+.pick .edge:not(.on),.pick .node:not(.on){opacity:.22}
+.trip{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr);gap:8px 24px;padding:16px 0;border-top:1px solid var(--line);align-items:center}
+.trip b{font-size:17px}
+.trip ol{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px 22px}
+.trip li{position:relative;padding:6px 12px;border-radius:8px;border:1.5px solid var(--line);font-size:15px}
+.trip li+li::before{content:"";position:absolute;left:-16px;top:50%;width:8px;height:8px;margin-top:-5px;border:solid var(--soft);border-width:2px 2px 0 0;transform:rotate(45deg)}
+.trip li.bad{background:#ffbf2a;border-color:#ffbf2a;color:#1e2d4c;font-weight:600}
+.f{display:grid;grid-template-columns:44px minmax(0,1.15fr) minmax(0,1fr);gap:8px 24px;padding:22px 0;border-top:1px solid var(--line)}
+.f>b{width:34px;height:34px;border-radius:50%;background:#ffbf2a;color:#1e2d4c;display:grid;place-items:center;font-size:16px}
+.f p{font-size:16px}
+.fix{color:var(--ink)}.fix strong{color:var(--teal)}
+code{font-size:13px;color:var(--soft)}
+.grp{margin-top:36px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin-top:12px}
+th,td{text-align:start;padding:10px 12px 10px 0;border-top:1px solid var(--line);vertical-align:top}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:32px 48px}
+ul{margin:0;padding-inline-start:1.1em}li{margin-bottom:6px}.trip li{margin:0}
+@media(max-width:700px){.trip{grid-template-columns:minmax(0,1fr)}.f{grid-template-columns:44px minmax(0,1fr)}.f .fix{grid-column:2}table{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.edge{transition:none}}
+</style></head><body>
+<header class="band"><div class="in">
+<h1>뼈대는 단순한데, 시작과 초대와 나가기에서 길이 끊깁니다</h1>
+<p>다섯 탭에서 한두 번 만에 캔버스로 들어가는 구조는 좋습니다. 문제는 화면 사이의 연결입니다. 처음 온 사람은 만들기 버튼을 못 찾고, 친구에게 코드를 보낼 방법이 없고, 캔버스에는 나가는 표시가 없습니다.</p>
+<p class="soft">v2.22.1 코드를 읽고 정리했습니다. 세로 휴대폰 기준이며, 실제 기기에서 눌러 보며 확인한 결과는 아닙니다.</p>
+</div></header>
+
+<section class="map" aria-label="와이어프레임 관계도">
+<div class="bar"><p>화면을 누르면 이어진 길만 남습니다. 노란 번호는 아래 문제 설명으로 갑니다.</p>
+<button id="b100" aria-pressed="true">크게 보기</button><button id="bfit" aria-pressed="false">전체 보기</button></div>
+<div id="view" tabindex="0" aria-label="관계도, 끌어서 이동"><svg id="map" viewBox="0 0 1690 1690" role="group" aria-label="Daymory의 화면과 팝업이 어떻게 이어지는지 보여주는 관계도"></svg></div>
+</section>
+
+<section class="band"><div class="in">
+<h2>자주 하는 일 여섯 가지의 길</h2>
+<p>홈에서 출발했을 때의 단계입니다. 노란 칸이 막히거나 돌아가는 곳입니다.</p>
+<div id="trips"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="in">
+<h2>고칠 곳 열한 가지</h2>
+<p>번호는 관계도의 노란 번호와 같습니다. 급한 것부터 묶었습니다.</p>
+<div id="finds"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="in">
+<h2>같은 손동작인데 화면 방향마다 결과가 다릅니다</h2>
+<p>9번 문제의 자세한 내용입니다. 표지를 만졌을 때 일어나는 일을 비교했습니다.</p>
+<table><thead><tr><th>화면</th><th>한 번 탭</th><th>두 번 탭</th><th>길게 누르기</th></tr></thead><tbody>
+<tr><td>홈, 세로</td><td>캔버스 열기</td><td>없음</td><td>표지 수정</td></tr>
+<tr><td>홈, 가로</td><td>옆에서 읽기</td><td>없음</td><td>표지 수정</td></tr>
+<tr><td>List·share, 세로</td><td>캔버스 열기</td><td>없음</td><td>표지 수정</td></tr>
+<tr><td>List·share, 가로</td><td>페이지 미리보기</td><td>캔버스 열기</td><td>표지 수정</td></tr>
+</tbody></table>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="in two">
+<div><h2>그대로 두면 좋은 것</h2><ul>
+<li>탭에서 캔버스까지 한두 번이면 닿는 얕은 구조</li>
+<li>개인·공유·일기 캔버스가 같은 도구바를 쓰는 점</li>
+<li>획을 그을 때마다 자동 저장되어 저장 버튼이 필요 없는 점</li>
+<li>스케치북 삭제와 전체 지우기 전에 한 번 더 묻는 점</li>
+<li>오늘 일기만 그릴 수 있고 지난 일기는 보기만 하는 규칙</li></ul></div>
+<div><h2>9월 검토에서 이어지는 것</h2><ul>
+<li>도구 버튼의 터치 영역이 30dp로 작음</li>
+<li>다크 모드 로고와 노란 표지 제목이 잘 안 보임</li>
+<li>동기화가 실패해도 화면에 표시되지 않음</li>
+<li>앱을 새로 켤 때마다 enter를 눌러야 함</li>
+<li>제스처 설정의 Undo·Redo 이름이 ‘뒤로가기·앞으로가기’라 화면 이동과 헷갈림</li></ul></div>
+</div></section>
+
+<script>{
+const $=i=>document.getElementById(i),P='#fffdf8',G='#d9d2c3',N='#1e2d4c',K='#008484',Y='#ffbf2a',W=124,H=216;
+const X=c=>60+240*c,V=r=>80+330*r;
+const R=(x,y,w,h,r=0,f=G,s='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}" ${s}/>`;
+const C=(x,y,r,f=G,s='')=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" ${s}/>`;
+const T=(x,y,t,s=8,f=N,a='middle',e='')=>`<text x="${x}" y="${y}" font-size="${s}" fill="${f}" text-anchor="${a}" ${e}>${t}</text>`;
+const L=(d,f=N,w=1.5)=>`<path d="${d}" fill="none" stroke="${f}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const hand=(t,y=42,s=17)=>`<text x="62" y="${y}" font-size="${s}" fill="${K}" text-anchor="middle" style="font-family:'Caveat Brush',cursive">${t}</text>`;
+const grid=(n,f)=>[...Array(n).keys()].map(f).join('');
+const tab=(i,t,b)=>T(62,18,'Daymory',7,N,'middle','font-weight="800"')+hand(t)+b+L('M0 192H124',G,1)+grid(5,k=>R(12+k*22,198,11,11,3,k==i?K:G));
+const book=(x,y,w,h,f=Y)=>R(x,y,w,h,3,f)+R(x,y,w*.14,h,2,'#0000004d')+R(x+w*.26,y+h-12,w*.5,3,1,'#fffdf8');
+const pop=b=>R(0,0,W,H,12,'#c9c5bb')+b;
+const box=(y,h,t)=>R(12,y,100,h,10,P)+T(62,y+18,t,9.5,N,'middle','font-weight="700"');
+const btn=(y,a,b)=>T(30,y,a,8,'#56607a')+T(94,y,b,8,K,'middle','font-weight="700"');
+const inp=(y,t)=>R(22,y,80,18,9,'none',`stroke="${G}" stroke-width="1.5"`)+T(62,y+12,t,7.5,'#858585');
+const bar=R(6,8,90,20,8,'#fff',`stroke="${G}"`)+grid(6,k=>C(15+k*14,18,4,k==0?N:k>3?Y:G))+C(110,18,8,'#fff',`stroke="${G}"`)+L('M106 16h8M106 20h8',N,1.2);
+const doodle=(x,y,s=1)=>`<g transform="translate(${x} ${y}) scale(${s})">`+L('M4 34c10-26 24-26 30-8 6 14 16 10 22-4',K,2.5)+L('M6 46c16 6 34 4 50-4',N,2)+C(46,6,6,Y)+'</g>';
+const cal=(x,y,w,h,m)=>grid(35,k=>{const cx=x+(k%7+.5)*w/7,cy=y+(Math.floor(k/7)+.5)*h/5;return m.includes(k)?C(cx,cy,5,k==m[0]?'#e9a6ae':'#8fbfb6'):R(cx-2.5,cy-1.5,5,3,1,G)});
+const duck=`<path d="M40 118c-2-16 8-24 18-20 2-12 18-14 22-3l12 4-11 4c0 8-3 12-6 14 6 14-6 26-20 26-14 0-21-10-15-25z" fill="${K}"/><circle cx="71" cy="94" r="2" fill="${P}"/>`;
+const pages=y=>grid(9,k=>R(22+(k%3)*28,y+Math.floor(k/3)*30,24,25,3,k==0?'#fff':'#eee8da',`stroke="${k==0?K:G}" stroke-width="${k==0?2:1}"`));
+
+// id: [열, 행, 이름, 부제, 문제 번호, 그림]
+const S={
+splash:[0,0,'시작 화면','켤 때마다 enter',[],hand('daymory',44,24)+duck+R(34,160,56,20,10,K)+T(62,173,'enter',9,P)],
+login:[0,1,'로그인','Google 계정만',[],hand('daymory',44,24)+duck+R(14,160,96,20,10,K)+T(62,173,'Google 계정으로 로그인',7.5,P)],
+nick:[0,2,'별명 입력','취소하면 로그아웃',[],pop(box(66,84,'')+inp(82,'별명을 입력해주세요.')+btn(132,'취소','확인'))],
+home:[1,0,'Home','표지 넘겨 보기',[1],tab(0,'Draw your time',C(94,62,4,K)+C(108,62,4,G)+book(-14,96,26,48,'#8fbfb6')+book(34,78,56,80)+book(112,96,26,48,'#ceb9b0')+T(62,176,'책 이름',8))],
+list:[1,1,'List','내 스케치북',[1,9],tab(1,'Sketchbook list',T(94,68,'+',16,K)+L('M104 60h8M104 63.5h8M104 67h8',N,1.2)+book(16,78,42,52)+book(66,78,42,52,'#8fbfb6')+book(16,136,42,50,'#ceb9b0')+book(66,136,42,50,'#7d8fb3'))],
+share:[1,2,'share','공유 스케치북',[2],tab(2,'Draw together',T(82,68,'+',16,K)+C(97,63,3.5,'none',`stroke="${K}" stroke-width="1.5"`)+L('M100.5 63h9v3',K)+book(16,78,42,52,'#8fbfb6')+book(66,78,42,52)+T(37,142,'코드 · 날짜',7,'#56607a')+T(87,142,'코드 · 날짜',7,'#56607a'))],
+diary:[1,3,'Diary','이번 달 기록',[8],tab(3,'A piece of today',L('M100 66l8-9 3 3-8 8z',K)+T(62,84,'2026.12',12,N,'middle','font-weight="700"')+L('M20 77l-4 4 4 4M104 77l4 4-4 4')+cal(10,96,104,90,[30,3,8,9,17,22]))],
+other:[1,4,'Other','프로필·제스처·테마',[10],tab(4,'Setting',R(92,56,20,11,5.5,N)+C(106,61.5,4,P)+R(12,76,100,28,6,'#fff',`stroke="${G}"`)+C(28,90,8,'#8fbfb6')+R(42,87,36,5,2)+R(12,110,100,46,6,'#fff',`stroke="${G}"`)+grid(4,k=>C(28+k*22,133,8,k==1?N:G))+R(12,164,100,18,8,'none',`stroke="${N}"`)+T(62,176,'로그아웃',8))],
+cover:[2,0,'표지 수정','이름·색·사진·즐겨찾기',[],pop(R(10,14,104,188,12,P)+T(20,33,'★',11,Y)+T(62,32,'표지 변경',9,N,'middle','font-weight="700"')+L('M88 25h8M89.500 27.500v7h5v-7',"#b4553f")+L('M102 26l6 6M108 26l-6 6')+book(39,48,46,66)+inp(124,'이름')+C(48,162,9,'#eee8da')+C(76,162,9,'#eee8da')+C(48,162,4,K)+R(72,158,8,8,1,K)+btn(192,'취소','완료'))],
+crop:[3,0,'표지 사진 자르기','확대·이동해서 맞추기',[],R(0,0,W,H,12,N)+R(12,40,100,120,0,'#8fbfb6')+`<path d="M12 150l34-46 24 28 16-18 26 32v14H12z" fill="${K}"/>`+R(34,56,56,84,3,'none','stroke="#fff" stroke-width="2.5"')+T(30,192,'취소',9,P)+T(94,192,'적용',9,Y)],
+del:[4,0,'삭제 확인','되돌릴 수 없음',[],pop(box(64,86,'스케치북 삭제')+R(24,94,76,4,2)+R(24,103,60,4,2)+T(30,136,'취소',8,'#56607a')+T(94,136,'삭제',8,'#b4553f','middle','font-weight="700"'))],
+create:[2,1,'새 스케치북','이름·크기·종이',[],pop(R(10,22,104,172,12,P)+inp(36,'스케치북 이름 입력')+T(22,72,'종이',8,N,'start')+grid(3,k=>R(24+k*28,78,17-k*2,22,2,k==1?K:G))+T(22,116,'디스플레이',8,N,'start')+grid(3,k=>R(22+k*28,122,[24,12,18][k],16,2))+T(22,154,'배경',8,N,'start')+grid(5,k=>C(28+k*17,165,6,['#f4f0e7','#fff','#e6dcc4','#cfc5b2','#c49a6c'][k],`stroke="${k?G:K}" stroke-width="${k?1:2}"`))+btn(186,'취소','생성'))],
+canvas:[3,1,'스케치북 캔버스','15쪽, 자동 저장',[3,4,5,7],R(8,40,108,160,2,'#fff',`stroke="${G}"`)+bar+doodle(24,84,1.3)+R(84,184,28,11,5,'#00000099')+T(98,192.500,'1 / 15',7,'#fff')],
+pages:[4,1,'페이지 패널','개인·공유 공통',[6],pop(R(10,30,104,156,12,P)+T(22,50,'페이지',9.5,N,'start','font-weight="700"')+T(88,50,'‹ 1 ›',10)+pages(60)+btn(174,'취소','완료'))],
+read:[5,1,'읽기 모드','종이 넘기며 보기',[7],R(0,0,W,H,12,'#111')+R(14,44,96,128,2,'#fff')+doodle(28,78,1.2)+`<path d="M110 172L80 172Q98 160 110 136z" fill="${G}"/>`+C(18,20,9,'#555')+L('M15 17l6 6M21 17l-6 6','#fff')],
+save:[6,1,'이미지로 저장','종이째 / 투명 배경',[],pop(box(62,92,'이미지로 저장')+C(42,112,13,'#eee8da')+C(82,112,13,'#eee8da')+R(36,107,12,10,1,K)+L('M82 105c-9 11-4 14 0 14s9-3 0-14z',K)+T(30,146,'취소',8,'#56607a'))],
+join:[2,2,'만들기 / 코드 참여','공유 팝업 2종',[11],pop(box(14,86,'이름을 정해요')+inp(44,'스케치북 이름')+btn(86,'취소','만들기')+box(116,86,'초대 코드 입력')+inp(146,'초대 코드')+btn(188,'취소','참여'))],
+shared:[3,2,'공유 캔버스','각자 그리며 함께 보기',[2,3,5],R(0,0,W,106,12,'#eee8da')+R(0,14,W,92,0,'#eee8da')+R(0,106,W,110,12,'#fff')+L('M0 107H124',N,1.5)+bar+doodle(34,44,.9)+doodle(26,132,1.2)+R(36,32,52,11,5,'#00000099')+T(62,40.500,'책 이름',7,'#fff')+T(14,118,'나',8,N,'start')+R(86,91,34,11,4,'#00000099')+T(103,99.500,'2p·LIVE',7,'#fff')],
+partner:[4,2,'상대 페이지 보기','고정 또는 실시간',[],pop(R(10,30,104,156,12,P)+T(20,50,'친구의 페이지',8,N,'start','font-weight="700"')+T(92,50,'실시간',7.5,K)+pages(60)+T(94,174,'닫기',8,K))],
+host:[5,2,'호스트 넘기기','호스트만 가능',[],pop(box(64,86,'호스트 넘기기')+R(24,94,76,4,2)+R(24,103,54,4,2)+btn(136,'취소','넘기기'))],
+month:[2,3,'한 달 그림 달력','날짜마다 썸네일',[8],hand('December',34,20)+grid(35,k=>R(8+(k%7)*15.500,52+Math.floor(k/7)*29,15,28,0,[3,8,9,17,22,30].includes(k)?['#8fbfb6',Y,'#ceb9b0'][k%3]:'#fff',`stroke="${G}" stroke-width=".7"`))],
+detail:[3,3,'하루 그림','좌우로 밀어 날짜 이동',[],R(0,0,W,H,12,'#efe6d2')+doodle(22,74,1.4)+hand('2026.12.30',28,14)+C(84,198,9,'#00000066')+C(108,198,9,'#00000066')+L('M81 201l5-6',P,2)+L('M108 193v7M105 198l3 3 3-3',P,1.500)],
+save4:[4,3,'이미지로 저장','그림·투명·액자·달력',[],pop(box(62,92,'이미지로 저장')+grid(4,k=>C(26+k*24,112,10,'#eee8da')+R(22+k*24,108,8,8,k==1?4:1,k==3?Y:K))+T(30,146,'취소',8,'#56607a'))],
+sticker:[5,3,'달력 스티커 배치','끌어 옮기고 크기 조절',[],R(0,0,W,H,12,'#efe6d2')+doodle(20,50,1.3)+C(16,18,8,'#00000066')+C(108,18,8,'#00000066')+R(34,122,60,56,3,'#fffdf8cc',`stroke="${K}" stroke-dasharray="3 2"`)+cal(37,132,54,42,[16])+R(99,140,3,18,1.5,N)+R(55,184,18,3,1.5,N)],
+stset:[6,3,'달력 설정','글꼴·크기·색·배경',[],pop(R(10,24,104,168,12,P)+R(40,36,44,34,3,'#eee8da')+grid(3,k=>C(40+k*22,86,8,k?'#eee8da':N))+T(40,89,'Y',8,P)+T(62,89,'M',8)+T(84,89,'D',8)+R(24,106,76,4,2)+C(60,108,6,K)+grid(3,k=>R(20+k*29,124,25,14,7,'#eee8da'))+R(22,152,40,4,2)+R(82,148,20,11,5.500,K)+R(22,172,40,4,2)+R(82,168,20,11,5.500,G))],
+dcanvas:[3,4,'일기 캔버스','오늘 하루 한 장',[3,4,5],R(0,0,W,H,12,'#fff')+bar+doodle(22,82,1.4)],
+pal:[4,4,'팔레트','세 캔버스 공통',[],pop(R(12,40,100,128,12,P)+grid(21,k=>C(23+(k%7)*13,64+Math.floor(k/7)*20,5,[K,Y,'#b4553f',N,'#8fbfb6','#ceb9b0','#858585'][(k*3+Math.floor(k/7))%7]))+R(26,134,72,18,9,'#eee8da')+T(62,146,'라이브러리 관리',8))],
+lib:[5,4,'색상 라이브러리','최대 3개 선택, 7색 편집',[],pop(R(10,30,104,156,12,P)+T(62,50,'라이브러리',9.500,N,'middle','font-weight="700"')+grid(4,k=>R(20,62+k*28,9,9,2,k<3?K:G)+grid(7,j=>C(42+j*10,67+k*28,4,[Y,K,'#b4553f',N,'#8fbfb6','#ceb9b0','#858585'][(j+k*2)%7]))))],
+eye:[6,4,'사진에서 색 뽑기','확대하고 눌러서 선택',[],R(0,0,W,H,12,N)+R(0,30,W,138,0,'#8fbfb6')+`<path d="M0 168V128l40-44 30 36 22-20 32 34v34z" fill="${K}"/>`+C(74,92,18,Y,'stroke="#fff" stroke-width="3"')+grid(7,k=>C(17+k*15,190,5.500,[Y,K,'#b4553f',P,'#8fbfb6','#ceb9b0','#858585'][k]))]
+};
+// 이동: [출발, 도착, 꺾이는 점들, 이름, 이름 위치(x,y), 정렬]
+const m=r=>V(r)+107,rt=c=>X(c)+W,go=(a,b,t,k=S[a][0],r=S[a][1])=>[a,b,[[rt(k),m(r)],[X(S[b][0]),m(r)]],t,(rt(k)+X(S[b][0]))/2,m(r)-9];
+const E=[
+['splash','home',[[rt(0),m(0)],[X(1)-22,m(0)]],'로그인 상태',231,m(0)-9],
+['splash','login',[[X(0)+62,V(0)+260],[X(0)+62,V(1)]],'처음',X(0)+72,V(0)+296,'start'],
+['login','home',[[rt(0),m(1)],[X(1)-22,m(1)]],'기존 사용자',231,m(1)-9],
+['login','nick',[[X(0)+62,V(1)+260],[X(0)+62,V(2)]],'별명 없음',X(0)+72,V(1)+296,'start'],
+['nick','home',[[rt(0),m(2)],[X(1)-22,m(2)]],'확인',231,m(2)-9],
+['other','login',[[X(1),m(4)],[26,m(4)],[26,m(1)],[X(0),m(1)]],'로그아웃',150,m(4)-9],
+go('home','cover','길게 누르기'),go('cover','crop','사진 고르기'),
+['cover','del',[[rt(2),V(0)+24],[rt(2)+34,V(0)+24],[rt(2)+34,54],[X(4)+62,54],[X(4)+62,V(0)]],'휴지통',X(3)+62,46],
+['home','canvas',[[rt(1),V(0)+190],[466,V(0)+190],[466,356],[X(3)+36,356],[X(3)+36,V(1)]],'표지 탭',X(2)+W+58,350],
+go('list','create','+'),go('create','canvas','생성'),
+['list','canvas',[[rt(1),V(1)+36],[466,V(1)+36],[466,386],[X(3)+88,386],[X(3)+88,V(1)]],'표지 탭',X(2)+62,380],
+go('canvas','pages','페이지'),
+['canvas','read',[[rt(3),V(1)+36],[rt(3)+30,V(1)+36],[rt(3)+30,376],[X(5)+62,376],[X(5)+62,V(1)]],'화면 메뉴 → 읽기',X(4)+62,369],
+['canvas','save',[[X(5)+62,376],[X(6)+62,376],[X(6)+62,V(1)]],'화면 메뉴 → 저장',X(6)-58,369],
+go('share','join','+ / 열쇠'),go('join','shared','성공'),
+['share','shared',[[rt(1),V(2)+36],[466,V(2)+36],[466,712],[X(3)+62,712],[X(3)+62,V(2)]],'표지 탭',X(2)+62,705],
+['shared','pages',[[rt(3),V(2)+36],[rt(3)+34,V(2)+36],[rt(3)+34,V(1)+184],[X(4),V(1)+184]],'페이지',rt(3)+42,V(1)+290,'start'],
+go('shared','partner','쪽 배지 탭'),
+['shared','host',[[rt(3),V(2)+190],[rt(3)+34,V(2)+190],[rt(3)+34,V(2)+282],[X(5)-40,V(2)+282],[X(5)-40,m(2)],[X(5),m(2)]],'상대 칸 길게 누르기',X(4)+62,V(2)+275],
+go('diary','month','달력 탭'),go('month','detail','날짜 탭'),go('detail','save4','저장'),go('save4','sticker','달력'),go('sticker','stset','길게 누르기'),
+['diary','dcanvas',[[rt(1),V(3)+190],[466,V(3)+190],[466,V(3)+282],[X(3)+26,V(3)+282],[X(3)+26,V(4)]],'오늘 그리기',X(2)+W+58,V(3)+275],
+['detail','dcanvas',[[X(3)+96,V(3)+260],[X(3)+96,V(4)]],'오늘만 그리기',X(3)+106,V(3)+296,'start'],
+go('dcanvas','pal','팔레트'),go('pal','lib','관리'),go('lib','eye','이미지에서')
+];
+const lab=(x,y,t,a='middle')=>`<text x="${x}" y="${y}" font-size="13.500" font-weight="600" fill="#fff" text-anchor="${a}" stroke="#006a6a" stroke-width="5" paint-order="stroke" stroke-linejoin="round">${t}</text>`;
+$('map').innerHTML=`<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#fff"/></marker>
+<clipPath id="ph"><rect width="${W}" height="${H}" rx="12"/></clipPath></defs>
+<rect x="${X(1)-22}" y="${V(0)-32}" width="${W+44}" height="${330*4+H+82}" rx="22" fill="#ffffff1c" stroke="#ffffff70" stroke-dasharray="5 5"/>
+<text x="${X(1)+62}" y="${V(0)-44}" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">하단 탭, 서로 바로 이동</text>`
++E.map(([a,b,p,t,x,y,al])=>`<g class="edge" data-a="${a}" data-b="${b}"><polyline points="${p.map(q=>q.join()).join(' ')}" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" marker-end="url(#ar)"/>${lab(x,y,t,al)}</g>`).join('')
++Object.entries(S).map(([id,[c,r,n,s,f,d]])=>`<g class="node" id="n-${id}" data-id="${id}" tabindex="0" role="button" aria-label="${n}, ${s}" transform="translate(${X(c)} ${V(r)})"><rect width="${W}" height="${H}" rx="12" fill="${P}"/><g clip-path="url(#ph)">${d}</g><rect width="${W}" height="${H}" rx="12" fill="none" stroke="${N}" stroke-width="2.5"/>
+<text x="62" y="${H+20}" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">${n}</text><text x="62" y="${H+38}" font-size="13" fill="#d6ecea" text-anchor="middle">${s}</text>
+${f.map((k,i)=>`<a href="#f${k}" aria-label="문제 ${k}번 보기"><circle cx="${W-6-i*27}" cy="${f.length>2?H-18:0}" r="12.500" fill="${Y}" stroke="${N}" stroke-width="2"/><text x="${W-6-i*27}" y="${f.length>2?H-13:5}" font-size="14" font-weight="800" fill="${N}" text-anchor="middle">${k}</text></a>`).join('')}</g>`).join('');
+
+const trips=[
+['첫 스케치북 만들기',['홈: “List에서 만드세요”|1','List: “홈에서 만드세요”|1','작은 + 버튼','이름·크기·종이','캔버스']],
+['그리던 책 이어서 그리기',['표지 탭','항상 1쪽에서 열림|1','페이지 패널','그리던 쪽']],
+['완성한 책 감상하기',['표지 탭','캔버스(편집 상태)|1','화면 메뉴','읽기 모드']],
+['친구와 함께 그리기',['share 탭','만들기','이름','코드를 직접 옮겨 적기|1','친구가 코드 입력']],
+['오늘 일기 쓰기',['Diary 탭','연필 버튼','캔버스']],
+['지난 일기 보기',['Diary 탭','날짜를 눌러도 달력이 열림|1','날짜 다시 탭','하루 그림']]];
+$('trips').innerHTML=trips.map(([n,s])=>`<div class="trip"><b>${n}</b><ol>${s.map(t=>{const[a,b]=t.split('|');return`<li${b?' class="bad"':''}>${a}</li>`}).join('')}</ol></div>`).join('');
+
+const F=[
+['먼저 고칠 것',[
+[1,'만들기 안내가 서로를 가리킵니다','빈 홈은 List 탭으로, 빈 List는 홈으로 보냅니다. 홈에는 만들기 버튼이 없습니다. 홈의 공유 화면도 List로 보내지만, 공유 책은 share 탭에서만 만들 수 있습니다.','빈 화면마다 그 자리에서 바로 만드는 버튼을 둡니다. 공유 쪽에는 만들기와 코드 입력을 함께 둡니다.','MainScreen.kt · SketchbookScreens.kt'],
+[10,'계정을 바꾸면 앞사람 그림이 새 계정에 올라갑니다','로그아웃해도 기기의 스케치북·일기·별명이 남습니다. 다른 계정으로 로그인하면 동기화가 이를 새 계정의 자료로 보고 올립니다. 로그아웃 전에 묻지도 않습니다.','기기 자료에 계정을 표시해 계정별로 나누고, 로그아웃 전에 한 번 확인합니다. 두 계정으로 재현해 보는 것이 먼저입니다.','RootViewModel.kt · BackupSync.kt'],
+[5,'실행 취소한 결과가 제대로 저장되지 않습니다','실행 취소는 저장 신호를 보내지 않습니다. 공유에서는 상대 화면에 지운 선이 남습니다. 일기에서는 달력 그림만 바뀌고 편집용 파일은 그대로라, 다시 열면 지운 선이 돌아옵니다. 개인 책은 나가거나 쪽을 넘길 때 저장됩니다.','실행 취소와 다시 실행도 획을 그은 것과 똑같이 저장·공유 신호를 보냅니다.','BrushView.kt:471 · DiaryScreens.kt'],
+[2,'초대 코드를 보낼 방법이 없습니다','코드는 표지의 작은 글씨와 빈 상대 칸에만 나옵니다. 복사나 공유 버튼이 없고, 한 명이 들어오면 캔버스에서 코드가 사라져 다음 사람을 부르기 어렵습니다.','만든 직후 코드와 ‘보내기’ 버튼을 보여주고, 공유 캔버스의 화면 메뉴에 ‘초대’를 둡니다.','SharedBookScreen.kt']]],
+['다음에 고칠 것',[
+[4,'휴대폰에서 실행 취소가 도구바 끝에 숨어 있습니다','폭 360dp 휴대폰에서 도구바는 약 275dp만 보이는데, 실행 취소는 약 760dp 지점에 있습니다. 옆으로 여러 번 밀어야 합니다. 대신할 손가락 제스처도 처음에는 모두 꺼져 있습니다.','실행 취소·다시 실행을 도구바의 고정 자리로 옮기거나, 두 손가락 탭을 실행 취소로 기본 설정합니다.','BrushControls.kt · SessionStore.kt'],
+[7,'책이 늘 1쪽, 편집 상태로 열립니다','15쪽짜리 책인데 마지막으로 보던 쪽을 기억하지 않습니다. 세로 화면에서는 읽기 모드도 캔버스 안 메뉴에서만 들어갑니다.','책마다 마지막 쪽을 기억합니다. 홈에서 고른 책 아래에는 ‘읽기’와 ‘그리기’를 나란히 둡니다.','RootViewModel.kt'],
+[6,'페이지 순서의 ‘취소’가 취소하지 않습니다','끌어 놓는 순간 순서가 저장됩니다. 아래의 취소와 완료는 둘 다 창만 닫습니다.','완료를 눌렀을 때만 저장하거나, 취소를 없애고 ‘닫기’ 하나만 둡니다.','PagePanel.kt'],
+[3,'캔버스에 나가는 표시가 없습니다','세 캔버스 모두 시스템 뒤로가기로만 나갑니다. 공유와 일기는 내비게이션 바까지 숨깁니다. 화면을 넓히려고 일부러 뺀 버튼이라 되살리기보다 단서만 더하는 편이 맞습니다.','오른쪽 위 화면 메뉴에 ‘나가기’를 추가합니다. 캔버스 면적은 줄지 않습니다.','BrushControls.kt']]],
+['다듬을 것',[
+[8,'날짜를 눌렀는데 그 날짜가 열리지 않습니다','Diary 탭의 달력은 전체가 버튼 하나라 어느 날을 눌러도 한 달 달력이 열립니다. 세로의 한 달 달력에는 이전·다음 달 버튼과 뒤로 버튼도 없습니다.','그림이 있는 날은 바로 하루 그림으로 보냅니다. 한 달 달력에는 좌우 화살표를 둡니다.','DiaryScreens.kt'],
+[9,'가로로 돌리면 탭의 뜻이 바뀝니다','List에서 세로는 한 번 탭하면 열리지만, 가로는 두 번 탭해야 열립니다. 자세한 비교는 아래 표에 있습니다.','가로에서 고른 책 위에 ‘열기’를 글자로 보여줍니다. 지금은 작은 아이콘뿐입니다.','SketchbookScreens.kt'],
+[11,'참여한 책이 모두 같은 이름입니다','코드로 들어가면 원래 이름과 상관없이 ‘공유 스케치북’으로 저장됩니다. 여러 개면 구분하기 어렵습니다.','만든 사람이 정한 이름을 세션에 함께 저장하고 가져옵니다.','SketchbookScreens.kt · ShareRepository.kt']]]];
+$('finds').innerHTML=F.map(([g,a])=>`<div class="grp"><h2 style="font-size:22px">${g}</h2>${a.map(([n,t,p,x,c])=>`<article class="f" id="f${n}"><b>${n}</b><div><h3>${t}</h3><p>${p}</p></div><div class="fix"><p><strong>제안.</strong> ${x}</p><code>${c}</code></div></article>`).join('')}</div>`).join('');
+
+const v=$('view'),sv=$('map');let moved=false,d=null;
+const mode=f=>{v.classList.toggle('fit',f);$('bfit').setAttribute('aria-pressed',f);$('b100').setAttribute('aria-pressed',!f)};
+$('bfit').onclick=()=>mode(true);$('b100').onclick=()=>mode(false);
+v.addEventListener('pointerdown',e=>{moved=false;if(e.pointerType=='mouse'&&!v.classList.contains('fit'))d=[e.clientX,e.clientY,v.scrollLeft,v.scrollTop]});
+addEventListener('pointermove',e=>{if(!d)return;const x=e.clientX-d[0],y=e.clientY-d[1];if(Math.abs(x)+Math.abs(y)>5)moved=true;v.scrollLeft=d[2]-x;v.scrollTop=d[3]-y});
+addEventListener('pointerup',()=>d=null);
+sv.addEventListener('dragstart',e=>e.preventDefault());
+let cur=null;
+const pick=id=>{cur=cur==id?null:id;sv.classList.toggle('pick',!!cur);const on=new Set([cur]);
+sv.querySelectorAll('.edge').forEach(e=>{const o=e.dataset.a==cur||e.dataset.b==cur;e.classList.toggle('on',o);if(o){on.add(e.dataset.a);on.add(e.dataset.b)}});
+sv.querySelectorAll('.node').forEach(n=>n.classList.toggle('on',on.has(n.dataset.id)))};
+sv.addEventListener('click',e=>{if(moved){e.preventDefault();return}if(e.target.closest('a'))return;const n=e.target.closest('.node');pick(n?n.dataset.id:cur)});
+sv.addEventListener('keydown',e=>{const n=e.target.closest('.node');if(n&&!e.target.closest('a')&&(e.key=='Enter'||e.key==' ')){e.preventDefault();pick(n.dataset.id)}});
+}</script></body></html>
