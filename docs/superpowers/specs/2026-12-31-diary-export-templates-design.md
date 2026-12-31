@@ -3,6 +3,7 @@
 - 날짜: 2026-12-31
 - 상태: 사용자 검토 대기 (앱 코드 없음)
 - 시안: `docs/reviews/2026-12-31-diary-templates.png` (같은 이름의 `.figcraft`)
+- 앱 화면 목업: `docs/reviews/2026-12-31-diary-templates-app-mockup.png` (같은 이름의 `.figcraft`)
 
 ## 목표
 
