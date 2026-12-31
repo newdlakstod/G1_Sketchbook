@@ -72,10 +72,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -92,7 +91,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.g1.sketchbook.brush.GestureAction
@@ -101,6 +99,7 @@ import com.g1.sketchbook.sketchbook.Catalog
 import com.g1.sketchbook.sketchbook.DefaultSketchbookCoverColor
 import com.g1.sketchbook.sketchbook.Sketchbook
 import com.g1.sketchbook.sketchbook.SketchbookCover
+import com.g1.sketchbook.sketchbook.HomeCoverShape
 import com.g1.sketchbook.sketchbook.SketchbookCoverShape
 import com.g1.sketchbook.sketchbook.SketchbookRepository
 import com.g1.sketchbook.sketchbook.decodeCoverBitmap
@@ -460,11 +459,11 @@ private fun HomeCarousel(
                                 val far = kotlin.math.abs(d)
                                 val near = d.coerceIn(-1f, 1f)
                                 val rest = d - near
-                                // 멀어질수록 뒤로 물러나 작아 보인다(보는 거리 900dp 기준).
-                                val size = 900f / (900f + 150f * kotlin.math.abs(near) + 60f * kotlin.math.abs(rest))
+                                // 옆 책은 10% 작고, 그 바깥 책은 조금씩 더 작아진다.
+                                val size = (1f - 0.1f * kotlin.math.abs(near)) * 900f / (900f + 60f * kotlin.math.abs(rest))
                                 scaleX = size
                                 scaleY = size
-                                rotationY = -52f * near
+                                rotationY = -38f * near
                                 cameraDistance = 12.5f * density
                                 translationX = ((near * 122f + rest * 62f) * size).dp.toPx() - d * step.toPx()
                                 alpha = (3.5f - far).coerceIn(0f, 1f)
@@ -482,19 +481,21 @@ private fun HomeCarousel(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        // 그림자는 하나만 — 예전의 두께 표현(어긋난 색 두 겹)은 책이 돌아가면 겹겹이 보여 뺐다.
-                        // 옆 책의 그림자는 가운데 책보다 옅게 해서 책끼리 겹치는 자리가 지저분하지 않게 한다.
-                        Box(Modifier.width(w).height(h).coverShadow { 1f - 0.65f * kotlin.math.abs(away(step.toPx())).coerceAtMost(1f) }) {
-                            SketchbookCover(
-                                modifier = Modifier.width(w).height(h).onGloballyPositioned { placed[0] = it },
-                                coverColor = stackColor,
-                                coverImage = cover?.let { androidx.compose.ui.graphics.painter.BitmapPainter(it) },
-                            ) {
-                                if (book.shared) {
-                                    Text("🤝", fontSize = 15.sp, modifier = Modifier.align(Alignment.TopEnd)
-                                        .padding(8.dp).background(Color(0x33000000), CircleShape).padding(horizontal = 4.dp, vertical = 2.dp))
-                                }
+                        SketchbookCover(
+                            modifier = Modifier.width(w).height(h).onGloballyPositioned { placed[0] = it }
+                                .shadow(12.dp, HomeCoverShape),
+                            coverColor = stackColor,
+                            coverImage = cover?.let { androidx.compose.ui.graphics.painter.BitmapPainter(it) },
+                            shape = HomeCoverShape,
+                        ) {
+                            if (book.shared) {
+                                Text("🤝", fontSize = 15.sp, modifier = Modifier.align(Alignment.TopEnd)
+                                    .padding(8.dp).background(Color(0x33000000), CircleShape).padding(horizontal = 4.dp, vertical = 2.dp))
                             }
+                            // 옆으로 밀려난 책은 검정 22%까지 어두워진다.
+                            Box(Modifier.matchParentSize().drawBehind {
+                                drawRect(Color.Black, alpha = 0.22f * kotlin.math.abs(away(step.toPx())).coerceAtMost(1f))
+                            })
                         }
                     }
                 }
@@ -534,20 +535,6 @@ private fun HomeCarousel(
             }
             Spacer(Modifier.height(4.dp))
         }
-    }
-}
-
-/** 표지 그림자 — Modifier.shadow의 그림자는 돌리거나 줄인 레이어 안에서 잘려 보여서(2026-08-29 리포트)
- *  옅은 사각형을 겹쳐 직접 그린다. 표지와 함께 돌아간다. */
-private fun Modifier.coverShadow(strength: Density.() -> Float) = drawBehind {
-    val u = 1.dp.toPx()
-    val alpha = 0.02f * strength()
-    for (i in 1..9) {
-        val spread = i * 1.5f * u
-        drawRoundRect(
-            Color.Black, Offset(-spread, 6 * u - spread), Size(size.width + 2 * spread, size.height + 2 * spread),
-            CornerRadius(10 * u + spread), alpha = alpha,
-        )
     }
 }
 

@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.g1.sketchbook.sketchbook.Sketchbook
 import com.g1.sketchbook.sketchbook.SketchbookCover
-import com.g1.sketchbook.sketchbook.SketchbookCoverShape
+import com.g1.sketchbook.sketchbook.HomeCoverShape
 import com.g1.sketchbook.sketchbook.SketchbookRepository
 import com.g1.sketchbook.sketchbook.bgDrawable
 import com.g1.sketchbook.brush.ToolbarDock
@@ -197,7 +197,7 @@ fun BookOpeningOverlay(state: BookOpening) {
         ) {
             Box(
                 Modifier.matchParentSize().graphicsLayer {
-                    shape = RoundedCornerShape(topEnd = 14.dp * (1f - grow()), bottomEnd = 14.dp * (1f - grow()))
+                    shape = RoundedCornerShape(6.dp * (1f - grow()))
                     clip = true
                 }.background(PaperColor),
             ) {
@@ -213,9 +213,9 @@ fun BookOpeningOverlay(state: BookOpening) {
                 },
             ) {
                 if (inside) {
-                    Box(Modifier.matchParentSize().clip(SketchbookCoverShape).background(lerp(opened.color, Color.White, 0.45f)))
+                    Box(Modifier.matchParentSize().clip(HomeCoverShape).background(lerp(opened.color, Color.White, 0.45f)))
                 } else {
-                    SketchbookCover(Modifier.matchParentSize(), opened.color, opened.photo?.let { BitmapPainter(it) })
+                    SketchbookCover(Modifier.matchParentSize(), opened.color, opened.photo?.let { BitmapPainter(it) }, HomeCoverShape)
                 }
             }
         }
