@@ -75,6 +75,20 @@ fun ReadModeScreen(
     }
 }
 
+/** 홈·목록의 표지 수정 창에서 "읽기"로 바로 들어오는 전체화면 — 마지막으로 보던 쪽부터 펼치고,
+ *  닫을 때 보던 쪽을 기억한다(2026-12-31). */
+@Composable
+fun ReadBookScreen(bookId: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val repo = remember(context) { SketchbookRepository(context) }
+    val book = remember(bookId) { repo.get(bookId) }
+    if (book == null) { androidx.compose.runtime.LaunchedEffect(Unit) { onBack() }; return }
+    ReadModeScreen(
+        repo = repo, book = book, startPage = repo.lastPage(bookId),
+        onClose = { page -> repo.setLastPage(bookId, page); onBack() },
+    )
+}
+
 /** 페이지 커얼 뷰어의 공통 핵심 — 전체화면 모달([ReadModeScreen])과 홈 화면 가로모드의 읽기 패널
  *  (MainScreen.kt의 HomeReadingPane) 양쪽이 공유한다. 뒤로가기/닫기 버튼/제스처 제외 영역처럼
  *  "전체화면 모달"에만 해당하는 것은 여기 없고 호출부가 각자 갖춘다. */

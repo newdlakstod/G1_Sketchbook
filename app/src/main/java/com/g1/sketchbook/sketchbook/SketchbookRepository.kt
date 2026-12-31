@@ -116,6 +116,11 @@ class SketchbookRepository(private val context: Context) {
         save(list().map { if (it.id == id) it.copy(fav = !it.fav, updatedAt = System.currentTimeMillis()) else it })
     }
 
+    /** 이 기기에서 마지막으로 본 페이지 — 다시 열 때 그 쪽부터 보여준다. 기기마다 다른 게 자연스러워
+     *  클라우드 백업에는 올리지 않고, 책의 updatedAt도 건드리지 않는다(2026-12-31). */
+    fun lastPage(id: String): Int = prefs.getInt(LAST_PAGE_PREFIX + id, 0)
+    fun setLastPage(id: String, page: Int) { prefs.edit().putInt(LAST_PAGE_PREFIX + id, page).apply() }
+
     /** 표지 길게 눌러 수정하기 — 이름만 바꾼다(사이즈·종이 재질은 이미 그려둔 페이지에 쓰이므로 제외). */
     fun rename(id: String, name: String) {
         save(list().map { if (it.id == id) it.copy(name = name.ifBlank { it.name }, updatedAt = System.currentTimeMillis()) else it })
@@ -123,6 +128,7 @@ class SketchbookRepository(private val context: Context) {
 
     fun delete(id: String) {
         save(list().filter { it.id != id })
+        prefs.edit().remove(LAST_PAGE_PREFIX + id).apply()
         File(root, id).deleteRecursively()
     }
 
@@ -247,5 +253,8 @@ class SketchbookRepository(private val context: Context) {
         return (1..6).map { a[Random.nextInt(a.length)] }.joinToString("")
     }
 
-    companion object { private const val KEY = "books" }
+    companion object {
+        private const val KEY = "books"
+        private const val LAST_PAGE_PREFIX = "last_page_"
+    }
 }

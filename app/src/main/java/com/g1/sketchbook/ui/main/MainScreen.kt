@@ -120,7 +120,11 @@ fun MainScreen(
     /** 목록/공유 탭 3열 페이지 썸네일 더블탭 전용 — 그 페이지를 펼친 채로 바로 스케치 모드에 들어간다.
      *  안 넘기면(프리뷰 등) 그냥 onOpenBook으로 대체(페이지 지정 없이 열림). */
     onOpenBookAtPage: (String, Int) -> Unit = { id, _ -> onOpenBook(id) },
+    /** 표지 수정 창의 "읽기" — 읽기모드로 바로 연다. */
+    onReadBook: (String) -> Unit = {},
     onOpenDiary: (String) -> Unit,
+    /** 일기 달력에서 날짜를 탭했을 때 — 그날을 바로 연다. */
+    onOpenCalendarDay: (String) -> Unit = {},
     onOpenCalendar: (Int, Int) -> Unit,
     previewBooks: List<Sketchbook>? = null,
     previewDiaryDates: Set<String>? = null,
@@ -129,6 +133,7 @@ fun MainScreen(
         when (tab) {
             0 -> HomeTab(
                 onOpenBook = onOpenBook,
+                onReadBook = onReadBook,
                 nickname = nickname,
                 onGoToShareTab = { onTab(2) },
                 myUid = myUid,
@@ -136,17 +141,18 @@ fun MainScreen(
                 previewBooks = previewBooks,
             )
             1 -> com.g1.sketchbook.sketchbook.SketchbookTab(
-                nickname = nickname, myUid = myUid, onOpenBook = onOpenBook, onOpenBookAtPage = onOpenBookAtPage,
+                nickname = nickname, myUid = myUid, onOpenBook = onOpenBook, onOpenBookAtPage = onOpenBookAtPage, onReadBook = onReadBook,
                 syncGeneration = syncGeneration,
                 previewBooks = previewBooks,
             )
             2 -> com.g1.sketchbook.sketchbook.SketchbookTab(
-                nickname = nickname, myUid = myUid, onOpenBook = onOpenBook, onOpenBookAtPage = onOpenBookAtPage,
+                nickname = nickname, myUid = myUid, onOpenBook = onOpenBook, onOpenBookAtPage = onOpenBookAtPage, onReadBook = onReadBook,
                 initialShowShared = true, syncGeneration = syncGeneration,
                 previewBooks = previewBooks,
             )
             3 -> com.g1.sketchbook.diary.DiaryCalendarScreen(
                 onOpenDiary = onOpenDiary,
+                onOpenDay = onOpenCalendarDay,
                 onOpenCalendar = onOpenCalendar,
                 previewMarkedDates = previewDiaryDates,
             )
@@ -159,6 +165,7 @@ fun MainScreen(
 @Composable
 private fun HomeTab(
     onOpenBook: (String) -> Unit,
+    onReadBook: (String) -> Unit,
     nickname: String,
     onGoToShareTab: () -> Unit,
     myUid: String,
@@ -308,6 +315,7 @@ private fun HomeTab(
             },
             onToggleFav = { repo?.let { r -> com.g1.sketchbook.sketchbook.toggleFavSynced(scope, r, backup, myUid, current.id) }; refresh++ },
             onDelete = { editing = null; pendingDelete = current },
+            onRead = { editing = null; onReadBook(current.id) },
         )
     }
 }

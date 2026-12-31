@@ -31,6 +31,7 @@ private fun EditCoverPreview() {
             onCancel = {},
             onSave = { name, _, _, newColor -> book = book.copy(name = name, coverColor = newColor) },
             onToggleFav = { book = book.copy(fav = !book.fav) },
+            onRead = {},
             onDelete = {},
         )
     }

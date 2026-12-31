@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -87,6 +88,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -400,10 +403,11 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
 // ---------------- 일기달력 (browse past diaries) ----------------
 
 /** Slide 2 — calendar tab: huge month title, edit/prev/next, and an airy (borderless) month grid.
- *  Tapping the grid opens the clean full-screen calendar (slides 3/4). */
+ *  Tapping a day opens that day; the calendar button opens the full-screen month (slides 3/4). */
 @Composable
 fun DiaryCalendarScreen(
     onOpenDiary: (String) -> Unit,
+    onOpenDay: (String) -> Unit = {},
     onOpenCalendar: (Int, Int) -> Unit,
     previewMarkedDates: Set<String>? = null,
 ) {
@@ -421,6 +425,9 @@ fun DiaryCalendarScreen(
     com.g1.sketchbook.ui.main.MainTabPage(
         title = "A piece of today",
         actions = {
+            IconButton(onClick = { onOpenCalendar(year, month) }) {
+                Icon(Icons.Filled.CalendarMonth, "그림으로 한 달 보기", modifier = Modifier.size(Dimens.Calendar.editIcon))
+            }
             IconButton(onClick = { onOpenDiary(today) }) {
                 Icon(
                     com.g1.sketchbook.brush.IconDrawLine, "오늘 일기 그리기",
@@ -452,7 +459,7 @@ fun DiaryCalendarScreen(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         )
         Spacer(Modifier.height(Dimens.Calendar.titleGap))
-        AiryCalendar(year, month, marked, today, onTap = { onOpenCalendar(year, month) }, Modifier.weight(1f).fillMaxWidth())
+        AiryCalendar(year, month, marked, today, onDay = onOpenDay, Modifier.weight(1f).fillMaxWidth())
     }
 }
 
@@ -511,10 +518,10 @@ private fun monthCells(year: Int, month: Int): List<Int> {
 
 /** Airy borderless month: today wears a pink disc, days with a diary get a dot below the number. */
 @Composable
-private fun AiryCalendar(year: Int, month: Int, marked: Set<String>, today: String, onTap: () -> Unit,
+private fun AiryCalendar(year: Int, month: Int, marked: Set<String>, today: String, onDay: (String) -> Unit,
                          modifier: Modifier = Modifier) {
     val cells = remember(year, month) { monthCells(year, month) }
-    Column(modifier.bounceClick { onTap() }) {
+    Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
             WeekHeaders.forEach { wd ->
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -539,7 +546,8 @@ private fun AiryCalendar(year: Int, month: Int, marked: Set<String>, today: Stri
                                 hasDiary -> DiaryDot
                                 else -> null
                             }
-                            Box(Modifier.size(Dimens.Calendar.todayDisc), contentAlignment = Alignment.Center) {
+                            // 숫자뿐 아니라 칸 전체가 눌린다 — 휴대폰에서도 손가락으로 고르기 쉽게.
+                            Box(Modifier.fillMaxSize().bounceClick { onDay(date) }, contentAlignment = Alignment.Center) {
                                 circleColor?.let { Box(Modifier.size(Dimens.Calendar.todayDisc).shadow(4.dp, CircleShape).background(it)) }
                                 Text("$day", fontFamily = Cavorting, fontSize = Dimens.Calendar.daySp, color = MaterialTheme.colorScheme.onSurface)
                             }
@@ -562,7 +570,8 @@ fun CleanCalendarScreen(
     /** 오늘 날짜에 아직 일기가 없을 때 상세 화면에 뜨는 "오늘 그리기 시작" 버튼에서 호출 —
      *  DiaryEditorScreen을 열어 바로 스케치모드로 들어간다(2026-08-29). */
     onOpenDiary: (String) -> Unit = {},
-    previewDetailDate: String? = null,
+    /** 이 날짜의 상세를 처음부터 보여준다(달력에서 날짜를 바로 탭해 들어온 경우). 이때는 뒤로가기가 한 번에 나간다. */
+    initialDate: String? = null,
     previewMode: Boolean = false,
     previewBitmap: Bitmap? = null,
 ) {
@@ -579,7 +588,7 @@ fun CleanCalendarScreen(
         if (repo != null) thumbs = withContext(Dispatchers.IO) { buildThumbs(repo, curYear, curMonth) }
     }
     // null = (세로 전용) 달력만 보이는 상태. 가로에선 null이어도 오늘 날짜를 우측에 띄운다.
-    var detailDate by remember(previewDetailDate) { mutableStateOf(previewDetailDate) }
+    var detailDate by remember(initialDate) { mutableStateOf(initialDate) }
     fun navigate(newDate: String) {
         detailDate = newDate
         val parts = newDate.split("-")
@@ -587,7 +596,14 @@ fun CleanCalendarScreen(
         curMonth = parts[1].toInt() - 1
     }
 
-    BackHandler { if (!landscape && detailDate != null) detailDate = null else onBack() }
+    fun moveMonth(delta: Int) {
+        val m = curYear * 12 + curMonth + delta
+        curYear = m / 12
+        curMonth = m % 12
+    }
+    val goBack = { if (!landscape && detailDate != null && initialDate == null) detailDate = null else onBack() }
+
+    BackHandler { goBack() }
 
     if (landscape) {
         Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -598,10 +614,15 @@ fun CleanCalendarScreen(
             ) {
                 // 가로는 연·월을 한 줄로 붙여서(세로처럼 두 줄로 쌓지 않고) 위쪽에 남는 높이를
                 // 최소화 — 그만큼 아래 썸네일 달력이 커진다(2026-08-29, 재요청).
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.Bottom) {
-                    Text(MonthNames[curMonth], fontFamily = Cavorting, fontSize = Dimens.CleanCalendar.landscapeMonthSp, maxLines = 1)
-                    Spacer(Modifier.width(6.dp))
-                    Text("$curYear", fontFamily = Cavorting, fontSize = Dimens.CleanCalendar.landscapeYearSp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    CalendarBackButton(goBack)
+                    MonthArrow(pointLeft = true) { moveMonth(-1) }
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.Bottom) {
+                        Text(MonthNames[curMonth], fontFamily = Cavorting, fontSize = Dimens.CleanCalendar.landscapeMonthSp, maxLines = 1)
+                        Spacer(Modifier.width(6.dp))
+                        Text("$curYear", fontFamily = Cavorting, fontSize = Dimens.CleanCalendar.landscapeYearSp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    MonthArrow(pointLeft = false) { moveMonth(1) }
                 }
                 Spacer(Modifier.height(Dimens.CleanCalendar.titleGap))
                 CleanGrid(curYear, curMonth, thumbs, Modifier.weight(1f).fillMaxWidth()) { navigate(it) }
@@ -616,17 +637,40 @@ fun CleanCalendarScreen(
                     .padding(start = Dimens.CleanCalendar.sidePadding, end = Dimens.CleanCalendar.sidePadding,
                         top = Dimens.CleanCalendar.topPadding, bottom = Dimens.CleanCalendar.bottomPadding)) {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("$curYear", fontFamily = Cavorting, fontSize = Dimens.CleanCalendar.yearSp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // 이전 달 · 연도 · 다음 달 — 월 이름은 글자가 커서 화살표를 옆에 두면 폭이 모자란다.
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            MonthArrow(pointLeft = true) { moveMonth(-1) }
+                            Text("$curYear", fontFamily = Cavorting, fontSize = Dimens.CleanCalendar.yearSp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp))
+                            MonthArrow(pointLeft = false) { moveMonth(1) }
+                        }
                         Text(MonthNames[curMonth], fontFamily = Cavorting, fontSize = Dimens.CleanCalendar.monthSp, maxLines = 1)
                     }
                     Spacer(Modifier.height(Dimens.CleanCalendar.titleGap))
                     CleanGrid(curYear, curMonth, thumbs, Modifier.weight(1f).fillMaxWidth()) { navigate(it) }
                 }
+                CalendarBackButton(goBack, Modifier.align(Alignment.TopStart).systemBarsPadding().padding(8.dp))
             } else {
                 // 일자 상세는 전체화면 — 그림이 화면을 꽉 채우고 날짜는 그 위 워터마크로만 표시(별도 헤더 없음).
-                CleanDetailBody(repo, detailDate!!, Modifier.fillMaxSize(), today = today, onOpenDiary = onOpenDiary, previewBitmap = previewBitmap) { navigate(it) }
+                CleanDetailBody(repo, detailDate!!, Modifier.fillMaxSize(), today = today, onOpenDiary = onOpenDiary, previewBitmap = previewBitmap, onBack = goBack) { navigate(it) }
             }
         }
+    }
+}
+
+@Composable
+private fun MonthArrow(pointLeft: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).bounceClick(onClick = onClick)
+            .semantics { contentDescription = if (pointLeft) "이전 달" else "다음 달" },
+        contentAlignment = Alignment.Center,
+    ) { ChevronArrow(pointLeft, Modifier.width(Dimens.Calendar.arrowIconW).height(Dimens.Calendar.arrowIconH)) }
+}
+
+@Composable
+private fun CalendarBackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(onClick = onClick, modifier = modifier.size(40.dp).clip(CircleShape).background(Color(0x66000000))) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, "뒤로", tint = Color.White, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -673,6 +717,8 @@ private fun CleanDetailBody(
     repo: DiaryRepository?, date: String, modifier: Modifier,
     today: String = date, onOpenDiary: (String) -> Unit = {},
     previewBitmap: Bitmap? = null,
+    /** 세로 전체화면 상세에서만 — 좌측 상단에 뒤로 버튼을 띄운다. */
+    onBack: (() -> Unit)? = null,
     onNavigate: (String) -> Unit,
 ) {
     var bmp by remember(date, repo, previewBitmap) { mutableStateOf(previewBitmap) }
@@ -811,6 +857,7 @@ private fun CleanDetailBody(
                 }
             }
         }
+        onBack?.let { CalendarBackButton(it, Modifier.align(Alignment.TopStart).systemBarsPadding().padding(8.dp)) }
         if (showOverlayPlacement && displayBitmap != null) {
             CalendarOverlayPlacementScreen(
                 bmp = displayBitmap, date = date,

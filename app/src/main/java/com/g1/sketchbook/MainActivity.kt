@@ -63,12 +63,16 @@ private fun AppRoot(vm: RootViewModel = viewModel()) {
                 bookId = state.openBookId!!, startPage = state.openBookPage, myUid = state.uid ?: "", myName = state.nickname ?: "나",
                 onBack = vm::closeBook,
             )
+            state.readingBookId != null -> com.g1.sketchbook.readmode.ReadBookScreen(
+                bookId = state.readingBookId!!, onBack = vm::closeReader,
+            )
             state.openDiaryDate != null -> com.g1.sketchbook.diary.DiaryEditorScreen(
                 date = state.openDiaryDate!!, myUid = state.uid ?: "", onBack = vm::closeDiary,
             )
             state.cleanCalendar != null -> com.g1.sketchbook.diary.CleanCalendarScreen(
                 year = state.cleanCalendar!!.first, month = state.cleanCalendar!!.second, onBack = vm::closeCleanCalendar,
                 onOpenDiary = vm::openDiary,
+                initialDate = state.calendarDate,
             )
             else -> MainScreen(
                 nickname = state.nickname ?: "친구",
@@ -84,7 +88,9 @@ private fun AppRoot(vm: RootViewModel = viewModel()) {
                 onSetAvatarImage = vm::setAvatarImage,
                 onOpenBook = vm::openBook,
                 onOpenBookAtPage = vm::openBookAtPage,
+                onReadBook = vm::openReader,
                 onOpenDiary = vm::openDiary,
+                onOpenCalendarDay = vm::openCalendarDay,
                 onOpenCalendar = vm::openCleanCalendar,
             )
         }

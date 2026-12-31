@@ -59,7 +59,6 @@ import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
@@ -224,6 +223,7 @@ fun SketchbookTab(
     syncGeneration: Int = 0,
     onOpenBook: (String) -> Unit,
     onOpenBookAtPage: (String, Int) -> Unit = { id, _ -> onOpenBook(id) },
+    onReadBook: (String) -> Unit = {},
     initialShowShared: Boolean = false,
     openWizardAs: WType? = null,
     onWizardOpened: () -> Unit = {},
@@ -260,6 +260,7 @@ fun SketchbookTab(
         onJoinShared = { wizardType = WType.SHARED_JOIN; creating = true },
         onOpen = { onOpenBook(it.id) },
         onOpenAtPage = { b, p -> onOpenBookAtPage(b.id, p) },
+        onRead = { onReadBook(it.id) },
         onDelete = { repo?.let { r -> deleteSynced(scope, r, backup, myUid, it.id) }; refresh++ },
         onToggleFav = { repo?.let { r -> toggleFavSynced(scope, r, backup, myUid, it.id) }; refresh++ },
         onEditBook = { book, name, newCover, removeCover, newColor ->
@@ -483,6 +484,7 @@ private fun SketchbookListScreen(
     onOpen: (Sketchbook) -> Unit,
     /** 3열 페이지 썸네일 더블탭 전용 — 넘겨준 페이지를 펼친 채로 바로 스케치 모드에 들어간다. */
     onOpenAtPage: (Sketchbook, Int) -> Unit = { b, _ -> onOpen(b) },
+    onRead: (Sketchbook) -> Unit = {},
     onDelete: (Sketchbook) -> Unit,
     onToggleFav: (Sketchbook) -> Unit,
     onEditBook: (Sketchbook, String, Bitmap?, Boolean, Long?) -> Unit,
@@ -550,11 +552,11 @@ private fun SketchbookListScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     gridItems(shown, key = { it.id }) { b ->
-                        // 가로모드: 탭 = 3열에 미리보기 선택, 길게 누르면 표지 수정, 더블탭하면 바로
-                        // 스케치 모드로 열림(2026-08-29, 길게누름/더블탭 동작을 서로 맞바꿈).
+                        // 가로모드: 탭 = 3열에 미리보기 선택, 이미 선택된 표지를 다시 탭하거나 더블탭하면
+                        // 스케치 모드로 열림, 길게 누르면 표지 수정(2026-12-31).
                         // 세로모드는 기존 그대로(탭=열기, 길게=수정).
                         if (landscape) {
-                            CoverCard(b, repo, onOpen = { selectedId = b.id }, onEdit = { editing = b }, onDoubleTap = { onOpen(b) })
+                            CoverCard(b, repo, onOpen = { if (selectedId == b.id) onOpen(b) else selectedId = b.id }, onEdit = { editing = b }, onDoubleTap = { onOpen(b) })
                         } else {
                             CoverCard(b, repo, onOpen = { onOpen(b) }, onEdit = { editing = b })
                         }
@@ -588,12 +590,13 @@ private fun SketchbookListScreen(
             onSave = { name, newCover, removeCover, newColor -> onEditBook(current, name, newCover, removeCover, newColor); editing = null },
             onToggleFav = { onToggleFav(current) },
             onDelete = { editing = null; pendingDelete = current },
+            onRead = { editing = null; onRead(current) },
         )
     }
 }
 
 /** 가로모드 3열(서브패널) — 2열 그리드에서 탭으로 선택한 책의 페이지 썸네일을 위에서 아래로
- *  스크롤해서 훑어본다. 아무 것도 선택 안 됐으면 안내 문구만, 선택되면 제목+수정/열기 아이콘과
+ *  스크롤해서 훑어본다. 아무 것도 선택 안 됐으면 안내 문구만, 선택되면 제목+수정 아이콘, 그리기 버튼과
  *  [MAX_PAGES]장의 썸네일 목록. */
 @Composable
 private fun PageThumbnailPanel(
@@ -617,11 +620,8 @@ private fun PageThumbnailPanel(
             IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
                 Icon(Icons.Filled.Edit, "표지 수정", modifier = Modifier.size(17.dp))
             }
-            Spacer(Modifier.width(2.dp))
-            IconButton(onClick = onOpen, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Filled.OpenInNew, "열기", modifier = Modifier.size(17.dp))
-            }
         }
+        Button(onClick = onOpen, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) { Text("그리기") }
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(book.pageCount) { index -> PageThumbnailCell(repo, book.id, index, onDoubleTap = { onOpenPage(index) }) }
         }
@@ -720,6 +720,8 @@ internal fun EditCoverDialog(
     onSave: (name: String, newCover: Bitmap?, removeCover: Boolean, newColor: Long?) -> Unit,
     onToggleFav: () -> Unit,
     onDelete: () -> Unit,
+    /** 이 책을 읽기모드로 연다 — null이면 버튼이 안 보인다. */
+    onRead: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -825,6 +827,10 @@ internal fun EditCoverDialog(
                         Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
                     ) {
+                        // 읽기 — 아직 저장 안 한 변경이 있으면 그냥 버려지지 않도록 그동안은 숨긴다.
+                        if (onRead != null && name == book.name && pickedCover == null && selection == CoverEditSelection(book.coverColor)) {
+                            CoverActionIcon(com.g1.sketchbook.brush.IconBookLine, "읽기", onClick = onRead)
+                        }
                         Box {
                             CoverActionIcon(Icons.Filled.Palette, "색상 변경") {
                                 if (colorWheelOpen) {
@@ -1064,8 +1070,8 @@ internal fun decodeCoverBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap?
 @Composable
 fun SketchbookCanvasScreen(
     bookId: String, myUid: String, myName: String,
-    /** 목록 탭 3열 페이지 썸네일 더블탭 전용 — 이 페이지를 펼친 채로 시작한다(기본 0). */
-    startPage: Int = 0,
+    /** 목록 탭 3열 페이지 썸네일 더블탭 전용 — 이 페이지를 펼친 채로 시작한다(null이면 마지막으로 보던 페이지). */
+    startPage: Int? = null,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1112,7 +1118,8 @@ fun SketchbookCanvasScreen(
     var activeLibraryIds by remember { mutableStateOf(session.activeLibraryIds) }
     var eyedropArmed by remember { mutableStateOf(false) }
     var eyedropPreview by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
-    var page by remember { mutableIntStateOf(startPage.coerceIn(0, book.pageCount - 1)) }
+    var page by remember { mutableIntStateOf((startPage ?: repo.lastPage(book.id)).coerceIn(0, book.pageCount - 1)) }
+    LaunchedEffect(page) { repo.setLastPage(book.id, page) }
     val pageCount = book.pageCount   // fixed at MAX_PAGES from creation — no add/remove anymore
     var pagesOpen by remember { mutableStateOf(false) }
     var readModeOpen by remember { mutableStateOf(false) }

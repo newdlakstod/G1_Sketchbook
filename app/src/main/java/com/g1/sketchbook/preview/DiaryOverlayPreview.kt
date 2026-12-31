@@ -77,7 +77,7 @@ private fun DiaryDetailWithSketchPreview() = DaymoryTheme(mode = ThemeMode.LIGHT
         year = cal.get(Calendar.YEAR),
         month = cal.get(Calendar.MONTH),
         onBack = {},
-        previewDetailDate = today,
+        initialDate = today,
         previewMode = true,
         previewBitmap = sketch,
     )

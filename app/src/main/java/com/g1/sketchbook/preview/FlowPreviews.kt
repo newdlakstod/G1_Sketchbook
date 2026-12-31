@@ -37,7 +37,7 @@ private fun CalendarDetailPreview() = PreviewTheme {
         year = 2026,
         month = 7,
         onBack = {},
-        previewDetailDate = "2026-08-17",
+        initialDate = "2026-08-17",
         previewMode = true,
     )
 }

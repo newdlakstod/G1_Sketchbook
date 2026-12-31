@@ -121,8 +121,8 @@ fun SharedBookScreen(
     code: String,
     myUid: String,
     myName: String,
-    /** 목록/공유 탭 3열 페이지 썸네일 더블탭 전용 — 이 페이지를 펼친 채로 시작한다(기본 0). */
-    startPage: Int = 0,
+    /** 목록/공유 탭 3열 페이지 썸네일 더블탭 전용 — 이 페이지를 펼친 채로 시작한다(null이면 마지막으로 보던 페이지). */
+    startPage: Int? = null,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -163,7 +163,8 @@ fun SharedBookScreen(
     var activeLibraryIds by remember { mutableStateOf(session.activeLibraryIds) }
     var eyedropArmed by remember { mutableStateOf(false) }
     var eyedropPreview by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
-    var page by remember { mutableIntStateOf(startPage.coerceIn(0, book.pageCount - 1)) }
+    var page by remember { mutableIntStateOf((startPage ?: sbRepo.lastPage(book.id)).coerceIn(0, book.pageCount - 1)) }
+    LaunchedEffect(page) { sbRepo.setLastPage(book.id, page) }
     val pageCount = book.pageCount   // fixed at MAX_PAGES from creation — no add/remove anymore
     var pagesOpen by remember { mutableStateOf(false) }
     // 공유모드는 항상 전체화면 — 여러 명이 같이 보는 캔버스라 상태/내비게이션 바 자리까지 그림 영역으로 쓴다.
