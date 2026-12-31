@@ -94,7 +94,7 @@ fun PagePanel(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(
             // 배경(스크림)을 탭해도 안 닫히게 — 드래그로 순서 바꾸다가 살짝 벗어나면 다이얼로그가
-            // 통째로 닫혀버리던 오류의 원인이라, 아래 취소/완료 버튼으로만 나가도록 바꿨다.
+            // 통째로 닫혀버리던 오류의 원인이라, 아래 닫기 버튼으로만 나가도록 바꿨다.
             Modifier.fillMaxSize().background(Color(0x55000000)),
             contentAlignment = Alignment.Center,
         ) {
@@ -187,9 +187,9 @@ fun PagePanel(
                         }
                     }
                     Spacer(Modifier.height(14.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = onDismiss) { Text("취소") }
-                        TextButton(onClick = onDismiss) { Text("완료", fontWeight = FontWeight.Bold) }
+                    // 순서 바꾸기는 손을 떼는 순간 바로 저장되므로 되돌리는 뜻의 "취소"를 두지 않는다(2026-12-31).
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = onDismiss) { Text("닫기", fontWeight = FontWeight.Bold) }
                     }
                 }
             }

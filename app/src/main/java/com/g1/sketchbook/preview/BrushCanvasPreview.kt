@@ -287,9 +287,8 @@ private fun MockPagePanel(currentPage: Int, pageCount: Int, onSelect: (Int) -> U
                         }
                     }
                     Spacer(Modifier.height(14.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = onDismiss) { Text("취소") }
-                        TextButton(onClick = onDismiss) { Text("완료", fontWeight = FontWeight.Bold) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = onDismiss) { Text("닫기", fontWeight = FontWeight.Bold) }
                     }
                 }
             }
