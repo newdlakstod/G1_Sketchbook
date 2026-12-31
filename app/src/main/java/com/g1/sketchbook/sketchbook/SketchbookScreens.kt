@@ -1292,6 +1292,7 @@ fun SketchbookCanvasScreen(
     }
     if (showDownloadSheet) {
         SketchbookDownloadSheet(
+            loadPlain = { view?.exportBitmap() }, loadTransparent = { view?.exportContent() },
             onDismiss = { showDownloadSheet = false },
             onPlain = {
                 showDownloadSheet = false
@@ -1333,11 +1334,19 @@ fun SketchbookCanvasScreen(
  *  internal — preview/BrushCanvasPreview.kt가 그대로 재사용한다(창 UI만, 실제 저장은
  *  거기서 onPlain/onTransparent를 no-op으로 넘겨 로컬 저장소를 안 건드리게 함). */
 @Composable
-internal fun SketchbookDownloadSheet(onDismiss: () -> Unit, onPlain: () -> Unit, onTransparent: () -> Unit) =
+internal fun SketchbookDownloadSheet(
+    /** 미리보기용 그림. 화면의 캔버스를 읽으므로 메인 스레드에서 부른다. */
+    loadPlain: () -> Bitmap?, loadTransparent: () -> Bitmap?,
+    onDismiss: () -> Unit, onPlain: () -> Unit, onTransparent: () -> Unit,
+) =
     com.g1.sketchbook.ui.SaveSheet(
         listOf(
-            com.g1.sketchbook.ui.SaveOption("스케치", com.g1.sketchbook.ui.IconSaveSketch, onPlain),
-            com.g1.sketchbook.ui.SaveOption("투명 배경", com.g1.sketchbook.ui.IconSaveTransparent, onTransparent),
+            com.g1.sketchbook.ui.SaveOption("스케치", com.g1.sketchbook.ui.IconSaveSketch, {
+                loadPlain()?.let { withContext(Dispatchers.Default) { com.g1.sketchbook.ui.previewSized(it) } }
+            }, onPlain),
+            com.g1.sketchbook.ui.SaveOption("투명 배경", com.g1.sketchbook.ui.IconSaveTransparent, {
+                loadTransparent()?.let { withContext(Dispatchers.Default) { com.g1.sketchbook.ui.onCheckerboard(it) } }
+            }, onTransparent),
         ),
         onDismiss,
     )

@@ -116,6 +116,11 @@ import com.g1.sketchbook.diary.export.FrameScreen
 import com.g1.sketchbook.diary.export.MonthPosterScreen
 import com.g1.sketchbook.diary.export.PolaroidScreen
 import com.g1.sketchbook.diary.export.PosterDay
+import com.g1.sketchbook.diary.export.renderPolaroid
+import com.g1.sketchbook.diary.export.renderFrame
+import com.g1.sketchbook.diary.export.loadFrameImage
+import com.g1.sketchbook.diary.export.handwriting
+import com.g1.sketchbook.diary.export.FrameStyle
 import com.g1.sketchbook.sketchbook.Catalog
 import com.g1.sketchbook.ui.IconSaveCalendar
 import com.g1.sketchbook.ui.IconSaveFrame
@@ -126,6 +131,8 @@ import com.g1.sketchbook.ui.SaveOption
 import com.g1.sketchbook.ui.SaveSheet
 import com.g1.sketchbook.ui.bounceClick
 import com.g1.sketchbook.ui.excludeSystemGestureEdges
+import com.g1.sketchbook.ui.onCheckerboard
+import com.g1.sketchbook.ui.previewSized
 import com.g1.sketchbook.ui.saveToGallery
 import com.g1.sketchbook.ui.theme.BodoniMTBlack
 import com.g1.sketchbook.ui.theme.Cavorting
@@ -838,6 +845,8 @@ private fun CleanDetailBody(
                 }
                 if (showDownloadSheet) {
                     DownloadOptionsSheet(
+                        bitmap = displayBitmap, date = date,
+                        loadContent = { repo?.loadContentSampled(date, 800) },
                         onDismiss = { showDownloadSheet = false },
                         onPlain = {
                             showDownloadSheet = false
@@ -920,25 +929,40 @@ private fun CleanDetailBody(
     }
 }
 
-/** 일기 저장 창 — 다섯 가지 중 하나를 고른다. */
+/** 일기 저장 창 — 다섯 가지 중 하나를 고른다. 미리보기는 그날 일기로 만든 실제 결과의 작은 그림이고,
+ *  폴라로이드·액자·달력은 꾸미는 화면을 처음 열었을 때의 모습이다. */
 @Composable
 private fun DownloadOptionsSheet(
+    bitmap: Bitmap, date: String, loadContent: () -> Bitmap?,
     onDismiss: () -> Unit,
     onPlain: () -> Unit,
     onTransparent: () -> Unit,
     onPolaroid: () -> Unit,
     onFramed: () -> Unit,
     onOverlay: () -> Unit,
-) = SaveSheet(
-    listOf(
-        SaveOption("스케치", IconSaveSketch, onPlain),
-        SaveOption("투명 배경", IconSaveTransparent, onTransparent),
-        SaveOption("폴라로이드", IconSavePolaroid, onPolaroid),
-        SaveOption("액자", IconSaveFrame, onFramed),
-        SaveOption("달력", IconSaveCalendar, onOverlay),
-    ),
-    onDismiss,
-)
+) {
+    val ctx = LocalContext.current
+    suspend fun make(block: () -> Bitmap?) = withContext(Dispatchers.Default) { block() }
+    SaveSheet(
+        listOf(
+            SaveOption("스케치", IconSaveSketch, { make { previewSized(bitmap) } }, onPlain),
+            SaveOption("투명 배경", IconSaveTransparent, { make { loadContent()?.let(::onCheckerboard) } }, onTransparent),
+            SaveOption("폴라로이드", IconSavePolaroid, {
+                make { previewSized(renderPolaroid(bitmap, null, date, handwriting(ctx))) }
+            }, onPolaroid),
+            SaveOption("액자", IconSaveFrame, {
+                make {
+                    val style = FrameStyle.ANTIQUE
+                    previewSized(renderFrame(loadFrameImage(ctx, style, 2), style, bitmap, date, handwriting(ctx)))
+                }
+            }, onFramed),
+            SaveOption("달력", IconSaveCalendar, {
+                make { previewSized(renderCalendarOverlayDiaryBitmap(ctx, bitmap, date, DefaultOverlayPlacement)) }
+            }, onOverlay),
+        ),
+        onDismiss,
+    )
+}
 
 /** 달력 오버레이의 글자 요소(연/월/일) 하나에 대한 스타일 — 색상·글자 크기·폰트를 각각 독립적으로. */
 internal data class OverlayElementStyle(val colorArgb: Long, val fontSp: Float, val fontRes: Int)
@@ -970,6 +994,13 @@ private fun fontFamilyFor(fontRes: Int): FontFamily = when (fontRes) {
 private val DefaultYearStyle = OverlayElementStyle(0xFF1E2D4CL, 13f, R.font.cavorting)
 private val DefaultMonthStyle = OverlayElementStyle(0xFF1E2D4CL, 19f, R.font.cavorting)
 private val DefaultDayStyle = OverlayElementStyle(0xFF1E2D4CL, 12f, R.font.cavorting)
+/** 배치 화면을 처음 열었을 때의 값 — 저장 창 미리보기도 이 모습으로 보여 준다. */
+private val DefaultOverlayPlacement = OverlayPlacement(
+    fracX = 0.5f, fracY = 0.5f, gridWidthFraction = 0.42f, gridHeightFraction = 0.3f,
+    year = DefaultYearStyle, month = DefaultMonthStyle, day = DefaultDayStyle,
+    showYear = true, showTodayCircle = true,
+    backgroundEnabled = false, backgroundColorArgb = 0xFFFFFFFFL, backgroundOpacity = 0.75f,
+)
 
 private enum class OverlayElement(val letter: String) { YEAR("Y"), MONTH("M"), DAY("D") }
 private val OverlayAccentColor = Color(0xFF8A8A8A) // 무채색 슬라이더 강조색(브러시 굵기 슬라이더의 빨강 대신)

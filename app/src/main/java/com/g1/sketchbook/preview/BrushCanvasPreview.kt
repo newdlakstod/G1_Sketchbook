@@ -215,6 +215,7 @@ private fun BrushCanvasPreview() {
             // 실제 저장 창(SketchbookScreens.kt)을 그대로 재사용 — onPlain/onTransparent는
             // 실제 저장 대신 그냥 닫기만 한다(로컬 저장소 안 건드리는 미리보기 규칙).
             com.g1.sketchbook.sketchbook.SketchbookDownloadSheet(
+                loadPlain = { view?.exportBitmap() }, loadTransparent = { view?.exportContent() },
                 onDismiss = { showDownloadSheet = false },
                 onPlain = { showDownloadSheet = false },
                 onTransparent = { showDownloadSheet = false },
