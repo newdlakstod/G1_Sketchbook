@@ -677,8 +677,8 @@ private fun SettingLabel(text: String) {
 
 private fun gestureActionLabel(a: GestureAction) = when (a) {
     GestureAction.NONE -> "없음"
-    GestureAction.UNDO -> "뒤로가기"
-    GestureAction.REDO -> "앞으로가기"
+    GestureAction.UNDO -> "되돌리기"
+    GestureAction.REDO -> "다시 실행"
     GestureAction.EYEDROP -> "색상 스포이드"
     GestureAction.TOGGLE_TOOLBARS -> "브러시바 최소화/펼치기"
 }
