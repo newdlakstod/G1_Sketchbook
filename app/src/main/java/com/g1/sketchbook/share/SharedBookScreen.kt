@@ -171,6 +171,8 @@ fun SharedBookScreen(
     val fullscreen = true
     var locked by remember { mutableStateOf(false) }
     var toolbarCollapsed by remember { mutableStateOf(false) }
+    // 고른 붓·지우개를 한 번 더 누르면 열리는 굵기/불투명도 슬라이더. 그리기 시작하면 닫힌다.
+    var brushPanelOpen by remember { mutableStateOf(false) }
     var toolbarDock by remember { mutableStateOf(com.g1.sketchbook.brush.ToolbarDock.TOP) }
     var toolbarDragPx by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     // 버튼바 도킹 판정에 쓰는, 버튼바가 떠 있는 BoxWithConstraints(캔버스 영역)의 화면(루트) 좌표 —
@@ -249,6 +251,7 @@ fun SharedBookScreen(
     // state — so selections would silently stop applying. This effect always re-syncs.
     LaunchedEffect(view, brush, color, sizeDp, opacity, erasing, lassoActive, fillActive, eyedropArmed, locked, page) {
         val v = view ?: return@LaunchedEffect
+        v.onTouchDown = { brushPanelOpen = false }
         v.brush = brush; v.color = color.toInt(); v.strokeSize = sizeDp; v.opacity = opacity / 100f
         v.erasing = erasing; v.locked = locked; v.eraserBlur = eraserBlur
         v.lassoMode = lassoActive; v.fillMode = fillActive
@@ -385,7 +388,7 @@ fun SharedBookScreen(
                             }
                         }
 
-                        // top padding 64dp: 화면버튼(ScreenControls)이 항상 우측 상단에 고정돼 있어
+                        // top padding 64dp: 버튼바가 화면 위쪽에 있어
                         // 이 참가자 선택 줄과 겹치지 않도록 그 아래로 내림(2026-08-20).
                         Row(Modifier.align(Alignment.TopEnd).padding(top = 64.dp, start = 8.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box {
@@ -427,10 +430,7 @@ fun SharedBookScreen(
             // 길게 눌러 드래그하면 자유 2D로 움직이다가 놓은 위치에서 가장 가까운 가장자리로 옮겨
             // 붙는다(최소화 상태여도 동일).
             fun barModifier(dock: com.g1.sketchbook.brush.ToolbarDock, collapsed: Boolean, dragPx: androidx.compose.ui.geometry.Offset) = Modifier
-                // RIGHT + 펼침 상태는 화면 중앙 정렬 대신 우측 상단 기준으로 바꾸고, BrushControls의
-                // toolbarPadding이 그 자리만큼 위쪽 여백을 남겨서 ScreenControls와 안 겹치게 한다
-                // (TOP 도킹의 ScreenControlsClearance와 같은 대응, 2026-08-29).
-                .align(if (dock == com.g1.sketchbook.brush.ToolbarDock.RIGHT && !collapsed) Alignment.TopEnd else dock.alignment())
+                .align(dock.alignment())
                 .let {
                     val horizontal = dock == com.g1.sketchbook.brush.ToolbarDock.TOP || dock == com.g1.sketchbook.brush.ToolbarDock.BOTTOM
                     if (!collapsed && horizontal) it.fillMaxWidth() else it
@@ -476,28 +476,26 @@ fun SharedBookScreen(
                 containerWidthPx = toolbarContainerWidthPx,
                 containerHeightPx = toolbarContainerHeightPx,
                 dock = toolbarDock,
-                // 우측 상단 버튼: 선생님모드(호스트)/투명도(켜져 있을 때) + 분할·최대화 + 화면 설정.
-                topEndClearance = com.g1.sketchbook.brush.topButtonsClearance(if (isHost || teacherMode) 3 else 2),
+                panelOpen = brushPanelOpen, onPanelOpen = { brushPanelOpen = it },
+                trailing = {
+                    if (isHost) {
+                        TeacherModeButton(teacherMode) { share.setTeacherMode(code, !teacherMode) }
+                    } else if (teacherMode) {
+                        TeacherOpacityButton(teacherOverlayOpacity) { teacherOverlayOpacity = it }
+                    }
+                    ModeToggleButton(mode == ViewMode.GRID) { mode = if (mode == ViewMode.GRID) ViewMode.MAXIMIZE else ViewMode.GRID }
+                    com.g1.sketchbook.brush.ScreenControls(
+                        onOpenPages = { pagesOpen = true },
+                        onRotate = { view?.rotate() },
+                        locked = locked, onToggleLock = { locked = !locked },
+                        onInvite = { inviteOpen = true },
+                        onCollapseBar = if (toolbarCollapsed) null else { { brushPanelOpen = false; toolbarCollapsed = true } },
+                        onExit = exit,
+                        dock = toolbarDock,
+                    )
+                },
                 modifier = barModifier(toolbarDock, toolbarCollapsed, toolbarDragPx),
             )
-            // 우측 상단: 분할/최대화 아이콘 토글 + 화면버튼(페이지/회전/잠금/전체화면) 한 줄에 나란히
-            // (2026-08-20, 예전엔 "분할"/"최대화" 텍스트 세그먼트가 헤더 바에 따로 있었음). 화면버튼은
-            // 탭하면 펼쳐지고 기능을 고르거나 밖을 탭하면 자동으로 닫힌다.
-            Row(Modifier.align(Alignment.TopEnd), verticalAlignment = Alignment.CenterVertically) {
-                if (isHost) {
-                    TeacherModeButton(teacherMode) { share.setTeacherMode(code, !teacherMode) }
-                } else if (teacherMode) {
-                    TeacherOpacityButton(teacherOverlayOpacity) { teacherOverlayOpacity = it }
-                }
-                ModeToggleButton(mode == ViewMode.GRID) { mode = if (mode == ViewMode.GRID) ViewMode.MAXIMIZE else ViewMode.GRID }
-                com.g1.sketchbook.brush.ScreenControls(
-                    onOpenPages = { pagesOpen = true },
-                    onRotate = { view?.rotate() },
-                    locked = locked, onToggleLock = { locked = !locked },
-                    onInvite = { inviteOpen = true },
-                    onExit = exit,
-                )
-            }
         }
     }
     if (inviteOpen) InviteDialog(book.name, code, onDismiss = { inviteOpen = false })
@@ -549,69 +547,37 @@ internal val NameLabelTop = 80.dp
  *  alpha()로 감싸면 그 레이어 크기에 맞춰 그림자까지 잘려버리는 문제가 있었다. */
 @Composable
 internal fun ModeToggleButton(gridMode: Boolean, onToggle: () -> Unit) {
-    Box(Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
-        Surface(
-            // shadowElevation을 주면 원형 Surface 뒤로 흰색 팔각형 그림자가 비쳐 보인다(안드로이드가
-            // 원형 아웃라인의 그림자를 다각형으로 근사해서 생기는 렌더링 artifact, ScreenControls와
-            // 같은 문제라 같은 방법으로 뺐다) — tonalElevation만으로도 은은한 깊이감은 유지된다.
-            shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
-            tonalElevation = 2.dp,
-        ) {
-            Box(Modifier.padding(6.dp)) {
-                Box(Modifier.size(30.dp).bounceClick(onClick = onToggle), contentAlignment = Alignment.Center) {
-                    Icon(
-                        if (gridMode) Icons.Filled.OpenInFull else Icons.Filled.GridView,
-                        if (gridMode) "최대화 보기로 전환" else "분할 보기로 전환",
-                    )
-                }
-            }
-        }
+    Box(Modifier.size(30.dp).bounceClick(onClick = onToggle), contentAlignment = Alignment.Center) {
+        Icon(
+            if (gridMode) Icons.Filled.OpenInFull else Icons.Filled.GridView,
+            if (gridMode) "최대화 보기로 전환" else "분할 보기로 전환",
+        )
     }
 }
 
 /** "선생님모드" 토글 — host에게만 보인다. 켜면 다른 참가자들 캔버스에 내(host) 현재 페이지가
- *  가이드로 겹쳐 뜬다(투명도는 각자 TeacherOpacityButton으로 직접 조절). ModeToggleButton과 같은
- *  반투명 원형 버튼 스타일, 켜져 있을 때는 강조색으로 활성 상태를 알려준다. */
+ *  가이드로 겹쳐 뜬다(투명도는 각자 TeacherOpacityButton으로 직접 조절). 켜져 있을 때는 강조색으로 활성 상태를 알려준다. */
 @Composable
 private fun TeacherModeButton(active: Boolean, onToggle: () -> Unit) {
-    Box(Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
-        Surface(
-            shape = CircleShape,
-            color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
-            tonalElevation = 2.dp,
-        ) {
-            Box(Modifier.padding(6.dp)) {
-                Box(Modifier.size(30.dp).bounceClick(onClick = onToggle), contentAlignment = Alignment.Center) {
-                    // 아이콘은 "지금 상태"가 아니라 "눌렀을 때 벌어질 동작"을 보여준다 — 공유 중(on)일
-                    // 땐 "끄기" 동작을 뜻하는 unshared 아이콘, 꺼져 있을 땐 "켜기" 동작을 뜻하는 shared
-                    // 아이콘(2026-08-29, 상태 표시에서 동작 표시로 변경).
-                    Icon(
-                        if (active) com.g1.sketchbook.brush.IconScreenUnsharedLine else com.g1.sketchbook.brush.IconScreenSharedLine,
-                        "선생님모드 " + (if (active) "끄기" else "켜기"),
-                        tint = if (active) MaterialTheme.colorScheme.onPrimary else LocalContentColor.current,
-                    )
-                }
-            }
-        }
+    Box(Modifier.size(30.dp).bounceClick(onClick = onToggle), contentAlignment = Alignment.Center) {
+        // 아이콘은 "지금 상태"가 아니라 "눌렀을 때 벌어질 동작"을 보여준다(2026-08-29).
+        Icon(
+            if (active) com.g1.sketchbook.brush.IconScreenUnsharedLine else com.g1.sketchbook.brush.IconScreenSharedLine,
+            "선생님모드 " + (if (active) "끄기" else "켜기"),
+            tint = if (active) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+        )
     }
 }
 
 /** 공유받는 쪽(뷰어)이 선생님모드 오버레이 투명도를 직접 조절 — host가 아닌 참가자에게만, teacherMode가
- *  켜져 있을 때만 보인다. TeacherModeButton과 같은 반투명 원형 버튼 스타일, 탭하면 슬라이더 팝업이 뜬다. */
+ *  켜져 있을 때만 보인다. 탭하면 슬라이더 팝업이 뜬다. */
 @Composable
 private fun TeacherOpacityButton(opacity: Float, onOpacity: (Float) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val density3 = LocalDensity.current
-    Box(Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
-        Surface(
-            shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
-            tonalElevation = 2.dp,
-        ) {
-            Box(Modifier.padding(6.dp)) {
-                Box(Modifier.size(30.dp).bounceClick(onClick = { open = !open }), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Opacity, "선생님모드 투명도 조절")
-                }
-            }
+    Box {
+        Box(Modifier.size(30.dp).bounceClick(onClick = { open = !open }), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Opacity, "선생님모드 투명도 조절")
         }
         if (open) {
             Popup(

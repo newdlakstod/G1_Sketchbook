@@ -254,6 +254,8 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
     val fullscreen = true
     var locked by remember { mutableStateOf(false) }
     var toolbarCollapsed by remember { mutableStateOf(false) }
+    // 고른 붓·지우개를 한 번 더 누르면 열리는 굵기/불투명도 슬라이더. 그리기 시작하면 닫힌다.
+    var brushPanelOpen by remember { mutableStateOf(false) }
     var toolbarDock by remember { mutableStateOf(com.g1.sketchbook.brush.ToolbarDock.TOP) }
     var toolbarDragPx by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     // 버튼바 도킹 판정에 쓰는, 버튼바가 떠 있는 바깥 컨테이너(BoxWithConstraints)의 화면(루트)
@@ -314,6 +316,7 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
                             }
                         },
                         update = { v ->
+                            v.onTouchDown = { brushPanelOpen = false }
                             v.brush = brush; v.color = color.toInt(); v.strokeSize = sizeDp; v.opacity = opacity / 100f
                             v.erasing = erasing; v.locked = locked; v.eraserBlur = eraserBlur
                             v.lassoMode = lassoActive; v.fillMode = fillActive
@@ -344,10 +347,7 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
             }
         }
         fun barModifier(dock: com.g1.sketchbook.brush.ToolbarDock, collapsed: Boolean, dragPx: androidx.compose.ui.geometry.Offset) = Modifier
-            // RIGHT + 펼침 상태는 화면 중앙 정렬 대신 우측 상단 기준으로 바꾸고, BrushControls의
-            // toolbarPadding이 그 자리만큼 위쪽 여백을 남겨서 ScreenControls와 안 겹치게 한다
-            // (TOP 도킹의 ScreenControlsClearance와 같은 대응, 2026-08-29).
-            .align(if (dock == com.g1.sketchbook.brush.ToolbarDock.RIGHT && !collapsed) Alignment.TopEnd else dock.alignment())
+            .align(dock.alignment())
             .let {
                 val horizontal = dock == com.g1.sketchbook.brush.ToolbarDock.TOP || dock == com.g1.sketchbook.brush.ToolbarDock.BOTTOM
                 if (!collapsed && horizontal) it.fillMaxWidth() else it
@@ -404,15 +404,17 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
             containerWidthPx = toolbarContainerWidthPx,
             containerHeightPx = toolbarContainerHeightPx,
             dock = toolbarDock,
+            panelOpen = brushPanelOpen, onPanelOpen = { brushPanelOpen = it },
+            trailing = {
+                com.g1.sketchbook.brush.ScreenControls(
+                    onRotate = { view?.rotate() },
+                    locked = locked, onToggleLock = { locked = !locked },
+                    onCollapseBar = if (toolbarCollapsed) null else { { brushPanelOpen = false; toolbarCollapsed = true } },
+                    onExit = flushAndBack,
+                    dock = toolbarDock,
+                )
+            },
             modifier = barModifier(toolbarDock, toolbarCollapsed, toolbarDragPx),
-        )
-        // 화면버튼(회전/잠금/전체화면)은 가로/세로 상관없이 항상 우측 상단에 고정된 확장 버튼 —
-        // 탭하면 펼쳐지고 기능을 고르거나 밖을 탭하면 자동으로 닫힌다(2026-08-20).
-        com.g1.sketchbook.brush.ScreenControls(
-            onRotate = { view?.rotate() },
-            locked = locked, onToggleLock = { locked = !locked },
-            onExit = flushAndBack,
-            modifier = Modifier.align(Alignment.TopEnd),
         )
     }
 }

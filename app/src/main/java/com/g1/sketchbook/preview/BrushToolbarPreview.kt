@@ -48,6 +48,7 @@ private fun BrushToolbarDockPreview() {
         var opacity by remember { mutableFloatStateOf(100f) }
         var erasing by remember { mutableStateOf(false) }
         var toolbarCollapsed by remember { mutableStateOf(false) }
+        var brushPanelOpen by remember { mutableStateOf(false) }
         var toolbarDock by remember { mutableStateOf(ToolbarDock.TOP) }
         var toolbarDragPx by remember { mutableStateOf(Offset.Zero) }
         var toolbarContainerRootPos by remember { mutableStateOf(Offset.Zero) }
@@ -60,7 +61,7 @@ private fun BrushToolbarDockPreview() {
             val toolbarContainerWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
             val toolbarContainerHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
             fun barModifier(dock: ToolbarDock, collapsed: Boolean, dragPx: Offset) = Modifier
-                .align(if (dock == ToolbarDock.RIGHT && !collapsed) Alignment.TopEnd else dock.alignment())
+                .align(dock.alignment())
                 .let {
                     val horizontal = dock == ToolbarDock.TOP || dock == ToolbarDock.BOTTOM
                     if (!collapsed && horizontal) it.fillMaxWidth() else it
@@ -87,6 +88,14 @@ private fun BrushToolbarDockPreview() {
                 containerWidthPx = toolbarContainerWidthPx,
                 containerHeightPx = toolbarContainerHeightPx,
                 dock = toolbarDock,
+                panelOpen = brushPanelOpen, onPanelOpen = { brushPanelOpen = it },
+                trailing = {
+                    com.g1.sketchbook.brush.ScreenControls(
+                        onCollapseBar = if (toolbarCollapsed) null else { { brushPanelOpen = false; toolbarCollapsed = true } },
+                        onExit = {},
+                        dock = toolbarDock,
+                    )
+                },
                 modifier = barModifier(toolbarDock, toolbarCollapsed, toolbarDragPx),
             )
             // 디버그 전용 — 드래그 중 순 이동량과 마지막 도킹 판정 결과를 그대로 찍어서 재현 리포트를

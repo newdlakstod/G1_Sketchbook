@@ -4,19 +4,17 @@ import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.verticalScroll
@@ -28,7 +26,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,7 +38,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.Undo
@@ -53,12 +49,9 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FormatColorFill
-import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.LineWeight
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PersonAddAlt1
 import androidx.compose.material.icons.filled.Tune
@@ -111,6 +104,21 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -121,7 +129,6 @@ import com.g1.sketchbook.data.deriveLibraryPalette
 import com.g1.sketchbook.sketchbook.decodeCoverBitmap
 import com.g1.sketchbook.ui.bounceClick
 import com.g1.sketchbook.ui.theme.Dimens
-import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
@@ -260,20 +267,28 @@ private val HueWheel = listOf(
 // 겹쳐도 터치는 정상 동작하도록 의도된 것 — 실제 보이는 간격은 이 값과 spacedBy 둘이 함께 정한다.
 private val ButtonTapSize = 30.dp
 
-// 버튼바 서피스와 굵기/불투명도 그립 레인 사이 간격 — 둘이 맞닿는 쪽 여백만 이 값으로 좁힌다
-// (화면 가장자리 쪽 여백은 그대로 10dp, 2026-08-29).
-private val ToolbarGripGap = 2.dp
+// 가로로 붙은 버튼바의 최대 폭 — 태블릿처럼 넓은 화면에서 버튼 사이가 벌어지지 않게 한다.
+private val ToolbarMaxWidth = 480.dp
 
-// 버튼바가 TOP에 펼쳐진 채 도킹되면 항상 우측 상단 고정인 ScreenControls(페이지/회전/잠금/전체화면
-// 설정 버튼, 튠 아이콘)와 겹친다 — TOP일 때만 버튼바 오른쪽에 그 버튼이 들어갈 자리를 남겨 폭을
-// 줄인다(2026-08-29). ScreenControls 쪽 자체 여백(10dp) + 원형 버튼 지름(6dp 패딩×2 + 30dp
-// ButtonTapSize = 42dp) + 약간의 틈(8dp) = 60dp.
-private val ScreenControlsClearance = 60.dp
+/** 위에 붙은 버튼바가 차지하는 높이(위 여백 8 + 막대 46 + 아래 틈 6). 종이를 이 아래로 내릴 때 쓴다. */
+val TopBarSpace = 60.dp
 
-/** 우측 상단에 원형 버튼이 [buttonCount]개 나란히 있을 때 TOP 버튼바가 비워둬야 할 폭 — 버튼 하나는
- *  좌우 여백까지 62dp(10+42+10)다. 공유 캔버스처럼 버튼이 2~3개인 화면에서 쓴다(2026-12-31). */
-internal fun topButtonsClearance(buttonCount: Int): Dp =
-    if (buttonCount <= 1) ScreenControlsClearance else 62.dp * buttonCount
+/** 종이가 비켜 줄 버튼바 자리(px). 버튼바가 위에 있을 때만 있고, 전체화면이면 카메라 구멍만큼 더 내려간다. */
+@Composable
+fun topBarInsetPx(dock: ToolbarDock, fullscreen: Boolean): Float {
+    if (dock != ToolbarDock.TOP) return 0f
+    val density = LocalDensity.current
+    val cutout = if (fullscreen) WindowInsets.displayCutout.getTop(density) else 0
+    return cutout + with(density) { TopBarSpace.toPx() }
+}
+
+/** 버튼바가 위에 있을 때 종이의 위쪽 위치. [free]는 종이 위아래로 남는 높이, [bar]는 버튼바 자리다.
+ *  남는 높이가 적으면 종이를 맨 아래에 붙여 버튼바 자리를 만들고, 넉넉하면 버튼바 아래 가운데에 둔다. */
+internal fun pageTop(free: Float, bar: Float): Float = when {
+    bar <= 0f || free <= 0f -> free / 2f
+    free < bar * 2f -> free
+    else -> bar + (free - bar) / 2f
+}
 
 // 즐겨찾기 그리드 — 카드 폭에 실제로 몇 칸이 들어가는지 계산해서 항상 3줄을 채운다("폭에 7개
 // 들어가면 21개, 8개 들어가면 24개" 식, 2026-08-26). 카드 폭이 바뀌면 총 개수도 이 값들 그대로
@@ -355,8 +370,12 @@ fun BrushControls(
     /** 버튼바가 지금 어느 가장자리에 붙어있는지 — 좌/우면 세로로 눕고(내부 배치·스크롤 방향 전환),
      *  팝업(브러시 패널·색상휠·즐겨찾기 편집)도 화면 밖으로 안 나가는 쪽으로 열린다. */
     dock: ToolbarDock = ToolbarDock.TOP,
-    /** TOP에 펼쳐졌을 때 우측 상단 버튼들이 들어갈 폭 — 버튼이 여러 개면 [topButtonsClearance]로 넘긴다. */
-    topEndClearance: Dp = ScreenControlsClearance,
+    /** 선택된 붓·지우개를 한 번 더 누르면 열리는 굵기/불투명도 세로 슬라이더와 붓 종류 창. 그리기 시작하면
+     *  닫아야 하므로 호출부가 상태를 갖고 [BrushView.onTouchDown]에서 끈다. */
+    panelOpen: Boolean = false,
+    onPanelOpen: (Boolean) -> Unit = {},
+    /** 버튼바 맨 끝에 들어가는 화면별 버튼(쪽 번호, [ScreenControls] 등). */
+    trailing: @Composable () -> Unit = {},
     modifier: Modifier = Modifier.fillMaxWidth(),
 ) {
     val palette = remember(libraries, activeLibraryIds) { deriveLibraryPalette(libraries, activeLibraryIds) }
@@ -368,12 +387,7 @@ fun BrushControls(
     var editFavAt by remember { mutableIntStateOf(-1) } // -1 none, else favourites index being edited
     var favoritesGridOpen by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    // 지우개 전용 "경계 블러" 팝업 열림 상태 — 굵기/불투명도는 이제 항상 보이는 상단 바로 옮겨가서
-    // 브러시별 팝업이 필요 없어졌고, 블러(지우개 전용)만 예전처럼 탭-토글 팝업으로 남았다.
-    var openEraserPanel by remember { mutableStateOf(false) }
-    var miniBrushPickerOpen by remember { mutableStateOf(false) }
-    var collapsedSizePanelOpen by remember { mutableStateOf(false) } // 최소화 모드: 브러시 아이콘 길게 누르면 굵기/투명도 패널
-    var brushCategoryExpanded by remember { mutableStateOf(true) } // 붓 종류(펜/연필/크레파스/수채화/지우개) 묶음 접기
+    var colorMenuOpen by remember { mutableStateOf(false) }
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
     val screenEdgeMargin = with(LocalDensity.current) { 20.dp.roundToPx() }
     val vertical = dock == ToolbarDock.LEFT || dock == ToolbarDock.RIGHT
@@ -383,8 +397,9 @@ fun BrushControls(
         ToolbarDock.LEFT -> SideAnchor(gap, toRight = true)
         ToolbarDock.RIGHT -> SideAnchor(gap, toRight = false)
     }
-    // 지우개 경계 블러 패널(BlurPanel) 전용 앵커 — 화면 가장자리에서 최소 20dp는 띄워서 뜨게 한다.
-    val sizePopupAnchor: PopupPositionProvider = when (dock) {
+    val sideMargin = with(LocalDensity.current) { 10.dp.roundToPx() }
+    // 붓 종류·지우개·색 창 전용 앵커 — 화면 가장자리에서 최소 20dp는 띄워서 뜨게 한다.
+    val panelAnchor: PopupPositionProvider = when (dock) {
         ToolbarDock.BOTTOM -> AboveAnchor(gap, screenEdgeMargin)
         ToolbarDock.TOP -> BelowAnchor(gap, screenEdgeMargin)
         ToolbarDock.LEFT -> SideAnchor(gap, toRight = true, edgeMarginPx = screenEdgeMargin)
@@ -405,11 +420,9 @@ fun BrushControls(
         )
     }
 
-    // 버튼바가 fillMaxWidth를 받는 조건(가로 도킹 + 펼침 상태)을 호출부의 barModifier와 동일하게
-    // 복제 — modifier(정렬·드래그 오프셋 포함)는 이제 아래 Box 전체에 한 번만 걸리므로, 버튼바
-    // Surface 자신의 너비 결정은 이 로컬 플래그로 따로 재현해야 예전과 같은 폭 동작이 유지된다.
+    if (panelOpen) BackHandler { onPanelOpen(false) }
     val fillToolbarWidth = !collapsed && !vertical
-    val sizeRangeForGrip = if (erasing) EraserSizeRange else brushSizeRange(brush)
+    val sizeRange = if (erasing) EraserSizeRange else brushSizeRange(brush)
     val density = LocalDensity.current
     val surfaceDraggable = onDragBar != null && onDragBarEnd != null
     // Surface 전체 롱프레스 드래그에 필요한 상태 — 손잡이가 없으므로 이 Surface 자신의 화면(루트)
@@ -461,400 +474,307 @@ fun BrushControls(
     } else {
         Modifier
     }
-    // 그립 레인(굵기/불투명도 각각 절반씩)을 버튼바 Surface의 실제 렌더링 크기에 맞추기 위해
-    // onGloballyPositioned로 실측 — 최소화·세로 도킹처럼 Surface가 내용물 크기로 줄어드는
-    // 경우엔 이 실측값 없이는 레인 폭을 알 수 없다(고정폭 fillMaxWidth를 못 쓰는 경우).
-    var toolbarSizePx by remember { mutableStateOf(IntSize.Zero) }
-
-    // 버튼바 Surface와 그립 레인을 순서가 있는 Column/Row(아래)의 형제로 둔다 — 예전엔 Box 안에서
-    // Surface와 그립을 각자 align()으로 겹쳐 배치했는데, Box는 넓은 쪽(Surface) 크기로만 자기 높이를
-    // 잡아서 그립이 그 안쪽 가장자리에 얹히며 Surface와 겹쳐 보이는 문제가 있었다(TOP 도킹에서 특히
-    // 두드러짐). Column/Row로 순서대로 쌓으면 두 요소가 서로의 자리를 침범할 수 없다.
-    // 그립 레인과 맞닿는 쪽만 간격을 좁히고(ToolbarGripGap), 화면 가장자리 쪽은 기존 여백(10dp)을
-    // 그대로 둔다 — 예전엔 사방 10dp로 균일해서 그립 레인 쪽에도 불필요하게 넓은 틈이 생겼었다.
-    val toolbarPadding = when {
-        !vertical && dock == ToolbarDock.BOTTOM -> PaddingValues(start = 10.dp, end = 10.dp, top = ToolbarGripGap, bottom = 10.dp)
-        // TOP + 펼침 상태에서만 우측에 ScreenControls 자리를 남긴다 — 최소화 상태는 폭이 좁아
-        // 애초에 안 겹치므로 그대로 10dp. 화면 위쪽 여백은 4dp로 더 좁힘(2026-08-29, 재요청).
-        !vertical && dock == ToolbarDock.TOP -> PaddingValues(
-            start = 10.dp, end = if (fillToolbarWidth) topEndClearance else 10.dp,
-            top = 4.dp, bottom = ToolbarGripGap,
-        )
-        // RIGHT + 펼침 상태에서도 TOP과 같은 이유로 ScreenControls(우측 상단 고정)와 겹친다 — 펼친
-        // 세로 버튼바는 내용이 길어서 화면 중앙 정렬만으론 위쪽까지 닿을 수 있다. 호출부(각 화면의
-        // barModifier)에서 이때만 정렬을 TopEnd로 바꿔주는 것과 짝을 이뤄, 위쪽 여백을 그 자리만큼
-        // 확보한다(2026-08-29).
-        vertical && dock == ToolbarDock.RIGHT -> PaddingValues(
-            start = ToolbarGripGap, end = 10.dp,
-            top = if (!collapsed) ScreenControlsClearance else 10.dp, bottom = 10.dp,
-        )
-        vertical && dock == ToolbarDock.LEFT -> PaddingValues(start = 10.dp, end = ToolbarGripGap, top = 10.dp, bottom = 10.dp)
-        else -> PaddingValues(10.dp)
-    }
-    val toolbarSurface: @Composable () -> Unit = {
-        Surface(
-            shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 8.dp, tonalElevation = 2.dp,
-            modifier = (if (fillToolbarWidth) Modifier.fillMaxWidth() else Modifier)
-                .padding(toolbarPadding)
-                .then(surfaceDragModifier)
-                .onGloballyPositioned { toolbarSizePx = it.size; surfaceRootPos = it.positionInRoot() },
-        ) {
-        if (collapsed) {
-            val collapsedContent: @Composable () -> Unit = {
-                // 현재 브러시(또는 지우개) 아이콘 — 탭하면 4개(+지우개) 미니 팝업. 버튼바 이동이
-                // 비활성인 호출부에서만 지우개 롱프레스로 경계 블러 패널을 연다 — 이동이 켜져 있으면
-                // Surface 전체의 롱프레스가 버튼 위에서도 이동을 우선한다(2026-08-29).
-                Box {
-                    Box(
-                        Modifier.size(ButtonTapSize).bounceClick(
-                            onLongClick = if (surfaceDraggable) null else { { if (erasing) collapsedSizePanelOpen = true } },
-                        ) { miniBrushPickerOpen = true },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Image(painterResource(currentToolIcon(brush, erasing)), "현재 브러시 — 탭해서 변경, 지우개 선택 시 길게 눌러 경계 블러(스무딩 테스트는 강도) 조절",
-                            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface), modifier = Modifier.size(25.dp)) // 브러시 아이콘 크기
-                    }
-                    if (miniBrushPickerOpen) Popup(popupAnchor, { miniBrushPickerOpen = false }, PopupProperties(focusable = true)) {
-                        MiniBrushPopup(brush, erasing,
-                            onPick = { onBrush(it); miniBrushPickerOpen = false },
-                            onEraser = { onToggleErase(); miniBrushPickerOpen = false })
-                    }
-                    if (collapsedSizePanelOpen) Popup(sizePopupAnchor, { collapsedSizePanelOpen = false }, PopupProperties(focusable = true)) {
-                        BlurPanel(eraserBlur, onEraserBlur, onClear = { confirmClear = true })
-                    }
-                }
-                // 현재 색상 — 탭하면 전체 툴바와 같은 색상휠이 뜬다.
-                Box {
-                    Box(
-                        Modifier.size(ButtonTapSize).clickable(indication = null, interactionSource = remember { MutableInteractionSource() },
-                            onClickLabel = "현재 색상 — 탭해서 변경") { colorWheelOpen = true },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(Modifier.size(28.dp).clip(CircleShape).background(Color(color))
-                            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
-                    }
-                    if (colorWheelOpen) Popup(popupAnchor, { colorWheelOpen = false }, PopupProperties(focusable = true)) {
-                        ColorPickerCard(color, onColor = onColor,
-                            onEyedrop = { colorWheelOpen = false; onToggleEyedrop() })
-                    }
-                }
-                // 세로로 접힌 두 줄 화살표(UnfoldMore/Less)는 가로로 늘어선 버튼들 사이에서 위아래
-                // 축소 모양처럼 보여 어색했다 — 흔히 쓰는 펼치기/접기 쉐브론(ExpandMore/Less, 아래쪽
-                // 화살표=더 보기, 위쪽 화살표=접기)으로 교체(2026-08-29).
-                onToggleCollapsed?.let { IconBtn(Icons.Filled.ExpandMore, "버튼바 펼치기", onClick = it) }
+    val toolSelected = !lassoActive && !fillActive
+    // 붓·지우개: 다른 도구에서 누르면 그 도구를 고르고, 이미 고른 도구를 한 번 더 누르면 패널을 여닫는다.
+    val toolPanel: @Composable () -> Unit = {
+        if (panelOpen) {
+            // 포커스를 갖지 않는 팝업이라 열어 둔 채로 캔버스에 바로 그릴 수 있다.
+            val stay = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false)
+            Popup(panelAnchor, null, stay) {
+                if (erasing && !collapsed) BlurPanel(eraserBlur, onEraserBlur, onClear = { confirmClear = true })
+                else MiniBrushPopup(brush, erasing, onPick = onBrush,
+                    onEraser = if (collapsed) { { if (!erasing) onToggleErase() } } else null)
             }
-            if (vertical) {
-                Column(
-                    Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) { collapsedContent() }
-            } else {
-                Row(
-                    Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) { collapsedContent() }
+            val atEnd = dock == ToolbarDock.LEFT
+            val panelHeight = if (containerHeightPx <= 0f) SliderPanelHeight
+            else (with(density) { containerHeightPx.toDp() } - 128.dp).coerceIn(160.dp, SliderPanelHeight)
+            Popup(remember(sideMargin, atEnd) { ScreenSideAnchor(sideMargin, atEnd) }, null, stay) {
+                BrushSliderPanel(
+                    sizeDp, sizeRange, opacity,
+                    tint = if (erasing) MaterialTheme.colorScheme.onSurfaceVariant else Color(color),
+                    onSize = onSize, onOpacity = onOpacity, height = panelHeight, bubbleFirst = atEnd,
+                )
             }
-        } else {
-        // 페이지/회전/잠금/전체화면은 별도 ScreenControls 서피스로 옮겼고, 뒤로가기 버튼도 뺐다
-        // (2026-08-27) — 여기 남은 건 순수 그리기 도구뿐.
-
-        // 버튼바를 구분선 기준 "그룹"으로 나눠서 그린다 — 그룹 안 버튼 간격(GroupButtonGap)과
-        // 그룹-구분선 사이 간격(GroupDividerGap)을 서로 다른 Arrangement.spacedBy로 따로 조절하기
-        // 위함(공유 spacedBy 하나만으로는 구분선 쪽만 더 좁게 만들 수 없어서 이렇게 나눔).
-        val segments = buildList<@Composable () -> Unit> {
-            add {
-                // 붓 종류(펜/연필/크레파스/수채화/지우개) 묶음 — 접으면 지금 쓰는 도구 아이콘 하나만
-                // 남고, 탭하면 다시 5개가 펼쳐진다(2026-08-26, 툴바 전체 최소화와 별개로 이 묶음만
-                // 따로 접을 수 있게).
-                if (brushCategoryExpanded) {
-                    // Brush icons: tap to switch. 굵기/불투명도는 이제 브러시별 팝업이 아니라 항상
-                    // 보이는 상단 바(ActiveToolSlidersBar)에서 조절하므로 여기선 그냥 단순 토글.
-                    // 붓 종류가 늘어날수록(판화 질감 브러시 추가) 이 줄이 넘칠 수 있다. 가로 도킹
-                    // (TOP/BOTTOM)일 때는 툴바 전체가 이미 가로 스크롤 중이라, 여기 안에 또 가로
-                    // 스크롤을 넣으면(2026-09-17) 같은 축 제스처가 서로 부딪혀 스크롤이 절반만
-                    // 먹힌다("붓이 하나만 뜬다" 리포트, 2026-09-18) — 그래서 가로 도킹일 땐 스크롤을
-                    // 안 넣고 그냥 흘러넘치게 둬서 바깥 툴바 스와이프로 보이게 한다. 세로 도킹
-                    // (LEFT/RIGHT)은 바깥이 세로 스크롤이라 축이 달라 부딪히지 않으므로, 좁은 세로
-                    // 툴바 폭 안에 다 못 들어가는 이 줄만 따로 가로 스크롤 가능하게 유지한다.
-                    Row(
-                        if (vertical) Modifier.width(200.dp).horizontalScroll(rememberScrollState()) else Modifier,
-                        horizontalArrangement = Arrangement.spacedBy(15.dp),
-                    ) {
-                        BrushBtn(!erasing && brush == BrushType.PEN, onClick = { onBrush(BrushType.PEN); openEraserPanel = false }) { t ->
-                            Image(painterResource(R.drawable.brush_pen), "볼펜", colorFilter = ColorFilter.tint(t), modifier = Modifier.size(25.dp)) // 브러시 아이콘 크기
-                        }
-                        BrushBtn(!erasing && brush == BrushType.PENCIL, onClick = { onBrush(BrushType.PENCIL); openEraserPanel = false }) { t ->
-                            Image(painterResource(R.drawable.brush_pencil), "연필", colorFilter = ColorFilter.tint(t), modifier = Modifier.size(25.dp)) // 브러시 아이콘 크기
-                        }
-                        BrushBtn(!erasing && brush == BrushType.CRAYON, onClick = { onBrush(BrushType.CRAYON); openEraserPanel = false }) { t ->
-                            Image(painterResource(R.drawable.brush_crayon), "크레파스", colorFilter = ColorFilter.tint(t), modifier = Modifier.size(25.dp)) // 브러시 아이콘 크기
-                        }
-                        BrushBtn(!erasing && brush == BrushType.WATER, onClick = { onBrush(BrushType.WATER); openEraserPanel = false }) { t ->
-                            Image(painterResource(R.drawable.brush_water), "수채화", colorFilter = ColorFilter.tint(t), modifier = Modifier.size(25.dp)) // 브러시 아이콘 크기
-                        }
-                        BrushBtn(!erasing && brush == BrushType.LITHO_ROUGH, onClick = { onBrush(BrushType.LITHO_ROUGH); openEraserPanel = false }) { t ->
-                            Image(painterResource(R.drawable.brush_litho_rough), "리소 거친", colorFilter = ColorFilter.tint(t), modifier = Modifier.size(25.dp)) // 브러시 아이콘 크기
-                        }
-                        BrushBtn(!erasing && brush == BrushType.LITHO_WET, onClick = { onBrush(BrushType.LITHO_WET); openEraserPanel = false }) { t ->
-                            Image(painterResource(R.drawable.brush_litho_wet), "리소 젖은", colorFilter = ColorFilter.tint(t), modifier = Modifier.size(25.dp)) // 브러시 아이콘 크기
-                        }
-                    }
-                    // 지우개만 자기 자신의 "경계 블러" 팝업을 가진다(굵기/불투명도는 다른 브러시와
-                    // 동일하게 상단 바에서) — 이미 선택된 지우개를 다시 탭하면 블러 패널이 뜬다.
-                    EraserBtnWithBlurPanel(erasing, eraserBlur, onEraserBlur, sizePopupAnchor,
-                        panelOpen = openEraserPanel,
-                        setPanelOpen = { o -> openEraserPanel = o },
-                        onClick = { onToggleErase(); openEraserPanel = false },
-                        onClear = { confirmClear = true }) { t ->
-                        Image(painterResource(R.drawable.brush_eraser), "지우개", colorFilter = ColorFilter.tint(t), modifier = Modifier.size(25.dp)) // 브러시 아이콘 크기
-                    }
-                    IconBtn(Icons.Filled.ExpandLess, "붓 종류 접기", onClick = { brushCategoryExpanded = false })
-                } else {
-                    // 접힌 상태에서도 툴바 전체 최소화 모드와 같은 조작: 탭하면 붓 종류 미니 팝업,
-                    // 버튼바 이동이 비활성인 호출부에서만 지우개 롱프레스로 경계 블러 패널을 연다.
-                    // 줄 자체를 다시 펼치려면 옆의 화살표 버튼.
-                    Box {
-                        Box(
-                            Modifier.size(ButtonTapSize).bounceClick(
-                                onLongClick = if (surfaceDraggable) null else { { if (erasing) collapsedSizePanelOpen = true } },
-                            ) { miniBrushPickerOpen = true },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Image(painterResource(currentToolIcon(brush, erasing)), "현재 붓 — 탭해서 종류 고르기, 지우개 선택 시 길게 눌러 경계 블러(스무딩 테스트는 강도) 조절",
-                                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface), modifier = Modifier.size(25.dp)) // 브러시 아이콘 크기
-                        }
-                        if (miniBrushPickerOpen) Popup(popupAnchor, { miniBrushPickerOpen = false }, PopupProperties(focusable = true)) {
-                            MiniBrushPopup(brush, erasing,
-                                onPick = { onBrush(it); miniBrushPickerOpen = false },
-                                onEraser = { onToggleErase(); miniBrushPickerOpen = false })
-                        }
-                        if (collapsedSizePanelOpen) Popup(sizePopupAnchor, { collapsedSizePanelOpen = false }, PopupProperties(focusable = true)) {
-                            BlurPanel(eraserBlur, onEraserBlur, onClear = { confirmClear = true })
-                        }
-                    }
-                    IconBtn(Icons.Filled.ExpandMore, "붓 종류 펼치기", onClick = { brushCategoryExpanded = true })
-                }
-                // 올가미(선택)·페인트통(채우기) — 굵기/불투명도 패널이 필요 없는 단순 토글이라
-                // 다른 브러시 버튼과 달리 팝업 없이 바로 켜고 끈다(스포이드 버튼과 같은 패턴).
-                IconBtn(IconLassoLine, "올가미 선택",
-                    tint = if (lassoActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                    onClick = onToggleLasso)
-                IconBtn(Icons.Filled.FormatColorFill, "페인트통",
-                    tint = if (fillActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                    onClick = onToggleFill)
-            }
-            add {
-                // 즐겨찾기 5개(팔레트 21개와는 별개 — 아래 "즐겨찾기 전체" 그리드가 그 21개):
-                // tap to pick; tap the already-selected one again to open a colour wheel for it.
-                // Touch area is ButtonTapSize (visually bigger than the swatch), but the ripple itself is
-                // scoped to the visible 28dp swatch (shared InteractionSource: outer box detects the tap
-                // with no indication of its own, inner box — clipped to the swatch's own circle — draws it).
-                quickFavorites.forEachIndexed { i, c ->
-                    val on = !erasing && c == color
-                    val interaction = remember { MutableInteractionSource() }
-                    Box {
-                        Box(
-                            Modifier.size(ButtonTapSize)
-                                .clickable(interactionSource = interaction, indication = null, onClickLabel = "즐겨찾기 색상 ${i + 1}") {
-                                    if (on) editFavAt = i else onColor(c)
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(Modifier.size(28.dp).clip(CircleShape).indication(interaction, LocalIndication.current)
-                                .background(Color(c))
-                                .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else Color(0x33000000), CircleShape))
-                        }
-                        if (editFavAt == i) Popup(popupAnchor, { editFavAt = -1 }, PopupProperties(focusable = true)) {
-                            ColorPickerCard(c,
-                                onColor = { newColor -> onColor(newColor); onEditQuickFavorite(i, newColor) },
-                                onEyedrop = { editFavAt = -1; onToggleEyedrop() })
-                        }
-                    }
-                }
-                // Color wheel: opens a hue/saturation/value picker for any custom colour.
-                Box {
-                    val wheelInteraction = remember { MutableInteractionSource() }
-                    Box(
-                        Modifier.size(ButtonTapSize)
-                            .clickable(interactionSource = wheelInteraction, indication = null, onClickLabel = "사용자 지정 색상 고르기") {
-                                colorWheelOpen = !colorWheelOpen
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(Modifier.size(28.dp).clip(CircleShape).indication(wheelInteraction, LocalIndication.current)
-                            .background(Brush.sweepGradient(HueWheel))
-                            .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape))
-                    }
-                    if (colorWheelOpen) Popup(popupAnchor, { colorWheelOpen = false }, PopupProperties(focusable = true)) {
-                        ColorPickerCard(color, onColor = onColor,
-                            onEyedrop = { colorWheelOpen = false; onToggleEyedrop() })
-                    }
-                }
-                // 팔레트 — 선택된 라이브러리(최대 3개)의 색을 이어붙인 목록에서 고른다. "관리"
-                // 버튼으로 라이브러리 목록(체크박스로 최대 3개 선택)을 열고, 그 안에서 라이브러리
-                // 하나를 탭하면 그 7색을 편집(색 바꾸기/이름 변경/삭제)할 수 있다.
-                Box {
-                    IconBtn(Icons.Filled.Palette, "팔레트",
-                        tint = if (favoritesGridOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        onClick = { favoritesGridOpen = !favoritesGridOpen })
-                    if (favoritesGridOpen) Popup(popupAnchor, { favoritesGridOpen = false }, PopupProperties(focusable = true)) {
-                        FavoritesGridPopup(palette, color, erasing, onColor,
-                            onEyedrop = { favoritesGridOpen = false; onToggleEyedrop() },
-                            onManage = { favoritesGridOpen = false; libraryManagerOpen = true })
-                    }
-                    if (libraryManagerOpen) Popup(popupAnchor, { libraryManagerOpen = false }, PopupProperties(focusable = true)) {
-                        ColorLibraryManagerPopup(libraries, activeLibraryIds,
-                            onToggleActive = onToggleActiveLibrary,
-                            onCreate = onCreateLibrary,
-                            onOpenLibrary = { lib -> libraryManagerOpen = false; editingLibraryId = lib.id; editingColorAt = -1 })
-                    }
-                    editingLibrary?.let { lib ->
-                        Popup(popupAnchor, { editingLibraryId = null; editingColorAt = -1 }, PopupProperties(focusable = true)) {
-                            ColorLibraryDetailPopup(lib,
-                                onColorTap = { i -> editingColorAt = i },
-                                onRename = { newName -> onRenameLibrary(lib.id, newName) },
-                                onDelete = { onDeleteLibrary(lib.id); editingLibraryId = null; editingColorAt = -1 },
-                                onClose = { editingLibraryId = null; editingColorAt = -1 })
-                        }
-                    }
-                    if (editingColorAt >= 0 && editingLibrary != null) {
-                        Popup(popupAnchor, { editingColorAt = -1 }, PopupProperties(focusable = true)) {
-                            ColorPickerCard(editingLibrary.colors[editingColorAt],
-                                onColor = { newColor -> onEditLibraryColor(editingLibrary.id, editingColorAt, newColor) },
-                                onEyedrop = { editingColorAt = -1; onToggleEyedrop() },
-                                librarySwatch = LibrarySwatchContext(editingLibrary, editingColorAt) { i, c ->
-                                    onEditLibraryColor(editingLibrary.id, i, c)
-                                })
-                        }
-                    }
-                }
-                // Eyedropper: arm it, then the next tap on the canvas picks that colour instead of drawing.
-                // 브러시 버튼과 같은 톤 — 비무장 시 흐린 회색, 무장 시 강조색으로 또렷하게 구분.
-                IconBtn(Icons.Filled.Colorize, "스포이드",
-                    tint = if (eyedropArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                    onClick = onToggleEyedrop)
-            }
-            onToggleCollapsed?.let { toggle -> add { IconBtn(Icons.Filled.ExpandLess, "버튼바 최소화", onClick = toggle) } }
         }
-
-        // 되돌리기/다시 실행은 스크롤 영역 밖 맨 앞에 고정한다 — 예전엔 붓·색상 뒤에 있어서 휴대폰
-        // 폭에서는 옆으로 밀어야만 보였다(2026-12-31).
-        val undoRedo: @Composable () -> Unit = {
+    }
+    val colorButton: @Composable () -> Unit = {
+        Box {
+            if (eyedropArmed) {
+                IconBtn(Icons.Filled.Colorize, "스포이드 끄기", tint = MaterialTheme.colorScheme.primary, onClick = onToggleEyedrop)
+            } else {
+                Box(
+                    Modifier.size(ButtonTapSize).clickable(indication = null, interactionSource = remember { MutableInteractionSource() },
+                        onClickLabel = "현재 색상 — 탭해서 변경") { onPanelOpen(false); colorMenuOpen = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(28.dp).clip(CircleShape).background(Color(color))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
+                }
+            }
+            // 팝업 안에서 또 팝업을 띄우면 위치가 어긋나므로, 하나를 닫고 이 버튼에 붙여 다음 것을 연다.
+            if (colorMenuOpen) Popup(panelAnchor, { colorMenuOpen = false }, PopupProperties(focusable = true)) {
+                ColorMenu(quickFavorites, color, erasing,
+                    onPick = { c -> onColor(c); colorMenuOpen = false },
+                    onEdit = { i -> colorMenuOpen = false; editFavAt = i },
+                    onWheel = { colorMenuOpen = false; colorWheelOpen = true },
+                    onPalette = { colorMenuOpen = false; favoritesGridOpen = true },
+                    onEyedrop = { colorMenuOpen = false; onToggleEyedrop() })
+            }
+            quickFavorites.getOrNull(editFavAt)?.let { c ->
+                Popup(popupAnchor, { editFavAt = -1 }, PopupProperties(focusable = true)) {
+                    ColorPickerCard(c,
+                        onColor = { newColor -> onColor(newColor); onEditQuickFavorite(editFavAt, newColor) },
+                        onEyedrop = { editFavAt = -1; onToggleEyedrop() })
+                }
+            }
+            if (colorWheelOpen) Popup(popupAnchor, { colorWheelOpen = false }, PopupProperties(focusable = true)) {
+                ColorPickerCard(color, onColor = onColor,
+                    onEyedrop = { colorWheelOpen = false; onToggleEyedrop() })
+            }
+            if (favoritesGridOpen) Popup(popupAnchor, { favoritesGridOpen = false }, PopupProperties(focusable = true)) {
+                FavoritesGridPopup(palette, color, erasing, onColor,
+                    onEyedrop = { favoritesGridOpen = false; onToggleEyedrop() },
+                    onManage = { favoritesGridOpen = false; libraryManagerOpen = true })
+            }
+            if (libraryManagerOpen) Popup(popupAnchor, { libraryManagerOpen = false }, PopupProperties(focusable = true)) {
+                ColorLibraryManagerPopup(libraries, activeLibraryIds,
+                    onToggleActive = onToggleActiveLibrary,
+                    onCreate = onCreateLibrary,
+                    onOpenLibrary = { lib -> libraryManagerOpen = false; editingLibraryId = lib.id; editingColorAt = -1 })
+            }
+            editingLibrary?.let { lib ->
+                Popup(popupAnchor, { editingLibraryId = null; editingColorAt = -1 }, PopupProperties(focusable = true)) {
+                    ColorLibraryDetailPopup(lib,
+                        onColorTap = { i -> editingColorAt = i },
+                        onRename = { newName -> onRenameLibrary(lib.id, newName) },
+                        onDelete = { onDeleteLibrary(lib.id); editingLibraryId = null; editingColorAt = -1 },
+                        onClose = { editingLibraryId = null; editingColorAt = -1 })
+                }
+            }
+            if (editingColorAt >= 0 && editingLibrary != null) {
+                Popup(popupAnchor, { editingColorAt = -1 }, PopupProperties(focusable = true)) {
+                    ColorPickerCard(editingLibrary.colors[editingColorAt],
+                        onColor = { newColor -> onEditLibraryColor(editingLibrary.id, editingColorAt, newColor) },
+                        onEyedrop = { editingColorAt = -1; onToggleEyedrop() },
+                        librarySwatch = LibrarySwatchContext(editingLibrary, editingColorAt) { i, c ->
+                            onEditLibraryColor(editingLibrary.id, i, c)
+                        })
+                }
+            }
+        }
+    }
+    val tools: @Composable () -> Unit = {
+        val dim = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+        if (collapsed) {
+            Box {
+                ToolBtn(currentToolIcon(brush, erasing), "현재 브러시", selected = toolSelected) { onPanelOpen(!panelOpen) }
+                toolPanel()
+            }
+            colorButton()
+            onToggleCollapsed?.let { IconBtn(Icons.Filled.ExpandMore, "버튼바 펼치기", onClick = it) }
+        } else {
             IconBtn(Icons.AutoMirrored.Filled.Undo, "되돌리기", onClick = onUndo)
             IconBtn(Icons.AutoMirrored.Filled.Redo, "다시 실행", onClick = onRedo)
+            ToolbarDivider(vertical)
+            Box {
+                ToolBtn(currentToolIcon(brush, false), "붓", selected = toolSelected && !erasing) {
+                    if (toolSelected && !erasing) onPanelOpen(!panelOpen) else { onPanelOpen(false); onBrush(brush) }
+                }
+                if (!erasing) toolPanel()
+            }
+            Box {
+                ToolBtn(R.drawable.brush_eraser, "지우개", selected = toolSelected && erasing) {
+                    if (toolSelected && erasing) onPanelOpen(!panelOpen) else { onPanelOpen(false); onToggleErase() }
+                }
+                if (erasing) toolPanel()
+            }
+            IconBtn(IconLassoLine, "올가미 선택", tint = if (lassoActive) MaterialTheme.colorScheme.primary else dim) {
+                onPanelOpen(false); onToggleLasso()
+            }
+            IconBtn(Icons.Filled.FormatColorFill, "페인트통", tint = if (fillActive) MaterialTheme.colorScheme.primary else dim) {
+                onPanelOpen(false); onToggleFill()
+            }
+            colorButton()
+            ToolbarDivider(vertical)
         }
+        trailing()
+    }
 
-        // 별도 손잡이는 없다 — 위 Surface 전체에 롱프레스 드래그를 붙였으므로 버튼 사이의 빈 공간뿐
-        // 아니라 버튼 위에서 시작해도 Surface 전체가 함께 움직인다(짧은 탭은 기존 버튼 동작 유지,
-        // 2026-08-29).
-        if (vertical) {
-            Column(
-                Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) { undoRedo() }
-                ToolbarDivider(vertical)
-                Column(
-                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+    val toolbarPadding = PaddingValues(start = 10.dp, end = 10.dp, top = if (dock == ToolbarDock.TOP) 8.dp else 10.dp, bottom = 10.dp)
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Surface(
+            shape = CircleShape, color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 8.dp, tonalElevation = 2.dp,
+            // 카메라 구멍과 겹치지 않게 그만큼 안쪽에 둔다.
+            modifier = Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(toolbarPadding)
+                .then(if (fillToolbarWidth) Modifier.widthIn(max = ToolbarMaxWidth).fillMaxWidth() else Modifier)
+                .then(surfaceDragModifier)
+                .onGloballyPositioned { surfaceRootPos = it.positionInRoot() },
+        ) {
+            when {
+                vertical -> Column(
+                    Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(18.dp), // 그룹-구분선 간격
-                ) {
-                    segments.forEachIndexed { i, seg ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(15.dp)) { seg() } // 버튼 간격(세로 도킹)
-                        if (i < segments.lastIndex) ToolbarDivider(vertical)
-                    }
-                }
-            }
-        } else {
-            Row(
-                Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { undoRedo() }
-                ToolbarDivider(vertical)
-                Row(
-                    Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) { tools() }
+                collapsed -> Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(18.dp), // 그룹-구분선 간격
-                ) {
-                    segments.forEachIndexed { i, seg ->
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(15.dp)) { seg() } // 버튼 간격(가로 도킹, 기본)
-                        if (i < segments.lastIndex) ToolbarDivider(vertical)
-                    }
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) { tools() }
+                // 폭에 맞춰 고르게 벌리고, 아주 좁은 화면에서만 옆으로 밀린다.
+                else -> BoxWithConstraints {
+                    val width = maxWidth
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()).widthIn(min = width).padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) { tools() }
                 }
             }
-        }
-        }
-        }
-    }
-
-    // 굵기/불투명도 그립 — 평소엔 버튼바 테두리에 걸친 얇은 알약 선일 뿐이다가, 누르고 드래그
-    // 하면 그립이 커지고 진하게 활성화되면서 값 툴팁이 뜬다(2026-08-28, 샘플 스크린샷 참고).
-    // 버튼(브러시 아이콘 등)과는 완전히 분리된 레인 — 버튼바 실제 폭(세로 도킹이면 높이)을
-    // 절반씩 나눠 굵기(앞쪽 절반)/불투명도(뒤쪽 절반) 전용 이동 구간으로 쓴다. 그립은 그 구간
-    // 안에서 "지금 값" 위치로 옮겨가 있다가, 드래그하면 그 자리에서부터 실시간으로 이동한다.
-    val tooltipSide = when (dock) {
-        ToolbarDock.TOP -> TooltipSide.BELOW
-        ToolbarDock.BOTTOM -> TooltipSide.ABOVE
-        ToolbarDock.LEFT -> TooltipSide.END
-        ToolbarDock.RIGHT -> TooltipSide.START
-    }
-    val laneCrossAxis = GripTouchThickness
-    val gripLane: @Composable () -> Unit = {
-        if (toolbarSizePx.width > 0 && toolbarSizePx.height > 0) {
-            if (!vertical) {
-                Row(
-                    Modifier.width(with(density) { toolbarSizePx.width.toDp() })
-                        .height(laneCrossAxis)
-                        .padding(horizontal = 10.dp),
-                ) {
-                    EdgeGripSlider(sizeDp, sizeRangeForGrip, onSize, "굵기", { sizeLevel(it, sizeRangeForGrip).toString() },
-                        tooltipSide, vertical = false, modifier = Modifier.weight(1f).fillMaxHeight())
-                    EdgeGripSlider(opacity, 0f..100f, onOpacity, "불투명도", { it.toInt().toString() },
-                        tooltipSide, vertical = false, modifier = Modifier.weight(1f).fillMaxHeight())
-                }
-            } else {
-                Column(
-                    Modifier.height(with(density) { toolbarSizePx.height.toDp() })
-                        .width(laneCrossAxis)
-                        .padding(vertical = 10.dp),
-                ) {
-                    EdgeGripSlider(sizeDp, sizeRangeForGrip, onSize, "굵기", { sizeLevel(it, sizeRangeForGrip).toString() },
-                        tooltipSide, vertical = true, modifier = Modifier.weight(1f).fillMaxWidth())
-                    EdgeGripSlider(opacity, 0f..100f, onOpacity, "불투명도", { it.toInt().toString() },
-                        tooltipSide, vertical = true, modifier = Modifier.weight(1f).fillMaxWidth())
-                }
-            }
-        }
-    }
-
-    // 도킹 방향에 따라 그립 레인이 버튼바의 "캔버스 쪽(반대쪽)" 변에 오도록 순서를 정한다 —
-    // Column/Row는 나열 순서 그대로 쌓이므로 겹칠 일이 없다.
-    if (!vertical) {
-        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-            if (dock == ToolbarDock.BOTTOM) gripLane()
-            toolbarSurface()
-            if (dock == ToolbarDock.TOP) gripLane()
-        }
-    } else {
-        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-            if (dock == ToolbarDock.RIGHT) gripLane()
-            toolbarSurface()
-            if (dock == ToolbarDock.LEFT) gripLane()
         }
     }
 }
 
-/** 페이지/읽기모드/회전/화면잠금/전체화면 — 그림 자체가 아니라 "화면"을 다루는 버튼들만 모은 작은
- *  확장 버튼 (2026-08-20, 예전엔 드래그로 옮기고 최소화할 수 있는 독립 바였는데, 화면 우측 상단 고정
- *  + 항상 닫힌 상태로 시작하는 팝업 방식으로 교체). 버튼을 탭하면 아래로 펼쳐지고, 기능을 하나 고르거나
- *  팝업 바깥을 탭하면 즉시 다시 닫힌다 — 펼침 상태 자체는 어디에도 남지 않는다. 버튼들 모두 nullable이라,
- *  해당 개념이 없는 화면(다이어리)은 필요한 콜백만 null로 넘기면 자동으로 빠진다. */
+private val SliderPanelHeight = 340.dp
+
+/** 버튼바와 상관없이 화면 왼쪽(또는 오른쪽) 가장자리 가운데에 띄운다. */
+private class ScreenSideAnchor(private val marginPx: Int, private val atEnd: Boolean) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) =
+        IntOffset(
+            if (atEnd) windowSize.width - popupContentSize.width - marginPx else marginPx,
+            ((windowSize.height - popupContentSize.height) / 2).coerceAtLeast(0),
+        )
+}
+
+/** 세로 슬라이더 두 개 — 위는 굵기(위로 갈수록 굵어지는 모양), 아래는 불투명도(위로 갈수록 진해지는 색).
+ *  움직이는 동안에만 옆에 지금 굵기와 진하기를 점으로 보여 준다. */
+@Composable
+private fun BrushSliderPanel(
+    sizeDp: Float, sizeRange: ClosedFloatingPointRange<Float>, opacity: Float, tint: Color,
+    onSize: (Float) -> Unit, onOpacity: (Float) -> Unit, height: Dp, bubbleFirst: Boolean,
+) {
+    var active by remember { mutableIntStateOf(-1) } // -1 없음, 0 굵기, 1 불투명도
+    val sizeFraction = ((sizeDp - sizeRange.start) / (sizeRange.endInclusive - sizeRange.start)).coerceIn(0f, 1f)
+    val opacityFraction = (opacity / 100f).coerceIn(0f, 1f)
+    val idle = MaterialTheme.colorScheme.outlineVariant
+    val edge = MaterialTheme.colorScheme.outline
+    val bubble: @Composable () -> Unit = {
+        if (active >= 0) {
+            val lane = height / 2
+            val y = lane * active + lane * (1f - if (active == 0) sizeFraction else opacityFraction) - 38.dp
+            Surface(
+                Modifier.padding(horizontal = 10.dp).offset(y = y.coerceIn(0.dp, height - 76.dp)),
+                shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp, tonalElevation = 3.dp,
+            ) {
+                Column(Modifier.size(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.height(54.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(6.dp + 38.dp * sizeFraction).clip(CircleShape).background(tint.copy(alpha = opacityFraction))
+                            .border(1.dp, edge.copy(alpha = 0.4f), CircleShape))
+                    }
+                    Text(if (active == 0) "굵기 ${sizeLevel(sizeDp, sizeRange)}" else "불투명도 ${opacity.toInt()}", fontSize = 11.sp, maxLines = 1)
+                }
+            }
+        }
+    }
+    Row(Modifier.height(height)) {
+        if (bubbleFirst) bubble()
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp, tonalElevation = 3.dp) {
+            Column(Modifier.width(44.dp).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                VerticalSlider(sizeFraction, "굵기", { onSize(sizeRange.start + it * (sizeRange.endInclusive - sizeRange.start)) },
+                    { active = if (it) 0 else -1 }, Modifier.weight(1f)) { top, bottom, thumbY ->
+                    val wedge = Path().apply {
+                        val wide = 8.dp.toPx(); val thin = 1.5.dp.toPx(); val c = size.width / 2
+                        moveTo(c - wide, top); lineTo(c + wide, top); lineTo(c + thin, bottom); lineTo(c - thin, bottom); close()
+                    }
+                    drawPath(wedge, idle)
+                    clipRect(top = thumbY) { drawPath(wedge, tint) }
+                    drawPath(wedge, edge.copy(alpha = 0.4f), style = Stroke(1.dp.toPx()))
+                }
+                ToolbarDivider(vertical = true)
+                VerticalSlider(opacityFraction, "불투명도", { onOpacity(it * 100f) },
+                    { active = if (it) 1 else -1 }, Modifier.weight(1f)) { top, bottom, _ ->
+                    val w = 16.dp.toPx(); val at = Offset((size.width - w) / 2, top); val box = Size(w, bottom - top)
+                    drawRoundRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.05f)), top, bottom), at, box, CornerRadius(w / 2))
+                    drawRoundRect(edge.copy(alpha = 0.4f), at, box, CornerRadius(w / 2), Stroke(1.dp.toPx()))
+                }
+            }
+        }
+        if (!bubbleFirst) bubble()
+    }
+}
+
+/** 위로 갈수록 커지는 세로 슬라이더. 누른 자리로 바로 옮겨 가고 끌면 따라온다. */
+@Composable
+private fun VerticalSlider(
+    fraction: Float, label: String, onFraction: (Float) -> Unit, onActive: (Boolean) -> Unit, modifier: Modifier,
+    track: DrawScope.(top: Float, bottom: Float, thumbY: Float) -> Unit,
+) {
+    val change by rememberUpdatedState(onFraction)
+    val active by rememberUpdatedState(onActive)
+    val ring = MaterialTheme.colorScheme.primary
+    Canvas(
+        modifier.fillMaxWidth().systemGestureExclusion()
+            .semantics {
+                contentDescription = label
+                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                setProgress { change(it.coerceIn(0f, 1f)); true }
+            }
+            .pointerInput(Unit) {
+                val pad = SliderThumbPad.toPx()
+                fun move(y: Float) = change((1f - (y - pad) / (size.height - 2 * pad)).coerceIn(0f, 1f))
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    active(true)
+                    try {
+                        move(down.position.y)
+                        while (true) {
+                            val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (!c.pressed) break
+                            move(c.position.y)
+                            c.consume()
+                        }
+                    } finally { active(false) }
+                }
+            },
+    ) {
+        val pad = SliderThumbPad.toPx()
+        val thumbY = pad + (1f - fraction) * (size.height - 2 * pad)
+        track(pad, size.height - pad, thumbY)
+        val at = Offset(size.width / 2, thumbY)
+        drawCircle(Color.White, 11.dp.toPx(), at)
+        drawCircle(ring, 9.5.dp.toPx(), at, style = Stroke(3.dp.toPx()))
+    }
+}
+
+private val SliderThumbPad = 16.dp
+
+/** 색 버튼을 누르면 열리는 한 줄 — 즐겨찾기 색(고른 색을 다시 누르면 편집), 색상환, 팔레트, 스포이드. */
+@Composable
+private fun ColorMenu(
+    favorites: List<Long>, color: Long, erasing: Boolean, onPick: (Long) -> Unit, onEdit: (Int) -> Unit,
+    onWheel: () -> Unit, onPalette: () -> Unit, onEyedrop: () -> Unit,
+) {
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, shadowElevation = 10.dp, tonalElevation = 3.dp) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            favorites.forEachIndexed { i, c ->
+                val on = !erasing && c == color
+                Box(Modifier.size(ButtonTapSize).clip(CircleShape).background(Color(c))
+                    .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else Color(0x33000000), CircleShape)
+                    .clickable(onClickLabel = "즐겨찾기 색상 ${i + 1}") { if (on) onEdit(i) else onPick(c) })
+            }
+            Box(Modifier.size(ButtonTapSize).clip(CircleShape).background(Brush.sweepGradient(HueWheel))
+                .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                .clickable(onClickLabel = "사용자 지정 색상 고르기", onClick = onWheel))
+            IconBtn(Icons.Filled.Palette, "팔레트", onClick = onPalette)
+            IconBtn(Icons.Filled.Colorize, "스포이드", onClick = onEyedrop)
+        }
+    }
+}
+
+/** 화면 설정 버튼 — 버튼바 맨 끝에 들어가고, 누르면 이름이 적힌 목록이 열린다. 하나를 고르거나 바깥을
+ *  누르면 닫힌다. 콜백이 null인 항목은 목록에서 빠진다. */
 @Composable
 fun ScreenControls(
     onOpenPages: (() -> Unit)? = null,
@@ -875,64 +795,65 @@ fun ScreenControls(
     /** 저장하고 캔버스에서 나가기 — 시스템 뒤로가기와 같은 일을 한다. 캔버스 위에 상시 버튼을 두지
      *  않기로 한 결정은 그대로 두고 이 메뉴 안에만 넣는다(2026-12-31). */
     onExit: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
+    /** 버튼바를 작게 접기. 이미 접혀 있으면 null로 넘긴다. */
+    onCollapseBar: (() -> Unit)? = null,
+    dock: ToolbarDock = ToolbarDock.TOP,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
     val edgeMargin = with(LocalDensity.current) { 12.dp.roundToPx() }
-    Box(modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
-        // 캔버스 위에 항상 떠 있는 오버레이라 그림을 가리지 않도록 평소엔 반투명(50%)으로 — 탭하면
-        // 펼쳐지는 팝업 내용물은 완전 불투명 그대로 둔다. 반투명은 Modifier.alpha()가 아니라
-        // Surface color 자체에 알파를 줘서 낸다 — alpha()로 감싸면 그 레이어 크기에 맞춰 그림자까지
-        // 잘려버렸다(2026-08-20).
-        Surface(
-            // shadowElevation을 주면 원형 Surface 뒤로 흰색 팔각형 그림자가 비쳐 보이는 문제가
-            // 있어(안드로이드가 원형 아웃라인의 그림자를 다각형으로 근사해서 생기는 렌더링 artifact)
-            // 뺐다 — tonalElevation만으로도 은은한 깊이감은 유지된다.
-            shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
-            tonalElevation = 2.dp,
-        ) {
-            Box(Modifier.padding(6.dp)) {
-                IconBtn(Icons.Filled.Tune, "화면 설정 열기", onClick = { expanded = true })
-            }
-        }
+    val anchor = when (dock) {
+        ToolbarDock.TOP -> BelowAnchor(gap, edgeMargin)
+        ToolbarDock.BOTTOM -> AboveAnchor(gap, edgeMargin)
+        ToolbarDock.LEFT -> SideAnchor(gap, toRight = true, edgeMarginPx = edgeMargin)
+        ToolbarDock.RIGHT -> SideAnchor(gap, toRight = false, edgeMarginPx = edgeMargin)
+    }
+    Box {
+        IconBtn(Icons.Filled.Tune, "화면 설정 열기", onClick = { expanded = true })
         if (expanded) {
-            Popup(BelowAnchor(gap, edgeMargin), { expanded = false }, PopupProperties(focusable = true)) {
+            Popup(anchor, { expanded = false }, PopupProperties(focusable = true)) {
                 Surface(
                     shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 10.dp, tonalElevation = 3.dp,
                 ) {
-                    Row(
-                        Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(15.dp),
-                    ) {
-                        onOpenPages?.let { open -> IconBtn(IconLayersLine, "페이지") { open(); expanded = false } }
-                        onReadMode?.let { read -> IconBtn(IconBookLine, "읽기모드") { read(); expanded = false } }
-                        onRotate?.let { rotate ->
-                            // Dimmed (not disabled) while locked — BrushView.rotate() itself no-ops, this just
-                            // signals why tapping does nothing instead of silently failing.
-                            IconBtn(IconRotateLine, "90° 회전",
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (locked) 0.35f else 1f)) { rotate(); expanded = false }
+                    @Composable
+                    fun item(icon: ImageVector, label: String, tint: Color = MaterialTheme.colorScheme.onSurface, action: () -> Unit) =
+                        MenuRow(icon, label, tint) { expanded = false; action() }
+                    Column(Modifier.width(204.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+                        val on = MaterialTheme.colorScheme.primary
+                        val normal = MaterialTheme.colorScheme.onSurface
+                        onOpenPages?.let { item(IconLayersLine, "페이지", action = it) }
+                        onReadMode?.let { item(IconBookLine, "읽기모드", action = it) }
+                        // 잠긴 동안은 BrushView.rotate()가 아무 일도 하지 않으므로 흐리게 보여 준다.
+                        onRotate?.let { item(IconRotateLine, "90° 회전", normal.copy(alpha = if (locked) 0.35f else 1f), it) }
+                        onToggleLock?.let {
+                            item(if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen, if (locked) "화면 잠금 해제" else "화면 잠금", if (locked) on else normal, it)
                         }
-                        onToggleLock?.let { toggle ->
-                            IconBtn(if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen, if (locked) "화면 잠금 해제" else "화면 잠금",
-                                tint = if (locked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) { toggle(); expanded = false }
+                        onToggleFullscreen?.let {
+                            item(if (fullscreen) Icons.Filled.FullscreenExit else IconFullscreenLine, if (fullscreen) "전체화면 종료" else "전체화면", action = it)
                         }
-                        onToggleFullscreen?.let { toggle ->
-                            IconBtn(if (fullscreen) Icons.Filled.FullscreenExit else IconFullscreenLine, if (fullscreen) "전체화면 종료" else "전체화면",
-                                tint = if (fullscreen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) { toggle(); expanded = false }
-                        }
-                        onDownload?.let { download -> IconBtn(Icons.Filled.FileDownload, "이미지로 저장") { download(); expanded = false } }
-                        onInvite?.let { invite -> IconBtn(Icons.Filled.PersonAddAlt1, "초대하기") { invite(); expanded = false } }
-                        onExit?.let { exit ->
-                            ToolbarDivider(vertical = false)
-                            IconBtn(Icons.AutoMirrored.Filled.ExitToApp, "나가기") { expanded = false; exit() }
+                        onDownload?.let { item(Icons.Filled.FileDownload, "이미지로 저장", action = it) }
+                        onInvite?.let { item(Icons.Filled.PersonAddAlt1, "초대하기", action = it) }
+                        onCollapseBar?.let { item(Icons.Filled.ExpandLess, "버튼바 최소화", action = it) }
+                        onExit?.let {
+                            Box(Modifier.padding(horizontal = 18.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                            item(Icons.AutoMirrored.Filled.ExitToApp, "나가기", action = it)
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MenuRow(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(46.dp).clickable(onClick = onClick).padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp))
+        Text(label, color = tint, fontSize = 15.sp)
     }
 }
 
@@ -946,31 +867,22 @@ private fun currentToolIcon(brush: BrushType, erasing: Boolean): Int = when {
     else -> R.drawable.brush_water
 }
 
-/** 최소화 상태에서 브러시 아이콘을 탭하면 뜨는 4개(+지우개) 미니 픽커 — 종류만 빠르게 바꾼다.
- *  지우개가 선택된 상태에서 같은 아이콘을 길게 누르면 경계 블러 패널(BlurPanel)이 뜬다. */
+private val BrushKinds = listOf(
+    Triple(BrushType.PEN, R.drawable.brush_pen, "볼펜"), Triple(BrushType.PENCIL, R.drawable.brush_pencil, "연필"),
+    Triple(BrushType.CRAYON, R.drawable.brush_crayon, "크레파스"), Triple(BrushType.WATER, R.drawable.brush_water, "수채화"),
+    Triple(BrushType.LITHO_ROUGH, R.drawable.brush_litho_rough, "리소 거친"), Triple(BrushType.LITHO_WET, R.drawable.brush_litho_wet, "리소 젖은"),
+)
+
+/** 붓 종류를 고르는 한 줄. 버튼바가 접혀 있을 때만 [onEraser]로 지우개도 함께 보여 준다. */
 @Composable
-private fun MiniBrushPopup(current: BrushType, erasing: Boolean, onPick: (BrushType) -> Unit, onEraser: () -> Unit) {
+private fun MiniBrushPopup(current: BrushType, erasing: Boolean, onPick: (BrushType) -> Unit, onEraser: (() -> Unit)?) {
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, shadowElevation = 10.dp, tonalElevation = 3.dp) {
-        Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            // 붓 종류가 늘어날수록(판화 질감 브러시 추가 예정) 고정 Row로는 넘칠 수 있어 이
-            // 목록만 따로 가로 스크롤 가능한 고정 폭 컨테이너로 감쌌다(2026-09-17).
-            Row(Modifier.width(200.dp).horizontalScroll(rememberScrollState())) {
-                listOf(
-                    BrushType.PEN to R.drawable.brush_pen, BrushType.PENCIL to R.drawable.brush_pencil,
-                    BrushType.CRAYON to R.drawable.brush_crayon, BrushType.WATER to R.drawable.brush_water,
-                    BrushType.LITHO_ROUGH to R.drawable.brush_litho_rough, BrushType.LITHO_WET to R.drawable.brush_litho_wet,
-                ).forEach { (t, res) ->
-                    val tint = if (!erasing && t == current) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                    Box(Modifier.size(48.dp).bounceClick { onPick(t) }, contentAlignment = Alignment.Center) {
-                        Image(painterResource(res), null, colorFilter = ColorFilter.tint(tint), modifier = Modifier.size(38.dp))
-                    }
-                }
-            }
-            val eraserTint = if (erasing) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-            Box(Modifier.size(48.dp).bounceClick { onEraser() }, contentAlignment = Alignment.Center) {
-                Image(painterResource(R.drawable.brush_eraser), null, colorFilter = ColorFilter.tint(eraserTint), modifier = Modifier.size(38.dp))
-            }
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BrushKinds.forEach { (type, icon, name) -> ToolBtn(icon, name, selected = !erasing && type == current) { onPick(type) } }
+            onEraser?.let { ToolBtn(R.drawable.brush_eraser, "지우개", selected = erasing, onClick = it) }
         }
     }
 }
@@ -1036,140 +948,6 @@ fun LassoSaveButton(xPx: Float, yPx: Float, onSave: () -> Unit, modifier: Modifi
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Filled.FileDownload, "선택 영역 저장", tint = MaterialTheme.colorScheme.primary)
-    }
-}
-
-// 달력 오버레이 등 다른 화면의 그립/썸(RingSliderThumb 등)과는 독립된, 이 그립 전용 치수 —
-// 2026-08-29: 활성화(드래그) 시에도 크기는 그대로 두고 색상만 바뀌도록 바뀌어서, 이제 idle/active
-// 구분 없이 이 크기 하나만 쓴다.
-private val GripIdleLength = 44.dp
-private val GripIdleThickness = 6.dp
-// 실제 보이는 그립은 6dp로 얇게 유지하되(모양 그대로), 손가락으로 잡는 영역(pointerInput)만 이만큼
-// 두껍게 넓힌다 — "잘 안 잡힌다"는 피드백(2026-08-29). laneCrossAxis도 이 값 기준으로 맞춰서 그립
-// 레인 자체가 이 터치 영역을 잘라내지 않게 한다.
-private val GripTouchThickness = 28.dp
-
-/** 값 툴팁이 그립 기준 어느 쪽으로 뜰지 — 버튼바가 도킹된 화면 가장자리 반대쪽(캔버스 쪽)으로
- *  띄워야 화면 밖으로 안 잘린다. */
-private enum class TooltipSide { ABOVE, BELOW, START, END }
-
-/** 굵기/불투명도 조절 그립(2026-08-28, 네 번째 시도). 평소엔 자기 레인(굵기/불투명도용으로 버튼바
- *  실측 폭·높이를 절반씩 나눈 구간) 안에서 "지금 값"에 해당하는 위치에 가 있는 얇고 흐린 알약
- *  선이다 — 버튼(브러시 아이콘 등)과는 자리 자체가 분리돼 있어 겹치지 않는다. 누른 채 드래그하면
- *  그 자리에서부터 (1) 그립이 커지고(길이+두께 모두) 강조색으로 진해지고, (2) 옆으로 "굵기: 12"
- *  같은 값 툴팁이 뜨고, (3) 레인 폭 전체가 드래그 감도(레인 끝까지 밀면 전체 범위)가 되어 손을
- *  따라 실시간으로 이동한다. 손을 떼면 다시 그 값 위치에서 얇은 선으로. [vertical]이면 세로
- *  도킹(레인이 위아래, 드래그도 위아래)용으로 축이 통째로 90도 돌아간다. */
-@Composable
-private fun EdgeGripSlider(
-    value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit,
-    label: String, valueText: (Float) -> String, tooltipSide: TooltipSide, vertical: Boolean, modifier: Modifier = Modifier,
-) {
-    var dragging by remember { mutableStateOf(false) }
-    var dragValue by remember { mutableFloatStateOf(value) }
-    // pointerInput(range, laneLenPx, vertical) 코루틴은 그 세 키가 안 바뀌는 한 다시 시작되지 않는데,
-    // value/onChange는 그 키에 없어서 굵기·불투명도 값이 바뀔 때마다 새로 안 잡힌다 — 그래서 이미
-    // 한 번이라도 값이 바뀐 뒤에는 onDragStart의 "dragValue = value"가 옛날에 캡처된(stale) value로
-    // 초기화돼, 새로 그립을 잡을 때마다 그 옛 위치로 원점이 튀어 보였다(2026-08-29).
-    // rememberUpdatedState로 항상 최신 값/콜백을 참조하게 한다.
-    val currentValue = rememberUpdatedState(value)
-    val currentOnChange = rememberUpdatedState(onChange)
-    val density = LocalDensity.current
-    val span = range.endInclusive - range.start
-    val accent = MaterialTheme.colorScheme.primary
-    val idle = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-    val shownValue = if (dragging) dragValue else value
-    // 그립은 레인의 "버튼바 쪽(가까운)" 가장자리에 붙어야 한다 — 길이 축 위치 계산(posPx, offset)은
-    // 항상 Start(가로) / Top(세로) 기준이라 그 성분은 그대로 두고, 두께 축 성분만 도킹 방향에 맞게
-    // 바꾼다. tooltipSide는 이미 "버튼바 반대쪽(캔버스 쪽)"으로 정의돼 있어서 그 반대가 정답이다.
-    // 이전엔 항상 TopStart로 고정해뒀는데, 터치 영역을 두껍게 넓히면서(2026-08-29) BOTTOM/RIGHT
-    // 도킹에서 그립이 버튼바 반대쪽으로 밀려 보이는 회귀가 생겨 다시 도킹별로 계산하게 됨.
-    val gripAnchor = if (!vertical) {
-        if (tooltipSide == TooltipSide.BELOW) Alignment.TopStart else Alignment.BottomStart
-    } else {
-        if (tooltipSide == TooltipSide.END) Alignment.TopStart else Alignment.TopEnd
-    }
-
-    BoxWithConstraints(modifier, contentAlignment = gripAnchor) {
-        val laneLenPx = with(density) { (if (vertical) maxHeight else maxWidth).roundToPx() }
-        // 그립 크기는 idle/dragging 상관없이 항상 고정(GripIdleLength) — 활성화되면 색상만
-        // 강조색으로 바뀔 뿐 커지지 않는다(2026-08-29). 크기가 안 바뀌니 위치 계산도 fraction을
-        // usable 구간에 곱한 값 그대로다.
-        val gripLenPx = with(density) { GripIdleLength.roundToPx() }
-        val usableLenPx = max(0, laneLenPx - gripLenPx)
-        val fraction = if (span == 0f) 0f else ((shownValue - range.start) / span).coerceIn(0f, 1f)
-        val posPx = (fraction * usableLenPx).roundToInt().coerceIn(0, usableLenPx)
-        val centerPx = posPx + gripLenPx / 2
-        // 값 툴팁은 레인 중앙이 아니라 지금 그립이 있는 자리 위(또는 옆)로 — 레인이 넓으면
-        // 레인 중앙 기준 정렬만으론 그립을 안 따라간다.
-        val gripCenterDeltaPx = centerPx - laneLenPx / 2
-        val (popupAlignment, popupOffsetBase) = when (tooltipSide) {
-            TooltipSide.ABOVE -> Alignment.TopCenter to IntOffset(0, with(density) { (-40).dp.roundToPx() })
-            TooltipSide.BELOW -> Alignment.BottomCenter to IntOffset(0, with(density) { 40.dp.roundToPx() })
-            TooltipSide.START -> Alignment.CenterStart to IntOffset(with(density) { (-72).dp.roundToPx() }, 0)
-            TooltipSide.END -> Alignment.CenterEnd to IntOffset(with(density) { 72.dp.roundToPx() }, 0)
-        }
-        val popupOffset = if (tooltipSide == TooltipSide.ABOVE || tooltipSide == TooltipSide.BELOW) {
-            IntOffset(popupOffsetBase.x + gripCenterDeltaPx, popupOffsetBase.y)
-        } else {
-            IntOffset(popupOffsetBase.x, popupOffsetBase.y + gripCenterDeltaPx)
-        }
-
-        // 보이는 그립(pill)은 기존과 똑같이 얇게 두고, 손가락으로 잡는 영역만 그보다 두껍게 넓힌다
-        // ("잘 안 잡힌다"는 피드백, 2026-08-29) — 바깥 Box가 터치 영역(GripTouchThickness)이자 위치
-        // 기준이고, 안쪽 Box는 순수 시각적 pill(GripIdleThickness)만 담당한다. 둘 다 같은 가장자리
-        // (TopStart)에 붙여서, 얇은 pill이 두꺼운 터치 영역 안에서 렌더링 위치가 그대로 유지된다.
-        Box(
-            (if (vertical) {
-                Modifier.height(GripIdleLength).width(GripTouchThickness)
-            } else {
-                Modifier.width(GripIdleLength).height(GripTouchThickness)
-            })
-                .offset { if (vertical) IntOffset(0, posPx) else IntOffset(posPx, 0) }
-                .pointerInput(range, laneLenPx, vertical) {
-                    if (vertical) {
-                        detectVerticalDragGestures(
-                            onDragStart = { dragging = true; dragValue = currentValue.value },
-                            onDragEnd = { dragging = false },
-                            onDragCancel = { dragging = false },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                dragValue = (dragValue + dragAmount * (span / laneLenPx)).coerceIn(range.start, range.endInclusive)
-                                currentOnChange.value(dragValue)
-                            },
-                        )
-                    } else {
-                        detectHorizontalDragGestures(
-                            onDragStart = { dragging = true; dragValue = currentValue.value },
-                            onDragEnd = { dragging = false },
-                            onDragCancel = { dragging = false },
-                            onHorizontalDrag = { change, dragAmount ->
-                                change.consume()
-                                dragValue = (dragValue + dragAmount * (span / laneLenPx)).coerceIn(range.start, range.endInclusive)
-                                currentOnChange.value(dragValue)
-                            },
-                        )
-                    }
-                },
-            contentAlignment = gripAnchor,
-        ) {
-            Box(
-                (if (vertical) {
-                    Modifier.height(GripIdleLength).width(GripIdleThickness)
-                } else {
-                    Modifier.width(GripIdleLength).height(GripIdleThickness)
-                })
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(if (dragging) accent else idle),
-            )
-        }
-        if (dragging) {
-            Popup(alignment = popupAlignment, offset = popupOffset) {
-                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp, tonalElevation = 3.dp) {
-                    Text("$label: ${valueText(dragValue)}", fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-                }
-            }
-        }
     }
 }
 
@@ -1760,34 +1538,15 @@ private class SideAnchor(private val gapPx: Int, private val toRight: Boolean, p
     }
 }
 
-/** 펜/연필/크레파스/수채화 버튼 — 그냥 탭해서 전환. 굵기/불투명도는 항상 보이는 상단 바
- *  (ActiveToolSlidersBar)가 담당하므로 더 이상 자기만의 팝업이 없다. */
+/** 붓·지우개 버튼 — 고른 도구는 옅은 원 위에 또렷하게 보인다. */
 @Composable
-private fun BrushBtn(selected: Boolean, onClick: () -> Unit, icon: @Composable (Color) -> Unit) {
-    val tint = if (selected) MaterialTheme.colorScheme.onSurface
-    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-    // Tap area is ButtonTapSize, matching the icon's own size exactly — no extra margin
-    // between the tap zone and the visible icon (source art has no built-in padding either).
-    Box(Modifier.size(ButtonTapSize).bounceClick { onClick() }, contentAlignment = Alignment.Center) { icon(tint) }
-}
-
-/** 지우개 버튼 — 탭해서 선택, 이미 선택된 상태에서 다시 탭하면 자기만의 "경계 블러" 팝업이 뜬다
- *  (굵기/불투명도는 다른 브러시와 마찬가지로 상단 바에서 조절하니 블러만 남았다). */
-@Composable
-private fun EraserBtnWithBlurPanel(
-    selected: Boolean, blur: Float, onBlur: (Float) -> Unit, anchor: PopupPositionProvider,
-    panelOpen: Boolean, setPanelOpen: (Boolean) -> Unit, onClick: () -> Unit, onClear: () -> Unit,
-    icon: @Composable (Color) -> Unit,
-) {
-    val tint = if (selected) MaterialTheme.colorScheme.onSurface
-    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-    Box {
-        Box(Modifier.size(ButtonTapSize).bounceClick { if (selected) setPanelOpen(!panelOpen) else onClick() },
-            contentAlignment = Alignment.Center) { icon(tint) }
-        if (panelOpen) Popup(anchor, { setPanelOpen(false) }, PopupProperties(focusable = true)) {
-            BlurPanel(blur, onBlur, onClear)
-        }
-    }
+private fun ToolBtn(icon: Int, desc: String, selected: Boolean, onClick: () -> Unit) {
+    val tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    Box(
+        Modifier.size(36.dp).bounceClick { onClick() }.clip(CircleShape)
+            .background(if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent),
+        contentAlignment = Alignment.Center,
+    ) { Image(painterResource(icon), desc, colorFilter = ColorFilter.tint(tint), modifier = Modifier.size(25.dp)) }
 }
 
 @Composable

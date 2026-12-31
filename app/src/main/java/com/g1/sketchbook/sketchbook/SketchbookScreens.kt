@@ -1122,9 +1122,12 @@ fun SketchbookCanvasScreen(
     val pageCount = book.pageCount   // fixed at MAX_PAGES from creation — no add/remove anymore
     var pagesOpen by remember { mutableStateOf(false) }
     var readModeOpen by remember { mutableStateOf(false) }
-    var fullscreen by remember { mutableStateOf(false) }
+    // 종이를 화면에 꽉 채우도록 처음부터 상태바를 숨긴다. 설정 목록에서 끌 수 있다.
+    var fullscreen by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
     var toolbarCollapsed by remember { mutableStateOf(false) }
+    // 고른 붓·지우개를 한 번 더 누르면 열리는 굵기/불투명도 슬라이더. 그리기 시작하면 닫힌다.
+    var brushPanelOpen by remember { mutableStateOf(false) }
     var toolbarDock by remember { mutableStateOf(com.g1.sketchbook.brush.ToolbarDock.TOP) }
     var toolbarDragPx by remember { mutableStateOf(Offset.Zero) }
     // 버튼바 도킹 판정에 쓰는, 버튼바가 떠 있는 바깥 컨테이너(BoxWithConstraints)의 화면(루트)
@@ -1141,12 +1144,7 @@ fun SketchbookCanvasScreen(
     }
 
     com.g1.sketchbook.ui.ImmersiveModeEffect(hidden = fullscreen)
-    BackHandler {
-        when {
-            fullscreen -> fullscreen = false
-            else -> { saveCurrent(); onBack() }
-        }
-    }
+    BackHandler { saveCurrent(); onBack() }
     androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .let { if (fullscreen) it else it.systemBarsPadding() }
@@ -1158,7 +1156,8 @@ fun SketchbookCanvasScreen(
     ) {
         val toolbarContainerWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
         val toolbarContainerHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
-        Box(Modifier.fillMaxSize().padding(if (fullscreen) 0.dp else Dimens.Canvas.outerPadding)) {
+        val topInset = com.g1.sketchbook.brush.topBarInsetPx(toolbarDock, fullscreen)
+        Box(Modifier.fillMaxSize()) {
             // BrushView fills the whole area and fits/auto-rotates the fixed-size page inside it.
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -1171,6 +1170,8 @@ fun SketchbookCanvasScreen(
                     }
                 },
                 update = { v ->
+                    v.topInset = topInset
+                    v.onTouchDown = { brushPanelOpen = false }
                     v.brush = brush; v.color = color.toInt(); v.strokeSize = sizeDp; v.opacity = opacity / 100f
                     v.erasing = erasing; v.locked = locked; v.eraserBlur = eraserBlur
                     v.lassoMode = lassoActive; v.fillMode = fillActive
@@ -1210,24 +1211,12 @@ fun SketchbookCanvasScreen(
                     else Toast.makeText(context, "선택 영역이 없어요", Toast.LENGTH_SHORT).show()
                 })
             }
-            // 현재 페이지 표기 — 페이지 우측 하단에 작게 떠 있는 배지(다른 화면들의 반투명 라벨과
-            // 같은 스타일: 검정 60% 배경 + 흰 글자).
-            Box(
-                Modifier.align(Alignment.BottomEnd).padding(10.dp)
-                    .background(Color(0x99000000), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text("${page + 1} / $pageCount", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
         }
         // 버튼바 둘 다: 기본 위치에 붙지만(떠 있는 오버레이라 캔버스 크기는 안 바뀜), 손잡이를 길게
         // 눌러 드래그하면 자유롭게 2D로 움직이다가 놓은 위치에서 가장 가까운 가장자리로 옮겨 붙는다
         // (최소화 상태여도 동일 — 2026-08-20 이전엔 최소화 시 도킹된 축으로만 밀리는 특수 케이스였음).
         fun barModifier(dock: com.g1.sketchbook.brush.ToolbarDock, collapsed: Boolean, dragPx: Offset) = Modifier
-            // RIGHT + 펼침 상태는 화면 중앙 정렬 대신 우측 상단 기준으로 바꾸고, BrushControls의
-            // toolbarPadding이 그 자리만큼 위쪽 여백을 남겨서 ScreenControls(우측 상단 고정)와 안
-            // 겹치게 한다(TOP 도킹의 ScreenControlsClearance와 같은 대응, 2026-08-29).
-            .align(if (dock == com.g1.sketchbook.brush.ToolbarDock.RIGHT && !collapsed) Alignment.TopEnd else dock.alignment())
+            .align(dock.alignment())
             .let {
                 val horizontal = dock == com.g1.sketchbook.brush.ToolbarDock.TOP || dock == com.g1.sketchbook.brush.ToolbarDock.BOTTOM
                 if (!collapsed && horizontal) it.fillMaxWidth() else it
@@ -1276,19 +1265,22 @@ fun SketchbookCanvasScreen(
             containerWidthPx = toolbarContainerWidthPx,
             containerHeightPx = toolbarContainerHeightPx,
             dock = toolbarDock,
+            panelOpen = brushPanelOpen, onPanelOpen = { brushPanelOpen = it },
+            trailing = {
+                Text("${page + 1}/$pageCount", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                com.g1.sketchbook.brush.ScreenControls(
+                    onOpenPages = { pagesOpen = true },
+                    onReadMode = { saveCurrent(); readModeOpen = true },
+                    onRotate = { view?.rotate() },
+                    locked = locked, onToggleLock = { locked = !locked },
+                    fullscreen = fullscreen, onToggleFullscreen = { fullscreen = !fullscreen },
+                    onDownload = { showDownloadSheet = true },
+                    onCollapseBar = if (toolbarCollapsed) null else { { brushPanelOpen = false; toolbarCollapsed = true } },
+                    onExit = { saveCurrent(); onBack() },
+                    dock = toolbarDock,
+                )
+            },
             modifier = barModifier(toolbarDock, toolbarCollapsed, toolbarDragPx),
-        )
-        // 화면버튼(페이지/회전/잠금/전체화면)은 가로/세로 상관없이 항상 우측 상단에 고정된 확장
-        // 버튼 — 탭하면 펼쳐지고 기능을 고르거나 밖을 탭하면 자동으로 닫힌다(2026-08-20).
-        com.g1.sketchbook.brush.ScreenControls(
-            onOpenPages = { pagesOpen = true },
-            onReadMode = { saveCurrent(); readModeOpen = true },
-            onRotate = { view?.rotate() },
-            locked = locked, onToggleLock = { locked = !locked },
-            fullscreen = fullscreen, onToggleFullscreen = { fullscreen = !fullscreen },
-            onDownload = { showDownloadSheet = true },
-            onExit = { saveCurrent(); onBack() },
-            modifier = Modifier.align(Alignment.TopEnd),
         )
     }
     if (showDownloadSheet) {

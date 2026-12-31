@@ -16,9 +16,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -43,8 +41,6 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -54,7 +50,9 @@ import com.g1.sketchbook.sketchbook.SketchbookCover
 import com.g1.sketchbook.sketchbook.SketchbookCoverShape
 import com.g1.sketchbook.sketchbook.SketchbookRepository
 import com.g1.sketchbook.sketchbook.bgDrawable
-import com.g1.sketchbook.ui.theme.Dimens
+import com.g1.sketchbook.brush.ToolbarDock
+import com.g1.sketchbook.brush.pageTop
+import com.g1.sketchbook.brush.topBarInsetPx
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.CoroutineScope
@@ -173,20 +171,11 @@ fun BookOpeningOverlay(state: BookOpening) {
     }
     val opened = state.opened ?: return
     if (!state.showing) return
-    val density = LocalDensity.current
-    val direction = LocalLayoutDirection.current
-    val bars = WindowInsets.systemBars
-    val target = remember(opened, state.screen, density, bars, direction) {
-        with(density) {
-            val gap = Dimens.Canvas.outerPadding.toPx()
-            fitPage(
-                Rect(
-                    bars.getLeft(this, direction) + gap, bars.getTop(this) + gap,
-                    state.screen.width - bars.getRight(this, direction) - gap, state.screen.height - bars.getBottom(this) - gap,
-                ),
-                opened.book.size.ratio,
-            )
-        }
+    // 스케치북 캔버스와 같은 자리: 화면 폭을 다 쓰고 위쪽에 버튼바 자리를 남긴다.
+    val topInset = topBarInsetPx(ToolbarDock.TOP, fullscreen = true)
+    val target = remember(opened, state.screen, topInset) {
+        val r = fitPage(Rect(0f, 0f, state.screen.width.toFloat(), state.screen.height.toFloat()), opened.book.size.ratio)
+        r.translate(0f, pageTop(state.screen.height - r.height, topInset) - r.top)
     }
     val background = MaterialTheme.colorScheme.background
     fun grow() = FastOutSlowInEasing.transform(((state.progress.value - 0.08f) / 0.92f).coerceIn(0f, 1f))

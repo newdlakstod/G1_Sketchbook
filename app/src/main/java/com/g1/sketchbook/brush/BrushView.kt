@@ -76,6 +76,11 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     var teacherOverlayOpacity = 0.5f
         set(value) { field = value; teacherOverlayPaint.alpha = (value * 255f).roundToInt().coerceIn(0, 255); invalidate() }
     var onStrokeEnd: (() -> Unit)? = null
+    /** 캔버스에 손이 닿는 순간 — 열려 있던 붓 패널을 닫는 데 쓴다. */
+    var onTouchDown: (() -> Unit)? = null
+    /** 위에 붙은 버튼바가 차지하는 높이(px). 종이 자리를 [pageTop]으로 정한다. */
+    var topInset = 0f
+        set(value) { if (field != value) { field = value; resetZoom(); computeDisplay(); invalidate() } }
 
     // Gesture shortcuts (configured in Settings; NONE = off, so behaviour is unchanged until opted in).
     var twoFingerTapAction = GestureAction.NONE
@@ -346,7 +351,8 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         disp.postTranslate(-cw / 2f, -ch / 2f)
         disp.postRotate(q * 90f)
         disp.postScale(fitScale, fitScale)
-        disp.postTranslate(width / 2f, height / 2f)
+        val pageH = rh * fitScale
+        disp.postTranslate(width / 2f, pageTop(height - pageH, topInset) + pageH / 2f)
         disp.postConcat(userM)          // apply pinch zoom/pan last, in view space
         disp.invert(inv)
     }
@@ -553,6 +559,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     // ---- touch (one finger draws, two fingers pinch-zoom/pan) ----
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (!drawEnabled) return false
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) onTouchDown?.invoke()
         // 지금 어떤 모드(브러시/올가미/채우기/스포이드)든 상관없이 버튼 눌림/뗌 변화만 먼저 감지 —
         // 아래 모드별 분기와 완전히 독립적이라 어느 도구를 쓰던 중이었어도 정확히 반영된다.
         // BUTTON_SECONDARY도 같이 본다 — S펜 사이드 버튼이 기기/OS 버전에 따라 표준

@@ -90,8 +90,10 @@ private fun BrushCanvasPreview() {
     var eyedropArmed by remember { mutableStateOf(false) }
     var eyedropPreview by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
     var locked by remember { mutableStateOf(false) }
-    var fullscreen by remember { mutableStateOf(false) }
+    var fullscreen by remember { mutableStateOf(true) }
     var collapsed by remember { mutableStateOf(false) }
+    // 고른 붓·지우개를 한 번 더 누르면 열리는 굵기/불투명도 슬라이더. 그리기 시작하면 닫힌다.
+    var brushPanelOpen by remember { mutableStateOf(false) }
     var dock by remember { mutableStateOf(ToolbarDock.TOP) }
     var dragPx by remember { mutableStateOf(Offset.Zero) }
     var toolbarContainerRootPos by remember { mutableStateOf(Offset.Zero) }
@@ -112,6 +114,7 @@ private fun BrushCanvasPreview() {
         ) {
             val toolbarContainerWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx() }
             val toolbarContainerHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxHeight.toPx() }
+            val topInset = com.g1.sketchbook.brush.topBarInsetPx(dock, fullscreen)
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
@@ -121,6 +124,8 @@ private fun BrushCanvasPreview() {
                     }
                 },
                 update = { v ->
+                    v.topInset = topInset
+                    v.onTouchDown = { brushPanelOpen = false }
                     v.brush = brush
                     v.color = color.toInt()
                     v.strokeSize = sizeDp
@@ -191,18 +196,22 @@ private fun BrushCanvasPreview() {
                 containerWidthPx = toolbarContainerWidthPx,
                 containerHeightPx = toolbarContainerHeightPx,
                 dock = dock,
+                panelOpen = brushPanelOpen, onPanelOpen = { brushPanelOpen = it },
+                trailing = {
+                    Text("${currentPage + 1}/$MAX_PAGES", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    ScreenControls(
+                        onOpenPages = { pagesOpen = true },
+                        onReadMode = { readModeOpen = true },
+                        onRotate = { view?.rotate() },
+                        locked = locked, onToggleLock = { locked = !locked },
+                        fullscreen = fullscreen, onToggleFullscreen = { fullscreen = !fullscreen },
+                        onDownload = { showDownloadSheet = true },
+                        onCollapseBar = if (collapsed) null else { { brushPanelOpen = false; collapsed = true } },
+                        onExit = {},
+                        dock = dock,
+                    )
+                },
                 modifier = barModifier(dock, collapsed, dragPx),
-            )
-            // 화면버튼은 가로/세로 상관없이 항상 우측 상단에 고정된 확장 버튼(2026-08-20).
-            ScreenControls(
-                onOpenPages = { pagesOpen = true },
-                onReadMode = { readModeOpen = true },
-                onRotate = { view?.rotate() },
-                locked = locked, onToggleLock = { locked = !locked },
-                fullscreen = fullscreen, onToggleFullscreen = { fullscreen = !fullscreen },
-                onDownload = { showDownloadSheet = true },
-                onExit = {},
-                modifier = Modifier.align(Alignment.TopEnd),
             )
         }
         if (pagesOpen) {

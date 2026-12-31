@@ -64,8 +64,9 @@ internal fun SharedBookPreviewScreen(startMaximized: Boolean) {
     var eraserBlur by remember { mutableFloatStateOf(0f) }
     val effectiveOpacity = if (erasing) eraserOpacity else opacity
     var locked by remember { mutableStateOf(false) }
-    var fullscreen by remember { mutableStateOf(false) }
     var collapsed by remember { mutableStateOf(false) }
+    // 고른 붓·지우개를 한 번 더 누르면 열리는 굵기/불투명도 슬라이더. 그리기 시작하면 닫힌다.
+    var brushPanelOpen by remember { mutableStateOf(false) }
     var dock by remember { mutableStateOf(ToolbarDock.TOP) }
     var dragPx by remember { mutableStateOf(Offset.Zero) }
     var toolbarContainerRootPos by remember { mutableStateOf(Offset.Zero) }
@@ -102,7 +103,7 @@ internal fun SharedBookPreviewScreen(startMaximized: Boolean) {
                     ) {
                         PreviewPane("Hana", false, Color(0xFFF2DCCB), Modifier.fillMaxSize())
                     }
-                    // top padding 64dp: 화면버튼(ScreenControls)이 항상 우측 상단에 고정돼 있어
+                    // top padding 64dp: 버튼바가 화면 위쪽에 있어
                     // 이 참가자 선택 줄과 겹치지 않도록 그 아래로 내림(2026-08-20).
                     Row(Modifier.align(Alignment.TopEnd).padding(top = 64.dp, start = 8.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.MoreVert, "팝업에 표시할 참가자 선택")
@@ -148,22 +149,22 @@ internal fun SharedBookPreviewScreen(startMaximized: Boolean) {
                 containerWidthPx = toolbarContainerWidthPx,
                 containerHeightPx = toolbarContainerHeightPx,
                 dock = dock,
-                topEndClearance = com.g1.sketchbook.brush.topButtonsClearance(2),
+                panelOpen = brushPanelOpen, onPanelOpen = { brushPanelOpen = it },
+                trailing = {
+                    ModeToggleButton(mode == PreviewViewMode.GRID) {
+                        mode = if (mode == PreviewViewMode.GRID) PreviewViewMode.MAXIMIZE else PreviewViewMode.GRID
+                    }
+                    ScreenControls(
+                        onOpenPages = {},
+                        onRotate = {},
+                        locked = locked, onToggleLock = { locked = !locked },
+                        onInvite = {}, onExit = {},
+                        onCollapseBar = if (collapsed) null else { { brushPanelOpen = false; collapsed = true } },
+                        dock = dock,
+                    )
+                },
                 modifier = barModifier(dock, collapsed, dragPx),
             )
-            // 우측 상단: 분할/최대화 아이콘 토글 + 화면버튼, 실제 화면과 동일하게 한 줄에.
-            Row(Modifier.align(Alignment.TopEnd), verticalAlignment = Alignment.CenterVertically) {
-                ModeToggleButton(mode == PreviewViewMode.GRID) {
-                    mode = if (mode == PreviewViewMode.GRID) PreviewViewMode.MAXIMIZE else PreviewViewMode.GRID
-                }
-                ScreenControls(
-                    onOpenPages = {},
-                    onRotate = {},
-                    locked = locked, onToggleLock = { locked = !locked },
-                    fullscreen = fullscreen, onToggleFullscreen = { fullscreen = !fullscreen },
-                    onInvite = {}, onExit = {},
-                )
-            }
         }
     }
 }
