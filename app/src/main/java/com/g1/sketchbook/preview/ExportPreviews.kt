@@ -3,6 +3,7 @@ package com.g1.sketchbook.preview
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.tooling.preview.Preview
+import com.g1.sketchbook.diary.DownloadOptions
 import com.g1.sketchbook.diary.export.FrameScreen
 import com.g1.sketchbook.diary.export.MonthPosterScreen
 import com.g1.sketchbook.diary.export.PolaroidScreen
@@ -34,3 +35,7 @@ private fun MonthPosterPreview() = DaymoryTheme(mode = ThemeMode.LIGHT) {
         loadDay = { date -> if (date.takeLast(2).toInt() % 3 == 0) PosterDay(sampleDiarySketch(), inkOnly = false) else null },
     )
 }
+
+@Preview(name = "25 Export - save sheet", showBackground = true, backgroundColor = 0xFFF4F0E7, widthDp = 360)
+@Composable
+private fun SaveSheetPreview() = DaymoryTheme(mode = ThemeMode.LIGHT) { DownloadOptions({}, {}, {}, {}, {}) }

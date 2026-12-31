@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -42,18 +43,21 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,9 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -82,6 +84,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -120,7 +123,6 @@ import com.g1.sketchbook.diary.export.PolaroidScreen
 import com.g1.sketchbook.diary.export.PosterDay
 import com.g1.sketchbook.sketchbook.Catalog
 import com.g1.sketchbook.ui.bounceClick
-import com.g1.sketchbook.ui.DownloadChoiceIcon
 import com.g1.sketchbook.ui.excludeSystemGestureEdges
 import com.g1.sketchbook.ui.saveToGallery
 import com.g1.sketchbook.ui.theme.BodoniMTBlack
@@ -710,7 +712,7 @@ internal fun CalendarBackButton(onClick: () -> Unit, modifier: Modifier = Modifi
 @Composable
 private fun CalendarSaveButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(onClick = onClick, modifier = modifier.size(40.dp).clip(CircleShape).background(Color(0x66000000))) {
-        Icon(com.g1.sketchbook.brush.IconImageSaveLine, "이 달을 달력 포스터로 저장", tint = Color.White, modifier = Modifier.size(20.dp))
+        Icon(Icons.Filled.FileDownload, "이 달을 달력 포스터로 저장", tint = Color.White, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -771,7 +773,7 @@ private fun CleanDetailBody(
     val displayBitmap = bmp
     val parts = date.split("-")
     val ctx = LocalContext.current
-    var showDownloadDialog by remember { mutableStateOf(false) }
+    var showDownloadSheet by remember { mutableStateOf(false) }
     var showOverlayPlacement by remember(date) { mutableStateOf(false) }
     // 보기 전용 확대/축소 — 그림 자체는 수정하지 않으므로 BrushView의 캔버스가 아니라 표준 Compose
     // 제스처로 충분(1x~5x, 다 축소하면 팬도 원점으로 되돌림).
@@ -826,22 +828,22 @@ private fun CleanDetailBody(
                         }
                     }
                     IconButton(
-                        onClick = { showDownloadDialog = true },
+                        onClick = { showDownloadSheet = true },
                         modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0x66000000)),
                     ) {
-                        Icon(com.g1.sketchbook.brush.IconImageSaveLine, "다운로드", tint = Color.White, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Filled.FileDownload, "다운로드", tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                 }
-                if (showDownloadDialog) {
-                    DownloadOptionsDialog(
-                        onDismiss = { showDownloadDialog = false },
+                if (showDownloadSheet) {
+                    DownloadOptionsSheet(
+                        onDismiss = { showDownloadSheet = false },
                         onPlain = {
-                            showDownloadDialog = false
+                            showDownloadSheet = false
                             val status = saveToGallery(ctx, displayBitmap, "daymory_$date")
                             Toast.makeText(ctx, status, Toast.LENGTH_SHORT).show()
                         },
                         onTransparent = {
-                            showDownloadDialog = false
+                            showDownloadSheet = false
                             val content = repo?.loadContent(date)
                             val status = if (content == null) {
                                 "기존 일기는 투명 배경 저장을 지원하지 않아요"
@@ -853,15 +855,15 @@ private fun CleanDetailBody(
                             Toast.makeText(ctx, status, Toast.LENGTH_SHORT).show()
                         },
                         onPolaroid = {
-                            showDownloadDialog = false
+                            showDownloadSheet = false
                             onExport(DiaryExport.Polaroid(date, displayBitmap))
                         },
                         onFramed = {
-                            showDownloadDialog = false
+                            showDownloadSheet = false
                             onExport(DiaryExport.Frame(date, displayBitmap))
                         },
                         onOverlay = {
-                            showDownloadDialog = false
+                            showDownloadSheet = false
                             showOverlayPlacement = true
                         },
                     )
@@ -916,10 +918,11 @@ private fun CleanDetailBody(
     }
 }
 
-/** 저장 아이콘 탭 시 뜨는 다운로드 버전 선택 시트 (스케치 / 투명 PNG / 폴라로이드 / 액자 / 달력).
- *  텍스트 없이 아이콘만 보여준다. 한 줄에 다 놓으면 좁은 화면에서 넘쳐 3개와 2개로 나눈다. */
+/** 저장 버튼을 누르면 아래에서 올라오는 저장 창 — 다섯 가지를 아이콘과 이름으로 한 줄에 보여준다.
+ *  바깥을 누르거나 아래로 밀면 닫힌다. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DownloadOptionsDialog(
+private fun DownloadOptionsSheet(
     onDismiss: () -> Unit,
     onPlain: () -> Unit,
     onTransparent: () -> Unit,
@@ -927,72 +930,42 @@ private fun DownloadOptionsDialog(
     onFramed: () -> Unit,
     onOverlay: () -> Unit,
 ) {
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("이미지로 저장") },
-        text = {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    DownloadChoiceIcon("스케치만 다운로드", onPlain) { tint ->
-                        Icon(Icons.Filled.Image, null, tint = tint, modifier = Modifier.size(24.dp))
-                    }
-                    DownloadChoiceIcon("투명 배경 PNG로 다운로드", onTransparent) { tint ->
-                        Icon(Icons.Filled.Opacity, null, tint = tint, modifier = Modifier.size(24.dp))
-                    }
-                    DownloadChoiceIcon("폴라로이드로 꾸며 다운로드", onPolaroid) { tint ->
-                        PolaroidIcon(tint = tint, modifier = Modifier.size(24.dp))
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    DownloadChoiceIcon("액자에 넣어 다운로드", onFramed) { tint ->
-                        FrameIcon(tint = tint, modifier = Modifier.size(24.dp))
-                    }
-                    DownloadChoiceIcon("달력 오버레이로 다운로드", onOverlay) { tint ->
-                        Icon(Icons.Filled.CalendarMonth, null, tint = tint, modifier = Modifier.size(24.dp))
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
-    )
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { DownloadOptions(onPlain, onTransparent, onPolaroid, onFramed, onOverlay) }
 }
 
-/** 폴라로이드 사진 모양 아이콘(테두리 카드 + 위쪽 사진 영역, 아래쪽은 폴라로이드 특유의 여백) —
- *  머티리얼 아이콘 세트엔 이 모양이 없어 Canvas로 직접 그린다. */
+/** 저장 창 내용. Preview에서도 그대로 쓴다. */
 @Composable
-private fun PolaroidIcon(tint: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val strokeWidthPx = size.width * 0.09f
-        drawRoundRect(
-            color = tint,
-            topLeft = Offset(strokeWidthPx / 2, strokeWidthPx / 2),
-            size = Size(size.width - strokeWidthPx, size.height - strokeWidthPx),
-            cornerRadius = CornerRadius(size.width * 0.08f),
-            style = Stroke(width = strokeWidthPx),
-        )
-        val photoInset = size.width * 0.17f
-        val photoTop = size.height * 0.17f
-        val photoBottom = size.height * 0.64f
-        drawRect(
-            color = tint,
-            topLeft = Offset(photoInset, photoTop),
-            size = Size(size.width - photoInset * 2, photoBottom - photoTop),
-        )
+internal fun DownloadOptions(
+    onPlain: () -> Unit, onTransparent: () -> Unit, onPolaroid: () -> Unit, onFramed: () -> Unit, onOverlay: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 20.dp)) {
+        Text("이미지로 저장", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(start = 12.dp, bottom = 16.dp))
+        Row(Modifier.fillMaxWidth()) {
+            DownloadOption("스케치", IconSaveSketch, onPlain)
+            DownloadOption("투명 배경", IconSaveTransparent, onTransparent)
+            DownloadOption("폴라로이드", IconSavePolaroid, onPolaroid)
+            DownloadOption("액자", IconSaveFrame, onFramed)
+            DownloadOption("달력", IconSaveCalendar, onOverlay)
+        }
     }
 }
 
-/** 액자 모양 아이콘(바깥 테두리 + 안쪽 그림 자리). */
+/** 아이콘과 이름 한 칸. 이름까지 포함한 칸 전체가 눌린다. */
 @Composable
-private fun FrameIcon(tint: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width * 0.09f
-        listOf(0.08f, 0.28f).forEach { inset ->
-            drawRect(
-                tint, topLeft = Offset(size.width * inset, size.height * inset),
-                size = Size(size.width * (1 - inset * 2), size.height * (1 - inset * 2)), style = Stroke(w),
-            )
+private fun RowScope.DownloadOption(label: String, icon: ImageVector, onClick: () -> Unit) {
+    Column(
+        Modifier.weight(1f).bounceClick(onClick = onClick).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(30.dp))
         }
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.onBackground)
     }
 }
 
