@@ -178,6 +178,10 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
     // 필기 전용 content는 단순 복사라 가볍고 손실 위험도 없으니 매 붓질 그대로 저장하고, 무거운
     // 합성 저장(달력 썸네일·백업용)만 그리기가 잠시 멈춘 뒤 한 번 모아서 한다(2026-08-26).
     var pendingCompositeJob by remember { mutableStateOf<Job?>(null) }
+    val contentWriter = remember { com.g1.sketchbook.data.LatestWriter() }
+    // 이번에 실제로 그림이 바뀌었는지 — 필기 파일이 없는 옛 일기를 열었다 닫기만 했는데 빈 필기를
+    // 저장하면 다음에 열 때 옛 그림이 안 보이게 되므로, 바뀐 경우에만 나갈 때 필기를 저장한다.
+    var contentChanged by remember { mutableStateOf(false) }
 
     fun scheduleCompositeSave(v: BrushView) {
         pendingCompositeJob?.cancel()
@@ -210,8 +214,15 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
         // hasContent=false) 오늘 막 그린 일기가 구형으로 오판되는 버그가 있었다(2026-08-26). 지금
         // 그리고 있다는 것 자체가 저장할 필기 데이터가 있다는 뜻이라 조건 없이 항상 저장한다 —
         // 구형 일기도 한 번이라도 다시 손대면 그때부터 투명 저장이 지원된다.
+        contentChanged = true
         val content = v.exportContent()
-        if (content != null) scope.launch(Dispatchers.IO) { repo?.saveContent(date, content); content.recycle() }
+        if (content != null) {
+            val ticket = contentWriter.ticket(date)
+            scope.launch(Dispatchers.IO) {
+                contentWriter.write(date, ticket) { repo?.saveContent(date, content) }
+                content.recycle()
+            }
+        }
         scheduleCompositeSave(v)
     }
     // 스케치북/공유노트와 동일한 오버레이+dock+드래그+최소화+잠금+전체화면 구조로 통일(2026-08-20,
@@ -228,7 +239,18 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
 
     // 나가기 전엔 디바운스 중이던 합성 저장을 기다리지 않고 바로 한 번 반영 — 마지막 몇 붓질이
     // 최대 800ms 늦게 반영되는 것조차 남지 않도록.
-    val flushAndBack: () -> Unit = { view?.let(::flushCompositeSave); onBack() }
+    // 필기 레이어도 여기서 한 번 더 바로 저장한다 — 되돌리기 직후 나가면 화면이 사라지면서 대기 중이던
+    // 저장이 취소될 수 있다.
+    val flushAndBack: () -> Unit = {
+        view?.let { v ->
+            if (contentChanged) v.exportContent()?.let { content ->
+                contentWriter.write(date, contentWriter.ticket(date)) { repo?.saveContent(date, content) }
+                content.recycle()
+            }
+            flushCompositeSave(v)
+        }
+        onBack()
+    }
     com.g1.sketchbook.ui.ImmersiveModeEffect(hidden = fullscreen)
     BackHandler { flushAndBack() }
     androidx.compose.foundation.layout.BoxWithConstraints(
@@ -321,12 +343,7 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
             onUndo = { view?.undo() }, onRedo = { view?.redo() },
             onClear = {
                 view?.clearCanvas()
-                view?.let { v ->
-                    v.exportContent()?.let { content ->
-                        scope.launch(Dispatchers.IO) { repo?.saveContent(date, content); content.recycle() }
-                    }
-                    flushCompositeSave(v)
-                }
+                view?.let { v -> saveCurrent(v); flushCompositeSave(v) }
             },
             quickFavorites = quickFavorites,
             onEditQuickFavorite = { i, c ->

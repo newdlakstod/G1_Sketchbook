@@ -468,15 +468,17 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         disp.mapRect(rect)
         return floatArrayOf(rect.centerX(), rect.top)
     }
+    // 되돌리기/다시 실행도 그림이 바뀐 것이므로 붓질과 똑같이 onStrokeEnd로 저장·전송한다 — 예전엔 안
+    // 불러서, 되돌린 뒤 바로 나가면 일기에 지운 선이 남고 공유 상대 화면에도 그대로 보였다(2026-12-31).
     fun undo() {
         val e = undo.removeLastOrNull() ?: return
         cropContent(e.rect)?.let { patch -> pushTo(redo, UndoEntry(patch, e.rect)) }
-        restore(e); invalidate()
+        restore(e); invalidate(); onStrokeEnd?.invoke()
     }
     fun redo() {
         val e = redo.removeLastOrNull() ?: return
         cropContent(e.rect)?.let { patch -> pushTo(undo, UndoEntry(patch, e.rect)) }
-        restore(e); invalidate()
+        restore(e); invalidate(); onStrokeEnd?.invoke()
     }
     /** Clears+redraws only [e]'s rect — a whole-canvas entry (rect = full canvas, from [pushUndo])
      *  still works, since clipping to the full canvas rect is a no-op. */

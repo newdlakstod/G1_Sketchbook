@@ -133,6 +133,10 @@ fun SharedBookScreen(
     val scope = rememberCoroutineScope()
     val backup = remember { com.g1.sketchbook.backup.BackupRepository() }
 
+    // 되돌리기를 연달아 누를 때 옛 그림이 최신 그림보다 늦게 저장·전송되지 않게 한다.
+    val localWriter = remember { com.g1.sketchbook.data.LatestWriter() }
+    val snapshotWriter = remember { com.g1.sketchbook.data.LatestWriter() }
+
     var view by remember { mutableStateOf<BrushView?>(null) }
     // 색상/굵기/투명도는 SessionStore에 저장(개인 스케치북과 동일한 키)해 앱을 다시 켜도, 개인·공유
     // 화면을 오가도 이어서 쓸 수 있게 한다.
@@ -211,7 +215,8 @@ fun SharedBookScreen(
     fun pushMine() {
         val b = view?.exportBitmap() ?: return
         val pg = page
-        scope.launch(Dispatchers.Default) { share.pushSnapshot(code, myUid, pg, encodeSnapshot(b)) }
+        val ticket = snapshotWriter.ticket("$pg")
+        scope.launch(Dispatchers.Default) { snapshotWriter.write("$pg", ticket) { share.pushSnapshot(code, myUid, pg, encodeSnapshot(b)) } }
     }
     // Sync save of the current page (strokes only) before any page load — avoids the switch race.
     fun saveLocal() {
@@ -266,8 +271,11 @@ fun SharedBookScreen(
         v.onThreeFingerSwipe = { dir -> goTo(page + dir) }
         v.onStrokeEnd = {
             val pg = page
-            v.exportContent()?.let { c -> scope.launch(Dispatchers.IO) { sbRepo.savePage(book.id, pg, c) } }   // local page: strokes only
-            v.exportBitmap()?.let { b -> scope.launch(Dispatchers.Default) { share.pushSnapshot(code, myUid, pg, encodeSnapshot(b)) } } // partner: with paper
+            v.exportContent()?.let { c ->   // local page: strokes only
+                val ticket = localWriter.ticket("$pg")
+                scope.launch(Dispatchers.IO) { localWriter.write("$pg", ticket) { sbRepo.savePage(book.id, pg, c) } }
+            }
+            pushMine()   // partner: with paper
         }
     }
     com.g1.sketchbook.ui.ImmersiveModeEffect(hidden = fullscreen)
