@@ -1,6 +1,8 @@
 package com.g1.sketchbook.ui.main
 
 import android.content.res.Configuration
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -32,9 +33,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -48,7 +52,7 @@ import com.g1.sketchbook.ui.theme.DaymoryTeal
 import com.g1.sketchbook.ui.theme.Dimens
 import com.g1.sketchbook.ui.theme.Pretendard
 
-private val NavIcons = listOf(
+internal val NavIcons = listOf(
     Icons.Filled.Home,
     Icons.Filled.Book,
     Icons.Filled.Share,
@@ -56,7 +60,7 @@ private val NavIcons = listOf(
     Icons.Filled.Settings,
 )
 private val NavLabels = listOf("Home", "List", "share", "Diary", "Other")
-private val NavDescs = listOf("홈", "스케치북", "공유", "일기", "설정")
+internal val NavDescs = listOf("홈", "스케치북", "공유", "일기", "설정")
 
 @Composable
 internal fun MainTabLayout(
@@ -77,9 +81,19 @@ internal fun MainTabLayout(
     } else {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = { FloatingNavBar(tab, onTab) },
+            bottomBar = { LiquidNavBar(tab, onTab) },
         ) { padding ->
-            Box(Modifier.padding(padding).fillMaxSize()) { content() }
+            // 탭을 바꾸면 고른 메뉴가 있는 쪽에서 내용이 살짝 밀려 들어온다(앱을 처음 열 때는 안 움직인다).
+            val previous = remember { intArrayOf(tab) }
+            val from = remember(tab) { (tab - previous[0]).coerceIn(-1, 1).also { previous[0] = tab } }
+            val enter = remember(tab) { Animatable(if (from == 0) 1f else 0f) }
+            LaunchedEffect(enter) { enter.animateTo(1f, tween(300)) }
+            Box(
+                Modifier.padding(padding).fillMaxSize().graphicsLayer {
+                    translationX = 46.dp.toPx() * from * (1f - enter.value)
+                    alpha = enter.value
+                },
+            ) { content() }
         }
     }
 }
@@ -197,19 +211,6 @@ private fun SideNavRail(tab: Int, onTab: (Int) -> Unit) {
             .width(Dimens.Landscape.navWidth),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        NavIcons.forEachIndexed { index, icon ->
-            NavigationItem(index, tab, icon, onTab)
-        }
-    }
-}
-
-@Composable
-private fun FloatingNavBar(tab: Int, onTab: (Int) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().navigationBarsPadding()
-            .padding(horizontal = Dimens.Screen.sideMargin, vertical = Dimens.Screen.navBarPadding),
-        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         NavIcons.forEachIndexed { index, icon ->
             NavigationItem(index, tab, icon, onTab)
