@@ -416,29 +416,28 @@ private fun HomeCarousel(
     val centeredBook = books.getOrNull(centeredIndex)
     val w = Dimens.Home.carouselCenterW
     val h = Dimens.Home.carouselCenterH
-    val slot = w + 32.dp       // 표지 + 그림자 자리
-    val step = slot + 16.dp    // 표지 하나를 넘길 때 스크롤되는 거리
+    // 책 한 권의 자리 = 표지 너비의 86%. 옆 책은 돌아가고 작아져 좁아 보이므로 가운데 책과 겹치지 않고 거의 맞닿는다.
+    val slot = w * 0.86f
 
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize()) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            // 옆 책은 원래 칸보다 가운데로 당겨 그린다. 화면 밖 칸의 책도 미리 그려져 있어야 갑자기
-            // 나타나지 않으므로 목록 자체를 화면보다 양쪽으로 두 칸씩 넓게 둔다.
-            val rowWidth = maxWidth + step * 4
+            // 표지가 자기 칸보다 넓다. 화면 밖 칸의 책도 미리 그려져 있어야 갑자기 나타나지 않으므로
+            // 목록 자체를 화면보다 양쪽으로 한 칸씩 넓게 둔다.
+            val rowWidth = maxWidth + slot * 2
             LazyRow(
                 state = listState,
                 flingBehavior = snapFling,
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.requiredWidth(rowWidth).wrapContentHeight().align(Alignment.TopCenter),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = (rowWidth - slot) / 2),
-                horizontalArrangement = Arrangement.spacedBy(step - slot),
             ) {
                 itemsIndexed(books, key = { _, b -> b.id }) { index, book ->
                     // 가운데에서 몇 칸 떨어졌는지(왼쪽은 음수). 스크롤하는 동안 매 프레임 바뀌므로
                     // graphicsLayer 안에서만 읽어 화면을 다시 구성하지 않는다.
-                    fun away(stepPx: Float): Float {
+                    fun away(slotPx: Float): Float {
                         val info = listState.layoutInfo
                         val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return 9f
-                        return (item.offset + item.size / 2f - (info.viewportStartOffset + info.viewportEndOffset) / 2f) / stepPx
+                        return (item.offset + item.size / 2f - (info.viewportStartOffset + info.viewportEndOffset) / 2f) / slotPx
                     }
                     // 갤러리에서 고른 표지 이미지가 있으면 그걸, 없으면 (커스텀 지정 시) coverColor, 그것도
                     // 없으면 기본색을 보여준다(목록탭 CoverCard와 동일). coverVersion을 키에 넣어야 같은 id라도
@@ -455,7 +454,7 @@ private fun HomeCarousel(
                     Box(
                         Modifier.zIndex(-depth.toFloat()).width(slot).height(h + 32.dp)
                             .graphicsLayer {
-                                val d = away(step.toPx())
+                                val d = away(slot.toPx())
                                 val far = kotlin.math.abs(d)
                                 val near = d.coerceIn(-1f, 1f)
                                 val rest = d - near
@@ -465,7 +464,6 @@ private fun HomeCarousel(
                                 scaleY = size
                                 rotationY = -38f * near
                                 cameraDistance = 12.5f * density
-                                translationX = ((near * 122f + rest * 62f) * size).dp.toPx() - d * step.toPx()
                                 alpha = (3.5f - far).coerceIn(0f, 1f)
                                 compositingStrategy = CompositingStrategy.ModulateAlpha
                             }
@@ -482,7 +480,7 @@ private fun HomeCarousel(
                         contentAlignment = Alignment.Center,
                     ) {
                         SketchbookCover(
-                            modifier = Modifier.width(w).height(h).onGloballyPositioned { placed[0] = it }
+                            modifier = Modifier.requiredWidth(w).height(h).onGloballyPositioned { placed[0] = it }
                                 .shadow(12.dp, HomeCoverShape),
                             coverColor = stackColor,
                             coverImage = cover?.let { androidx.compose.ui.graphics.painter.BitmapPainter(it) },
@@ -494,7 +492,7 @@ private fun HomeCarousel(
                             }
                             // 옆으로 밀려난 책은 검정 22%까지 어두워진다.
                             Box(Modifier.matchParentSize().drawBehind {
-                                drawRect(Color.Black, alpha = 0.22f * kotlin.math.abs(away(step.toPx())).coerceAtMost(1f))
+                                drawRect(Color.Black, alpha = 0.22f * kotlin.math.abs(away(slot.toPx())).coerceAtMost(1f))
                             })
                         }
                     }
