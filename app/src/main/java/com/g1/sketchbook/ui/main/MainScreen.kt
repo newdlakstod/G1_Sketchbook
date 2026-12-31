@@ -129,6 +129,8 @@ fun MainScreen(
         when (tab) {
             0 -> HomeTab(
                 onOpenBook = onOpenBook,
+                nickname = nickname,
+                onGoToShareTab = { onTab(2) },
                 myUid = myUid,
                 syncGeneration = syncGeneration,
                 previewBooks = previewBooks,
@@ -157,6 +159,8 @@ fun MainScreen(
 @Composable
 private fun HomeTab(
     onOpenBook: (String) -> Unit,
+    nickname: String,
+    onGoToShareTab: () -> Unit,
     myUid: String,
     syncGeneration: Int = 0,
     previewBooks: List<Sketchbook>? = null,
@@ -176,6 +180,7 @@ private fun HomeTab(
     // 표지 길게 눌러 수정 — 목록탭(SketchbookListScreen)의 CoverCard와 같은 다이얼로그를 재사용.
     var editing by remember { mutableStateOf<Sketchbook?>(null) }
     var pendingDelete by remember { mutableStateOf<Sketchbook?>(null) }
+    var creating by remember { mutableStateOf(false) }
     // 가로모드 전용: 2열은 읽기모드(선택한 표지를 그 자리에서 페이지 넘겨 봄), 3열은 표지리스트
     // (탭해서 2열의 읽기 대상을 바꿈) — 세로모드(휴대폰)는 기존 캐러셀 그대로 유지한다(2026-08-29).
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -209,11 +214,13 @@ private fun HomeTab(
                 Column(Modifier.align(Alignment.Center).padding(horizontal = Dimens.Screen.sideMargin),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        if (showShared) "아직 공유받은 스케치북이 없어요" else "아직 스케치북이 없어요",
+                        if (showShared) "아직 공유 스케치북이 없어요" else "아직 스케치북이 없어요",
                         fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     )
-                    Text("List 탭에서 첫 스케치북을 만들어보세요.", fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                    Spacer(Modifier.height(12.dp))
+                    androidx.compose.material3.Button(onClick = { if (showShared) onGoToShareTab() else creating = true }) {
+                        Text(if (showShared) "만들거나 참여하기" else "스케치북 만들기")
+                    }
                 }
             } else if (landscape) {
                 val book = selectedBook
@@ -258,6 +265,14 @@ private fun HomeTab(
                 HomeCarousel(books, repo, onOpenBook, onLongPress = { editing = it })
             }
         }
+    }
+
+    if (creating) {
+        com.g1.sketchbook.sketchbook.CreateWizard(
+            nickname = nickname, myUid = myUid, repo = repo, initialType = com.g1.sketchbook.sketchbook.WType.PERSONAL,
+            onDismiss = { creating = false },
+            onCreated = { book -> creating = false; refresh++; onOpenBook(book.id) },
+        )
     }
 
     pendingDelete?.let { target ->

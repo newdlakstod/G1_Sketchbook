@@ -276,7 +276,7 @@ enum class WType { PERSONAL, SHARED_NEW, SHARED_JOIN }
 
 /** Step-by-step popup: pick type → (name → size → bg) for creation, or (code) for joining a shared book. */
 @Composable
-private fun CreateWizard(
+internal fun CreateWizard(
     nickname: String,
     myUid: String,
     repo: SketchbookRepository?,
@@ -534,7 +534,8 @@ private fun SketchbookListScreen(
         },
     ) {
             if (shown.isEmpty()) {
-                Text(if (showShared) "아직 공유받은 스케치북이 없어요." else "아직 스케치북이 없어요. 홈 화면에서 만들어보세요.",
+                Text(if (showShared) "아직 공유 스케치북이 없어요. 위에서 새로 만들거나 초대 코드로 참여해보세요."
+                    else "아직 스케치북이 없어요. 위의 ＋를 눌러 만들어보세요.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
             } else {
                 LazyVerticalGrid(
