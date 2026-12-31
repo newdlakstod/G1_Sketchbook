@@ -66,10 +66,13 @@ class RootViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             graph.authClient.signIn(activityContext).fold(
                 onSuccess = { user ->
+                    graph.switchAccount(user.uid)
                     val nick = graph.sessionStore.nickname
                     _state.value = _state.value.copy(
                         user = user, busy = false, uid = user.uid,
                         needsNickname = nick.isNullOrBlank(), nickname = nick,
+                        theme = graph.sessionStore.themeMode.toThemeMode(),
+                        avatarVersion = _state.value.avatarVersion + 1,
                     )
                     syncNow(activityContext)
                 },
@@ -95,7 +98,9 @@ class RootViewModel(app: Application) : AndroidViewModel(app) {
                     // seeded from once (at construction) — re-publish it, then let the tabs know
                     // there is new data on disk to re-read.
                     withContext(Dispatchers.Main) {
-                        _state.value = _state.value.copy(
+                        // 동기화가 끝나기 전에 로그아웃했거나 계정을 바꿨으면 화면에 반영하지 않는다.
+                        if (_state.value.uid == uid) _state.value = _state.value.copy(
+                            needsNickname = _state.value.needsNickname && graph.sessionStore.nickname.isNullOrBlank(),
                             theme = graph.sessionStore.themeMode.toThemeMode(),
                             nickname = graph.sessionStore.nickname,
                             avatarVersion = _state.value.avatarVersion + 1,
@@ -113,7 +118,11 @@ class RootViewModel(app: Application) : AndroidViewModel(app) {
      *  signed out. */
     fun flushSettings() {
         val uid = _state.value.uid ?: return
-        viewModelScope.launch(Dispatchers.IO) { syncSettingsUp(graph.sessionStore, graph.backupRepository, uid) }
+        val session = graph.sessionStore
+        // 이 계정이 이 기기에서 아직 한 번도 동기화되지 않았으면 올리지 않는다 — 방금 로그인한 계정의
+        // 빈 기본 설정이 클라우드의 진짜 설정을 덮어쓰게 된다. 첫 동기화가 끝나면 0이 아니게 된다.
+        if (session.settingsSyncedAt == 0L) return
+        viewModelScope.launch(Dispatchers.IO) { syncSettingsUp(session, graph.backupRepository, uid) }
     }
 
     fun saveNickname(name: String) {
@@ -151,10 +160,13 @@ class RootViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setAvatarImage(bmp: Bitmap) {
+        val session = graph.sessionStore
         viewModelScope.launch(Dispatchers.IO) {
-            graph.sessionStore.saveAvatarImage(bmp)
-            withContext(Dispatchers.Main) { _state.value = _state.value.copy(avatarVersion = _state.value.avatarVersion + 1) }
-            _state.value.uid?.let { syncSettingsUp(graph.sessionStore, graph.backupRepository, it) }
+            session.saveAvatarImage(bmp)
+            withContext(Dispatchers.Main) {
+                _state.value = _state.value.copy(avatarVersion = _state.value.avatarVersion + 1)
+                flushSettings()
+            }
         }
     }
 

@@ -104,9 +104,9 @@ internal fun buildLegacyDiaryPreviewPixels(
  * Personal picture-diary: one page per calendar day, stored locally as PNG
  * (filesDir/diary/yyyy-MM-dd.png). Today is editable; past days are locked (the "midnight archive").
  */
-class DiaryRepository(context: Context) {
+class DiaryRepository(context: Context, uid: String? = null) {
     private val appContext = context.applicationContext
-    private val dir = File(context.filesDir, "diary").apply { mkdirs() }
+    private val dir = File(com.g1.sketchbook.data.AccountStorage.of(context, uid).filesDir, "diary").apply { mkdirs() }
     private val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
     private val unsafeRecoveryRollbackMarker = File(dir, ".unsafe-black-recovery-rollback-v1")
     private val paperTexture by lazy {

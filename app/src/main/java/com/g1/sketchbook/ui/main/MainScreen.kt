@@ -548,6 +548,7 @@ private fun HomeCarousel(books: List<Sketchbook>, repo: SketchbookRepository?, o
 @Composable
 private fun SettingsTab(nickname: String, avatarVersion: Int, theme: ThemeMode, onTheme: (ThemeMode) -> Unit,
                         onSignOut: () -> Unit, onRename: (String) -> Unit, onSetAvatarImage: (Bitmap) -> Unit) {
+    var confirmSignOut by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val session = remember { SessionStore(context) }
@@ -638,8 +639,18 @@ private fun SettingsTab(nickname: String, avatarVersion: Int, theme: ThemeMode, 
             }
         }
         Spacer(Modifier.height(24.dp))
-        OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth().height(50.dp),
+        OutlinedButton(onClick = { confirmSignOut = true }, modifier = Modifier.fillMaxWidth().height(50.dp),
             shape = MaterialTheme.shapes.small) { Text("로그아웃") }
+    }
+
+    if (confirmSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmSignOut = false },
+            title = { Text("로그아웃") },
+            text = { Text("로그아웃할까요?\n이 기기의 그림은 지워지지 않고, 같은 계정으로 다시 로그인하면 그대로 볼 수 있어요.") },
+            confirmButton = { TextButton(onClick = { confirmSignOut = false; onSignOut() }) { Text("로그아웃") } },
+            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("취소") } },
+        )
     }
 
     if (editing) {

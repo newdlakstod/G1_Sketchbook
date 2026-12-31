@@ -10,9 +10,10 @@ import java.io.File
 import java.io.FileOutputStream
 
 /** Local persistence for user preferences that should survive app restarts. */
-class SessionStore(context: Context) {
-    private val prefs = context.getSharedPreferences("g1_session", Context.MODE_PRIVATE)
-    private val avatarFile = File(context.filesDir, "avatar.png")
+class SessionStore(context: Context, uid: String? = null) {
+    private val storage = AccountStorage.of(context, uid)
+    private val prefs = storage.prefs("g1_session")
+    private val avatarFile = File(storage.filesDir, "avatar.png")
 
     /** User's chosen nickname (null until they set it after first sign-in). */
     var nickname: String?

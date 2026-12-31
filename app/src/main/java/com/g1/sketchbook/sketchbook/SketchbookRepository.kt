@@ -73,13 +73,16 @@ const val MAX_PAGES = 15
  * Local-first persistence for personal sketchbooks: metadata in SharedPreferences (JSON), page
  * images as PNG files under filesDir/sketchbooks/{id}/page_{i}.png.
  */
-class SketchbookRepository(private val context: Context) {
+class SketchbookRepository(context: Context, uid: String? = null) {
+    private val storage = com.g1.sketchbook.data.AccountStorage.of(context, uid)
+
     init {
-        LegacyVectorCleanup(context).run()
+        // 은퇴한 벡터 모드의 데이터는 계정별 저장이 생기기 전 위치에만 있을 수 있다.
+        if (storage.isLegacy) LegacyVectorCleanup(context).run()
     }
 
-    private val prefs = context.getSharedPreferences("g1_sketchbooks", Context.MODE_PRIVATE)
-    private val root = File(context.filesDir, "sketchbooks").apply { mkdirs() }
+    private val prefs = storage.prefs("g1_sketchbooks")
+    private val root = File(storage.filesDir, "sketchbooks").apply { mkdirs() }
 
     fun list(): List<Sketchbook> {
         val raw = prefs.getString(KEY, null) ?: return emptyList()

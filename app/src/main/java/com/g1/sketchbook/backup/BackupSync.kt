@@ -15,9 +15,10 @@ import com.g1.sketchbook.sketchbook.SketchbookRepository
  *  whenever the app returns to the foreground (see MainActivity's lifecycle observer) — this is
  *  what makes phone/tablet sync "automatic" without a manual button. */
 suspend fun reconcileBackup(context: Context, uid: String, backup: BackupRepository) {
-    val sketchbookRepo = SketchbookRepository(context)
-    val diaryRepo = DiaryRepository(context)
-    val session = SessionStore(context)
+    // 도는 중에 계정이 바뀌어도 이 패스는 끝까지 [uid]의 로컬 자료만 읽고 쓴다.
+    val sketchbookRepo = SketchbookRepository(context, uid)
+    val diaryRepo = DiaryRepository(context, uid)
+    val session = SessionStore(context, uid)
     backup.removeLegacyVectorData(uid)
     val remote = backup.pullAll(uid)
 
