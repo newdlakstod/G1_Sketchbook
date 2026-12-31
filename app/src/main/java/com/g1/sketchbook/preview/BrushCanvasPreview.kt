@@ -100,7 +100,7 @@ private fun BrushCanvasPreview() {
     var readModeOpen by remember { mutableStateOf(false) }
     // 2026-08-30: SketchbookCanvasScreen에 추가된 두 기능(올가미 선택 저장, 페이지 다운로드)을
     // 미리보기에도 같이 반영 — "실제 화면과 같은 구조" 원칙(위 BoxWithConstraints 주석 참고).
-    var showDownloadDialog by remember { mutableStateOf(false) }
+    var showDownloadSheet by remember { mutableStateOf(false) }
 
     DaymoryTheme(mode = ThemeMode.LIGHT) {
         // 실제 화면과 같은 구조: 캔버스가 전체를 채우고, 버튼바는 그 위에 떠 있는 오버레이
@@ -200,7 +200,7 @@ private fun BrushCanvasPreview() {
                 onRotate = { view?.rotate() },
                 locked = locked, onToggleLock = { locked = !locked },
                 fullscreen = fullscreen, onToggleFullscreen = { fullscreen = !fullscreen },
-                onDownload = { showDownloadDialog = true },
+                onDownload = { showDownloadSheet = true },
                 onExit = {},
                 modifier = Modifier.align(Alignment.TopEnd),
             )
@@ -211,13 +211,13 @@ private fun BrushCanvasPreview() {
         if (readModeOpen) {
             MockReadModeOverlay(onClose = { readModeOpen = false })
         }
-        if (showDownloadDialog) {
-            // 실제 다이얼로그(SketchbookScreens.kt)를 그대로 재사용 — onPlain/onTransparent는
+        if (showDownloadSheet) {
+            // 실제 저장 창(SketchbookScreens.kt)을 그대로 재사용 — onPlain/onTransparent는
             // 실제 저장 대신 그냥 닫기만 한다(로컬 저장소 안 건드리는 미리보기 규칙).
-            com.g1.sketchbook.sketchbook.SketchbookDownloadDialog(
-                onDismiss = { showDownloadDialog = false },
-                onPlain = { showDownloadDialog = false },
-                onTransparent = { showDownloadDialog = false },
+            com.g1.sketchbook.sketchbook.SketchbookDownloadSheet(
+                onDismiss = { showDownloadSheet = false },
+                onPlain = { showDownloadSheet = false },
+                onTransparent = { showDownloadSheet = false },
             )
         }
     }

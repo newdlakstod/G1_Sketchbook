@@ -49,6 +49,9 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -59,8 +62,6 @@ import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PersonAddAlt1
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -922,7 +923,7 @@ fun ScreenControls(
                             IconBtn(if (fullscreen) Icons.Filled.FullscreenExit else IconFullscreenLine, if (fullscreen) "전체화면 종료" else "전체화면",
                                 tint = if (fullscreen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) { toggle(); expanded = false }
                         }
-                        onDownload?.let { download -> IconBtn(IconImageSaveLine, "이미지로 저장") { download(); expanded = false } }
+                        onDownload?.let { download -> IconBtn(Icons.Filled.FileDownload, "이미지로 저장") { download(); expanded = false } }
                         onInvite?.let { invite -> IconBtn(Icons.Filled.PersonAddAlt1, "초대하기") { invite(); expanded = false } }
                         onExit?.let { exit ->
                             ToolbarDivider(vertical = false)
@@ -1034,7 +1035,7 @@ fun LassoSaveButton(xPx: Float, yPx: Float, onSave: () -> Unit, modifier: Modifi
             .bounceClick(onClick = onSave),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(IconImageSaveLine, "선택 영역 저장", tint = MaterialTheme.colorScheme.primary)
+        Icon(Icons.Filled.FileDownload, "선택 영역 저장", tint = MaterialTheme.colorScheme.primary)
     }
 }
 

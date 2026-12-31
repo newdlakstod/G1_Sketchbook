@@ -3,11 +3,17 @@ package com.g1.sketchbook.preview
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.tooling.preview.Preview
-import com.g1.sketchbook.diary.DownloadOptions
 import com.g1.sketchbook.diary.export.FrameScreen
 import com.g1.sketchbook.diary.export.MonthPosterScreen
 import com.g1.sketchbook.diary.export.PolaroidScreen
 import com.g1.sketchbook.diary.export.PosterDay
+import com.g1.sketchbook.ui.IconSaveCalendar
+import com.g1.sketchbook.ui.IconSaveFrame
+import com.g1.sketchbook.ui.IconSavePolaroid
+import com.g1.sketchbook.ui.IconSaveSketch
+import com.g1.sketchbook.ui.IconSaveTransparent
+import com.g1.sketchbook.ui.SaveOption
+import com.g1.sketchbook.ui.SaveOptions
 import com.g1.sketchbook.ui.theme.DaymoryTheme
 import com.g1.sketchbook.ui.theme.ThemeMode
 
@@ -36,6 +42,17 @@ private fun MonthPosterPreview() = DaymoryTheme(mode = ThemeMode.LIGHT) {
     )
 }
 
-@Preview(name = "25 Export - save sheet", showBackground = true, backgroundColor = 0xFFF4F0E7, widthDp = 360)
+@Preview(name = "25 Save sheet - diary", showBackground = true, backgroundColor = 0xFFF4F0E7, widthDp = 360)
 @Composable
-private fun SaveSheetPreview() = DaymoryTheme(mode = ThemeMode.LIGHT) { DownloadOptions({}, {}, {}, {}, {}) }
+private fun DiarySaveSheetPreview() = DaymoryTheme(mode = ThemeMode.LIGHT) {
+    SaveOptions(listOf(
+        SaveOption("스케치", IconSaveSketch) {}, SaveOption("투명 배경", IconSaveTransparent) {},
+        SaveOption("폴라로이드", IconSavePolaroid) {}, SaveOption("액자", IconSaveFrame) {}, SaveOption("달력", IconSaveCalendar) {},
+    ))
+}
+
+@Preview(name = "26 Save sheet - sketchbook", showBackground = true, backgroundColor = 0xFFF4F0E7, widthDp = 360)
+@Composable
+private fun SketchbookSaveSheetPreview() = DaymoryTheme(mode = ThemeMode.LIGHT) {
+    SaveOptions(listOf(SaveOption("스케치", IconSaveSketch) {}, SaveOption("투명 배경", IconSaveTransparent) {}))
+}

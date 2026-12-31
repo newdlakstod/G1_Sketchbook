@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -47,17 +46,14 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,7 +80,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -122,6 +117,13 @@ import com.g1.sketchbook.diary.export.MonthPosterScreen
 import com.g1.sketchbook.diary.export.PolaroidScreen
 import com.g1.sketchbook.diary.export.PosterDay
 import com.g1.sketchbook.sketchbook.Catalog
+import com.g1.sketchbook.ui.IconSaveCalendar
+import com.g1.sketchbook.ui.IconSaveFrame
+import com.g1.sketchbook.ui.IconSavePolaroid
+import com.g1.sketchbook.ui.IconSaveSketch
+import com.g1.sketchbook.ui.IconSaveTransparent
+import com.g1.sketchbook.ui.SaveOption
+import com.g1.sketchbook.ui.SaveSheet
 import com.g1.sketchbook.ui.bounceClick
 import com.g1.sketchbook.ui.excludeSystemGestureEdges
 import com.g1.sketchbook.ui.saveToGallery
@@ -918,9 +920,7 @@ private fun CleanDetailBody(
     }
 }
 
-/** 저장 버튼을 누르면 아래에서 올라오는 저장 창 — 다섯 가지를 아이콘과 이름으로 한 줄에 보여준다.
- *  바깥을 누르거나 아래로 밀면 닫힌다. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** 일기 저장 창 — 다섯 가지 중 하나를 고른다. */
 @Composable
 private fun DownloadOptionsSheet(
     onDismiss: () -> Unit,
@@ -929,45 +929,16 @@ private fun DownloadOptionsSheet(
     onPolaroid: () -> Unit,
     onFramed: () -> Unit,
     onOverlay: () -> Unit,
-) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { DownloadOptions(onPlain, onTransparent, onPolaroid, onFramed, onOverlay) }
-}
-
-/** 저장 창 내용. Preview에서도 그대로 쓴다. */
-@Composable
-internal fun DownloadOptions(
-    onPlain: () -> Unit, onTransparent: () -> Unit, onPolaroid: () -> Unit, onFramed: () -> Unit, onOverlay: () -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 20.dp)) {
-        Text("이미지로 저장", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(start = 12.dp, bottom = 16.dp))
-        Row(Modifier.fillMaxWidth()) {
-            DownloadOption("스케치", IconSaveSketch, onPlain)
-            DownloadOption("투명 배경", IconSaveTransparent, onTransparent)
-            DownloadOption("폴라로이드", IconSavePolaroid, onPolaroid)
-            DownloadOption("액자", IconSaveFrame, onFramed)
-            DownloadOption("달력", IconSaveCalendar, onOverlay)
-        }
-    }
-}
-
-/** 아이콘과 이름 한 칸. 이름까지 포함한 칸 전체가 눌린다. */
-@Composable
-private fun RowScope.DownloadOption(label: String, icon: ImageVector, onClick: () -> Unit) {
-    Column(
-        Modifier.weight(1f).bounceClick(onClick = onClick).padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(30.dp))
-        }
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.onBackground)
-    }
-}
+) = SaveSheet(
+    listOf(
+        SaveOption("스케치", IconSaveSketch, onPlain),
+        SaveOption("투명 배경", IconSaveTransparent, onTransparent),
+        SaveOption("폴라로이드", IconSavePolaroid, onPolaroid),
+        SaveOption("액자", IconSaveFrame, onFramed),
+        SaveOption("달력", IconSaveCalendar, onOverlay),
+    ),
+    onDismiss,
+)
 
 /** 달력 오버레이의 글자 요소(연/월/일) 하나에 대한 스타일 — 색상·글자 크기·폰트를 각각 독립적으로. */
 internal data class OverlayElementStyle(val colorArgb: Long, val fontSp: Float, val fontRes: Int)

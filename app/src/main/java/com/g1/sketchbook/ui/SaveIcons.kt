@@ -1,4 +1,4 @@
-package com.g1.sketchbook.diary
+package com.g1.sketchbook.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
