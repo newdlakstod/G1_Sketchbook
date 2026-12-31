@@ -116,6 +116,7 @@ import com.g1.sketchbook.brush.IconSliderRow
 import com.g1.sketchbook.brush.alignment
 import com.g1.sketchbook.diary.export.FrameScreen
 import com.g1.sketchbook.diary.export.MonthPosterScreen
+import com.g1.sketchbook.diary.export.PolaroidScreen
 import com.g1.sketchbook.diary.export.PosterDay
 import com.g1.sketchbook.sketchbook.Catalog
 import com.g1.sketchbook.ui.bounceClick
@@ -662,6 +663,7 @@ fun CleanCalendarScreen(
         val close = { export = null }
         when (val e = export) {
             is DiaryExport.Frame -> FrameScreen(e.date, e.bitmap, { loadFullDiary(repo, e.date) }, close)
+            is DiaryExport.Polaroid -> PolaroidScreen(e.date, e.bitmap, { loadFullDiary(repo, e.date) }, close, previewMode)
             is DiaryExport.Poster -> MonthPosterScreen(e.year, e.month, { posterDay(repo, it) }, close)
             null -> {}
         }
@@ -670,6 +672,7 @@ fun CleanCalendarScreen(
 
 /** 달력 위에 띄우는 내보내기 화면. */
 private sealed interface DiaryExport {
+    class Polaroid(val date: String, val bitmap: Bitmap) : DiaryExport
     class Frame(val date: String, val bitmap: Bitmap) : DiaryExport
     class Poster(val year: Int, val month: Int) : DiaryExport
 }
@@ -849,6 +852,10 @@ private fun CleanDetailBody(
                             }
                             Toast.makeText(ctx, status, Toast.LENGTH_SHORT).show()
                         },
+                        onPolaroid = {
+                            showDownloadDialog = false
+                            onExport(DiaryExport.Polaroid(date, displayBitmap))
+                        },
                         onFramed = {
                             showDownloadDialog = false
                             onExport(DiaryExport.Frame(date, displayBitmap))
@@ -916,6 +923,7 @@ private fun DownloadOptionsDialog(
     onDismiss: () -> Unit,
     onPlain: () -> Unit,
     onTransparent: () -> Unit,
+    onPolaroid: () -> Unit,
     onFramed: () -> Unit,
     onOverlay: () -> Unit,
 ) {
@@ -930,6 +938,9 @@ private fun DownloadOptionsDialog(
                     }
                     DownloadChoiceIcon("투명 배경 PNG로 다운로드", onTransparent) { tint ->
                         Icon(Icons.Filled.Opacity, null, tint = tint, modifier = Modifier.size(24.dp))
+                    }
+                    DownloadChoiceIcon("폴라로이드로 꾸며 다운로드", onPolaroid) { tint ->
+                        PolaroidIcon(tint = tint, modifier = Modifier.size(24.dp))
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {

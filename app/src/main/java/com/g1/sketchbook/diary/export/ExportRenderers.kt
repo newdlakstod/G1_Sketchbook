@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -106,13 +107,12 @@ internal class MonthPoster(val bitmap: Bitmap, val days: Int)
 /** 한 달을 벽걸이 달력 한 장으로 그린다. 하루씩 읽어 그리고 바로 비운다. [month]는 0부터.
  *  [checkActive]는 달을 바꿔 이 작업이 필요 없어졌을 때 예외를 던져 멈추게 한다. */
 internal fun renderMonthPoster(
-    ctx: Context, year: Int, month: Int, loadDay: (String) -> PosterDay?, checkActive: () -> Unit = {},
+    typeface: Typeface, year: Int, month: Int, loadDay: (String) -> PosterDay?, checkActive: () -> Unit = {},
 ): MonthPoster {
     val cal = GregorianCalendar(year, month, 1)
     val offset = cal.get(Calendar.DAY_OF_WEEK) - 1
     val days = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
     val weeks = monthWeeks(offset, days)
-    val typeface = handwriting(ctx)
     val out = Bitmap.createBitmap(
         (PosterSpec.WIDTH * PosterSpec.SCALE).roundToInt(), (PosterSpec.HEIGHT * PosterSpec.SCALE).toInt(), Bitmap.Config.ARGB_8888,
     )
@@ -170,3 +170,34 @@ private fun drawPosterDay(c: Canvas, day: PosterDay, cell: ExportRect) {
 private const val NAVY = 0xFF1E2D4C
 private const val SUNDAY_RED = 0xFFD9605A
 private const val POSTER_GREY = 0xFF8A8F98
+
+// ---------------- 폴라로이드 ----------------
+
+/** 카드(흰 종이, 사진, 날짜)를 카드 왼쪽 위 기준 좌표로 그린다. 그림자와 필기는 넣지 않는다 — 화면에서는 그 위에
+ *  필기 캔버스가 놓이고, 저장할 때는 [renderPolaroid]가 얹는다. */
+internal fun drawPolaroidCard(c: Canvas, photo: Paint, date: String?, typeface: Typeface) {
+    c.drawRect(0f, 0f, PolaroidSpec.card.width, PolaroidSpec.card.height, Paint().apply { color = POLAROID_CARD.toInt() })
+    c.drawRect(PolaroidSpec.photo.toRectF(), photo)
+    if (date != null) {
+        c.drawTextCentered(dateText(date), PolaroidSpec.DATE_RIGHT, PolaroidSpec.DATE_CENTER_Y,
+            textPaint(typeface, PolaroidSpec.DATE_SIZE, 0xFF858585, Paint.Align.RIGHT))
+    }
+}
+
+/** 저장 이미지: 순백색 바탕에 은은한 그림자가 있는 폴라로이드. */
+internal fun renderPolaroid(photo: Bitmap, ink: Bitmap?, date: String?, typeface: Typeface): Bitmap {
+    val out = Bitmap.createBitmap(PolaroidSpec.WIDTH.toInt(), PolaroidSpec.HEIGHT.toInt(), Bitmap.Config.ARGB_8888)
+    val c = Canvas(out)
+    c.drawColor(android.graphics.Color.WHITE)
+    val card = PolaroidSpec.card
+    c.drawRect(card.left, card.top + 20f, card.right, card.bottom + 20f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x2E000000
+        maskFilter = BlurMaskFilter(44f, BlurMaskFilter.Blur.NORMAL)
+    })
+    c.translate(card.left, card.top)
+    drawPolaroidCard(c, coverPaint(photo, PolaroidSpec.photo), date, typeface)
+    ink?.let { c.drawBitmap(it, null, PolaroidSpec.ink.toRectF(), Paint(Paint.FILTER_BITMAP_FLAG)) }
+    return out
+}
+
+internal const val POLAROID_CARD = 0xFFFFFDF8

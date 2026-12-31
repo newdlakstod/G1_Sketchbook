@@ -39,6 +39,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun MonthPosterScreen(year: Int, month: Int, loadDay: (String) -> PosterDay?, onClose: () -> Unit) {
     val ctx = LocalContext.current
+    val typeface = remember(ctx) { handwriting(ctx) }
     var shown by remember { mutableIntStateOf(year * 12 + month) }
     val shownYear = shown / 12
     val shownMonth = shown % 12
@@ -50,7 +51,7 @@ internal fun MonthPosterScreen(year: Int, month: Int, loadDay: (String) -> Poste
     LaunchedEffect(shown) {
         val made = withContext(Dispatchers.IO) {
             try {
-                renderMonthPoster(ctx, shownYear, shownMonth, loadDay) { ensureActive() }
+                renderMonthPoster(typeface, shownYear, shownMonth, loadDay) { ensureActive() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {   // 메모리 부족 포함

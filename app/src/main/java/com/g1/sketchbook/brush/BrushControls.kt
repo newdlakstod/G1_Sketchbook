@@ -1612,19 +1612,21 @@ private fun hslToRgb(h: Float, s: Float, l: Float): Triple<Int, Int, Int> {
  *  쓸지 고르려면 위쪽 "관리" 버튼으로 [ColorLibraryManagerPopup]을 연다(2026-09-08, 예전엔 이
  *  팝업 안에서 칸을 다시 탭해 바로 편집했는데, 라이브러리 개념이 생기면서 편집은 그쪽으로 옮김). */
 @Composable
-private fun FavoritesGridPopup(
+internal fun FavoritesGridPopup(
     palette: List<Long>, color: Long, erasing: Boolean,
-    onColor: (Long) -> Unit, onEyedrop: () -> Unit, onManage: () -> Unit,
+    onColor: (Long) -> Unit, onEyedrop: () -> Unit = {},
+    /** null이면 "관리" 버튼을 숨긴다(색만 고르는 폴라로이드 꾸미기 화면). */
+    onManage: (() -> Unit)?,
 ) {
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, shadowElevation = 10.dp, tonalElevation = 3.dp) {
         Column(Modifier.width(260.dp).padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("팔레트", style = MaterialTheme.typography.labelLarge)
-                IconBtn(Icons.Filled.Tune, "라이브러리 관리", onClick = onManage)
+                if (onManage != null) IconBtn(Icons.Filled.Tune, "라이브러리 관리", onClick = onManage)
             }
             Spacer(Modifier.height(8.dp))
             if (palette.isEmpty()) {
-                Text("선택된 라이브러리가 없어요 — \"관리\"에서 최대 3개를 골라주세요.", style = MaterialTheme.typography.bodySmall)
+                Text(if (onManage != null) "선택된 라이브러리가 없어요 — \"관리\"에서 최대 3개를 골라주세요." else "켜 둔 팔레트가 없어요", style = MaterialTheme.typography.bodySmall)
             } else {
                 FavoritesGrid(palette) { i, c ->
                     val on = !erasing && c == color
@@ -1722,7 +1724,7 @@ private fun ColorLibraryDetailPopup(
     }
 }
 
-private class AboveAnchor(private val gapPx: Int, private val edgeMarginPx: Int = 0) : PopupPositionProvider {
+internal class AboveAnchor(private val gapPx: Int, private val edgeMarginPx: Int = 0) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
         val minX = edgeMarginPx
         val maxX = (windowSize.width - popupContentSize.width - edgeMarginPx).coerceAtLeast(minX)
