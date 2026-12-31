@@ -106,10 +106,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlin.math.hypot
-import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.random.Random
 import com.g1.sketchbook.R
 import com.g1.sketchbook.brush.BrushControls
 import com.g1.sketchbook.brush.BrushType
@@ -117,6 +114,7 @@ import com.g1.sketchbook.brush.BrushView
 import com.g1.sketchbook.brush.ColorPickerCard
 import com.g1.sketchbook.brush.IconSliderRow
 import com.g1.sketchbook.brush.alignment
+import com.g1.sketchbook.diary.export.FrameScreen
 import com.g1.sketchbook.sketchbook.Catalog
 import com.g1.sketchbook.ui.bounceClick
 import com.g1.sketchbook.ui.DownloadChoiceIcon
@@ -487,18 +485,11 @@ private fun ChevronArrow(pointLeft: Boolean, modifier: Modifier, color: Color = 
 }
 
 private val WeekHeaders = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
-private val FullWeekdays = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
 private val MonthNames = listOf("January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December")
 private val TodayPink = Color(0xFFE3B7B7)
 private val DiaryDot = Color(0xFF8FA07E)
 private val DiaryDotToday = Color(0xFF4A6741) // 오늘 + 그림 있음 — 오늘 표시(분홍)를 대신하는 짙은 초록
-
-private fun ordinal(d: Int): String = when {
-    d in 11..13 -> "th"
-    d % 10 == 1 -> "st"; d % 10 == 2 -> "nd"; d % 10 == 3 -> "rd"
-    else -> "th"
-}
 
 /** "YYYY-MM-DD" 문자열을 deltaDays만큼(음수면 이전) 이동한 날짜 문자열로 변환 — 월/연 경계도 처리. */
 private fun shiftDate(date: String, deltaDays: Int): String {
@@ -610,58 +601,76 @@ fun CleanCalendarScreen(
 
     BackHandler { goBack() }
 
-    if (landscape) {
-        Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            Column(
-                Modifier.weight(0.42f).fillMaxHeight().systemBarsPadding()
-                    .padding(start = Dimens.CleanCalendar.landscapeSidePadding, end = Dimens.CleanCalendar.landscapeSidePadding,
-                        top = Dimens.CleanCalendar.landscapeTopPadding, bottom = Dimens.CleanCalendar.landscapeBottomPadding),
-            ) {
-                // 가로는 연·월을 한 줄로 붙여서(세로처럼 두 줄로 쌓지 않고) 위쪽에 남는 높이를
-                // 최소화 — 그만큼 아래 썸네일 달력이 커진다(2026-08-29, 재요청).
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    CalendarBackButton(goBack)
-                    MonthArrow(pointLeft = true) { moveMonth(-1) }
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.Bottom) {
-                        Text(MonthNames[curMonth], fontFamily = Cavorting, fontSize = Dimens.CleanCalendar.landscapeMonthSp, maxLines = 1)
-                        Spacer(Modifier.width(6.dp))
-                        Text("$curYear", fontFamily = Cavorting, fontSize = Dimens.CleanCalendar.landscapeYearSp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    MonthArrow(pointLeft = false) { moveMonth(1) }
-                }
-                Spacer(Modifier.height(Dimens.CleanCalendar.titleGap))
-                CleanGrid(curYear, curMonth, thumbs, Modifier.weight(1f).fillMaxWidth()) { navigate(it) }
-            }
-            // 우측 상세는 남은 폭을 꽉 채운다 — 그림이 그 안을 채우고 날짜는 그 위 워터마크로만 표시.
-            CleanDetailBody(repo, detailDate ?: today, Modifier.weight(0.58f).fillMaxHeight(), today = today, onOpenDiary = onOpenDiary, previewBitmap = previewBitmap) { navigate(it) }
-        }
-    } else {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            if (detailDate == null) {
-                Column(Modifier.fillMaxSize().systemBarsPadding()
-                    .padding(start = Dimens.CleanCalendar.sidePadding, end = Dimens.CleanCalendar.sidePadding,
-                        top = Dimens.CleanCalendar.topPadding, bottom = Dimens.CleanCalendar.bottomPadding)) {
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        // 이전 달 · 연도 · 다음 달 — 월 이름은 글자가 커서 화살표를 옆에 두면 폭이 모자란다.
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            MonthArrow(pointLeft = true) { moveMonth(-1) }
-                            Text("$curYear", fontFamily = Cavorting, fontSize = Dimens.CleanCalendar.yearSp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp))
-                            MonthArrow(pointLeft = false) { moveMonth(1) }
+    // 꾸미기·미리보기 화면은 세로/가로 분기 바깥에 하나만 둔다 — 분기 안에 두면 기기를 돌릴 때 꾸미던 내용이 사라진다.
+    var export by remember { mutableStateOf<DiaryExport?>(null) }
+    Box(Modifier.fillMaxSize()) {
+        if (landscape) {
+            Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                Column(
+                    Modifier.weight(0.42f).fillMaxHeight().systemBarsPadding()
+                        .padding(start = Dimens.CleanCalendar.landscapeSidePadding, end = Dimens.CleanCalendar.landscapeSidePadding,
+                            top = Dimens.CleanCalendar.landscapeTopPadding, bottom = Dimens.CleanCalendar.landscapeBottomPadding),
+                ) {
+                    // 가로는 연·월을 한 줄로 붙여서(세로처럼 두 줄로 쌓지 않고) 위쪽에 남는 높이를
+                    // 최소화 — 그만큼 아래 썸네일 달력이 커진다(2026-08-29, 재요청).
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        CalendarBackButton(goBack)
+                        MonthArrow(pointLeft = true) { moveMonth(-1) }
+                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.Bottom) {
+                            Text(MonthNames[curMonth], fontFamily = Cavorting, fontSize = Dimens.CleanCalendar.landscapeMonthSp, maxLines = 1)
+                            Spacer(Modifier.width(6.dp))
+                            Text("$curYear", fontFamily = Cavorting, fontSize = Dimens.CleanCalendar.landscapeYearSp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(MonthNames[curMonth], fontFamily = Cavorting, fontSize = Dimens.CleanCalendar.monthSp, maxLines = 1)
+                        MonthArrow(pointLeft = false) { moveMonth(1) }
                     }
                     Spacer(Modifier.height(Dimens.CleanCalendar.titleGap))
                     CleanGrid(curYear, curMonth, thumbs, Modifier.weight(1f).fillMaxWidth()) { navigate(it) }
                 }
-                CalendarBackButton(goBack, Modifier.align(Alignment.TopStart).systemBarsPadding().padding(8.dp))
-            } else {
-                // 일자 상세는 전체화면 — 그림이 화면을 꽉 채우고 날짜는 그 위 워터마크로만 표시(별도 헤더 없음).
-                CleanDetailBody(repo, detailDate!!, Modifier.fillMaxSize(), today = today, onOpenDiary = onOpenDiary, previewBitmap = previewBitmap, onBack = goBack) { navigate(it) }
+                // 우측 상세는 남은 폭을 꽉 채운다 — 그림이 그 안을 채우고 날짜는 그 위 워터마크로만 표시.
+                CleanDetailBody(repo, detailDate ?: today, Modifier.weight(0.58f).fillMaxHeight(), today = today, onOpenDiary = onOpenDiary, previewBitmap = previewBitmap, onExport = { export = it }) { navigate(it) }
             }
+        } else {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                if (detailDate == null) {
+                    Column(Modifier.fillMaxSize().systemBarsPadding()
+                        .padding(start = Dimens.CleanCalendar.sidePadding, end = Dimens.CleanCalendar.sidePadding,
+                            top = Dimens.CleanCalendar.topPadding, bottom = Dimens.CleanCalendar.bottomPadding)) {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            // 이전 달 · 연도 · 다음 달 — 월 이름은 글자가 커서 화살표를 옆에 두면 폭이 모자란다.
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                MonthArrow(pointLeft = true) { moveMonth(-1) }
+                                Text("$curYear", fontFamily = Cavorting, fontSize = Dimens.CleanCalendar.yearSp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp))
+                                MonthArrow(pointLeft = false) { moveMonth(1) }
+                            }
+                            Text(MonthNames[curMonth], fontFamily = Cavorting, fontSize = Dimens.CleanCalendar.monthSp, maxLines = 1)
+                        }
+                        Spacer(Modifier.height(Dimens.CleanCalendar.titleGap))
+                        CleanGrid(curYear, curMonth, thumbs, Modifier.weight(1f).fillMaxWidth()) { navigate(it) }
+                    }
+                    CalendarBackButton(goBack, Modifier.align(Alignment.TopStart).systemBarsPadding().padding(8.dp))
+                } else {
+                    // 일자 상세는 전체화면 — 그림이 화면을 꽉 채우고 날짜는 그 위 워터마크로만 표시(별도 헤더 없음).
+                    CleanDetailBody(repo, detailDate!!, Modifier.fillMaxSize(), today = today, onOpenDiary = onOpenDiary, previewBitmap = previewBitmap, onBack = goBack, onExport = { export = it }) { navigate(it) }
+                }
+            }
+        }
+        val close = { export = null }
+        when (val e = export) {
+            is DiaryExport.Frame -> FrameScreen(e.date, e.bitmap, { loadFullDiary(repo, e.date) }, close)
+            null -> {}
         }
     }
 }
+
+/** 달력 위에 띄우는 내보내기 화면. */
+private sealed interface DiaryExport {
+    class Frame(val date: String, val bitmap: Bitmap) : DiaryExport
+}
+
+/** 저장용으로 일기를 줄이지 않고 읽는다. 메모리가 모자라면 null — 화면에 띄운 그림을 대신 쓴다. */
+private fun loadFullDiary(repo: DiaryRepository?, date: String): Bitmap? =
+    runCatching { repo?.loadDisplay(date, maxSide = 4096) }.getOrNull()
 
 @Composable
 private fun MonthArrow(pointLeft: Boolean, onClick: () -> Unit) {
@@ -673,7 +682,7 @@ private fun MonthArrow(pointLeft: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun CalendarBackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun CalendarBackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(onClick = onClick, modifier = modifier.size(40.dp).clip(CircleShape).background(Color(0x66000000))) {
         Icon(Icons.AutoMirrored.Filled.ArrowBack, "뒤로", tint = Color.White, modifier = Modifier.size(20.dp))
     }
@@ -724,6 +733,7 @@ private fun CleanDetailBody(
     previewBitmap: Bitmap? = null,
     /** 세로 전체화면 상세에서만 — 좌측 상단에 뒤로 버튼을 띄운다. */
     onBack: (() -> Unit)? = null,
+    onExport: (DiaryExport) -> Unit = {},
     onNavigate: (String) -> Unit,
 ) {
     var bmp by remember(date, repo, previewBitmap) { mutableStateOf(previewBitmap) }
@@ -818,9 +828,7 @@ private fun CleanDetailBody(
                         },
                         onFramed = {
                             showDownloadDialog = false
-                            val framed = renderFramedDiaryBitmap(ctx, displayBitmap, date)
-                            val status = saveToGallery(ctx, framed, "daymory_${date}_frame")
-                            Toast.makeText(ctx, status, Toast.LENGTH_SHORT).show()
+                            onExport(DiaryExport.Frame(date, displayBitmap))
                         },
                         onOverlay = {
                             showDownloadDialog = false
@@ -878,8 +886,8 @@ private fun CleanDetailBody(
     }
 }
 
-/** 저장 아이콘 탭 시 뜨는 다운로드 버전 선택 시트 (4가지 — 스케치 / 투명 PNG / 액자 / 달력).
- *  텍스트 없이 아이콘만 나란히 보여준다. */
+/** 저장 아이콘 탭 시 뜨는 다운로드 버전 선택 시트 (스케치 / 투명 PNG / 폴라로이드 / 액자 / 달력).
+ *  텍스트 없이 아이콘만 보여준다. 한 줄에 다 놓으면 좁은 화면에서 넘쳐 3개와 2개로 나눈다. */
 @Composable
 private fun DownloadOptionsDialog(
     onDismiss: () -> Unit,
@@ -892,18 +900,22 @@ private fun DownloadOptionsDialog(
         onDismissRequest = onDismiss,
         title = { Text("이미지로 저장") },
         text = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                DownloadChoiceIcon("스케치만 다운로드", onPlain) { tint ->
-                    Icon(Icons.Filled.Image, null, tint = tint, modifier = Modifier.size(24.dp))
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    DownloadChoiceIcon("스케치만 다운로드", onPlain) { tint ->
+                        Icon(Icons.Filled.Image, null, tint = tint, modifier = Modifier.size(24.dp))
+                    }
+                    DownloadChoiceIcon("투명 배경 PNG로 다운로드", onTransparent) { tint ->
+                        Icon(Icons.Filled.Opacity, null, tint = tint, modifier = Modifier.size(24.dp))
+                    }
                 }
-                DownloadChoiceIcon("투명 배경 PNG로 다운로드", onTransparent) { tint ->
-                    Icon(Icons.Filled.Opacity, null, tint = tint, modifier = Modifier.size(24.dp))
-                }
-                DownloadChoiceIcon("액자 구성으로 다운로드", onFramed) { tint ->
-                    PolaroidIcon(tint = tint, modifier = Modifier.size(24.dp))
-                }
-                DownloadChoiceIcon("달력 오버레이로 다운로드", onOverlay) { tint ->
-                    Icon(Icons.Filled.CalendarMonth, null, tint = tint, modifier = Modifier.size(24.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    DownloadChoiceIcon("액자에 넣어 다운로드", onFramed) { tint ->
+                        FrameIcon(tint = tint, modifier = Modifier.size(24.dp))
+                    }
+                    DownloadChoiceIcon("달력 오버레이로 다운로드", onOverlay) { tint ->
+                        Icon(Icons.Filled.CalendarMonth, null, tint = tint, modifier = Modifier.size(24.dp))
+                    }
                 }
             }
         },
@@ -933,6 +945,20 @@ private fun PolaroidIcon(tint: Color, modifier: Modifier = Modifier) {
             topLeft = Offset(photoInset, photoTop),
             size = Size(size.width - photoInset * 2, photoBottom - photoTop),
         )
+    }
+}
+
+/** 액자 모양 아이콘(바깥 테두리 + 안쪽 그림 자리). */
+@Composable
+private fun FrameIcon(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width * 0.09f
+        listOf(0.08f, 0.28f).forEach { inset ->
+            drawRect(
+                tint, topLeft = Offset(size.width * inset, size.height * inset),
+                size = Size(size.width * (1 - inset * 2), size.height * (1 - inset * 2)), style = Stroke(w),
+            )
+        }
     }
 }
 
@@ -1385,104 +1411,6 @@ private fun renderCalendarOverlayDiaryBitmap(ctx: Context, bmp: Bitmap, date: St
         }
     }
     return out
-}
-
-/** 다운로드 옵션 "액자 구성" — 예전 일자상세 화면(v1.31.0, `DiaryDetailView`)의 헤더 구조를 그대로
- *  재현: 가운데 정렬로 연도(작게)+월 이름(크게)이 위아래로 쌓이고, 그 아래 요일(왼쪽)/일자서수(오른쪽)
- *  줄, 그 아래 손그림 액자 테두리. 하나의 비트맵으로 그려서 저장용으로 만든다. 라이트 팔레트 색을
- *  그대로 박아 넣어 기기의 다크/라이트 모드와 무관하게 항상 같은 종이 느낌으로 저장된다. */
-private fun renderFramedDiaryBitmap(ctx: Context, bmp: Bitmap, date: String): Bitmap {
-    val parts = date.split("-")
-    val d = parts[2].toInt()
-    val month = parts[1].toInt() - 1
-    val cal = Calendar.getInstance().apply { set(parts[0].toInt(), month, d) }
-    val weekday = FullWeekdays[cal.get(Calendar.DAY_OF_WEEK) - 1]
-    val dayLabel = "$d${ordinal(d)}"
-
-    val ivory = android.graphics.Color.parseColor("#F6F1E6")
-    val navy = android.graphics.Color.parseColor("#1E2D4C")
-    val typeface = androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.cavorting)
-
-    val innerPad = bmp.width * 0.012f
-    val margin = bmp.width * 0.03f
-    val yearTextSize = bmp.width * 0.032f
-    val monthTextSize = bmp.width * 0.075f
-    val subTextSize = bmp.width * 0.045f
-    val yearLineH = yearTextSize * 1.25f
-    val monthLineH = monthTextSize * 1.15f
-    val subLineH = subTextSize * 1.25f
-    val titleGap = bmp.width * 0.015f
-    val headerHeight = yearLineH + monthLineH + titleGap + subLineH
-    val gap = bmp.width * 0.02f
-    val frameW = bmp.width + innerPad * 2
-    val frameH = bmp.height + innerPad * 2
-    val canvasW = (frameW + margin * 2).toInt()
-    val canvasH = (headerHeight + gap + frameH + margin * 2).toInt()
-
-    val out = Bitmap.createBitmap(canvasW, canvasH, Bitmap.Config.ARGB_8888)
-    val canvas = android.graphics.Canvas(out)
-    canvas.drawColor(ivory)
-
-    val textPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = navy; this.typeface = typeface
-    }
-    val centerX = margin + frameW / 2
-    textPaint.textAlign = android.graphics.Paint.Align.CENTER
-    textPaint.textSize = yearTextSize
-    canvas.drawText(parts[0], centerX, margin + yearLineH * 0.75f, textPaint)
-    textPaint.textSize = monthTextSize
-    canvas.drawText(MonthNames[month], centerX, margin + yearLineH + monthLineH * 0.8f, textPaint)
-
-    val subBaselineY = margin + yearLineH + monthLineH + titleGap + subLineH * 0.75f
-    textPaint.textSize = subTextSize
-    textPaint.textAlign = android.graphics.Paint.Align.LEFT
-    canvas.drawText(weekday, margin, subBaselineY, textPaint)
-    textPaint.textAlign = android.graphics.Paint.Align.RIGHT
-    canvas.drawText(dayLabel, margin + frameW, subBaselineY, textPaint)
-
-    val frameLeft = margin
-    val frameTop = margin + headerHeight + gap
-    val frameStrokeW = bmp.width * 0.006f
-    val borderPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = navy; style = android.graphics.Paint.Style.STROKE
-        strokeWidth = frameStrokeW
-        strokeCap = android.graphics.Paint.Cap.ROUND
-        strokeJoin = android.graphics.Paint.Join.ROUND
-    }
-    canvas.drawPath(
-        wobblyFramePath(frameLeft, frameTop, frameLeft + frameW, frameTop + frameH, frameStrokeW),
-        borderPaint,
-    )
-    canvas.drawBitmap(bmp, frameLeft + innerPad, frameTop + innerPad, null)
-    return out
-}
-
-/** 스케치북 앱 전반의 "손그림 액자 테두리" 느낌을 비트맵 Canvas 위에 그리는 버전 — 씨드(7)를
- *  고정해서 매번 같은 모양의 손떨림이 나오게 한다(달력 탭 CleanCalendarScreen 프리뷰 시절의
- *  Compose sketchBorder 로직과 동일한 수식). */
-private fun wobblyFramePath(left: Float, top: Float, right: Float, bottom: Float, strokeWidth: Float): android.graphics.Path {
-    val rnd = Random(7)
-    val step = 46f
-    val pts = ArrayList<android.graphics.PointF>()
-    fun edge(fromX: Float, fromY: Float, toX: Float, toY: Float) {
-        val dx = toX - fromX; val dy = toY - fromY
-        val len = hypot(dx, dy); if (len == 0f) return
-        val nx = -dy / len; val ny = dx / len
-        val n = max(2, (len / step).toInt())
-        for (i in 0..n) {
-            val t = i.toFloat() / n
-            val j = (rnd.nextFloat() - 0.5f) * strokeWidth * 0.7f
-            pts.add(android.graphics.PointF(fromX + dx * t + nx * j, fromY + dy * t + ny * j))
-        }
-    }
-    val l = left + strokeWidth; val t = top + strokeWidth
-    val r = right - strokeWidth; val b = bottom - strokeWidth
-    edge(l, t, r, t); edge(r, t, r, b); edge(r, b, l, b); edge(l, b, l, t)
-    return android.graphics.Path().apply {
-        moveTo(pts[0].x, pts[0].y)
-        for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
-        close()
-    }
 }
 
 private fun datesWithDiary(repo: DiaryRepository, year: Int, month: Int): Set<String> {
