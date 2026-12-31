@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -31,7 +32,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlin.math.min
 
-/** 저장이 끝나면 저장한 이미지가 틀이나 날짜 없이 그대로 위에서 나왔다가 날아가고, 그다음 저장 문구가 뜬다.
+/** 저장이 끝나면 저장한 이미지가 틀이나 날짜 없이 그대로 화면 위에서 천천히 출력된다. 다 나오면 가운데로
+ *  떨어져 약간 비스듬히 놓였다가 날아가고, 그다음 저장 문구가 뜬다.
  *  화면이 바뀌어도 이어지도록 앱 가장 바깥에 [SavedPhotoOverlay]를 둔다. */
 class SavedPhotos {
     internal class Photo(val image: ImageBitmap, val opaque: Boolean, val message: String)
@@ -71,18 +73,23 @@ fun SavedPhotoOverlay(photos: SavedPhotos) {
     key(photo) { FlyingPhoto(photo) { if (photos.current === photo) photos.current = null } }
 }
 
+private const val PrintMillis = 1400
+private const val RestTilt = -5f
+
 @Composable
 private fun FlyingPhoto(photo: SavedPhotos.Photo, onDone: () -> Unit) {
     val ctx = LocalContext.current
-    val drop = remember { Animatable(0f) }      // 0 = 화면 위에 숨음, 1 = 다 나옴
-    val hold = remember { Animatable(0f) }      // 다 나온 뒤 잠깐 보여 주는 시간
+    val print = remember { Animatable(0f) }     // 0 = 화면 위에 숨음, 1 = 위쪽 끝에서 다 출력됨
+    val settle = remember { Animatable(0f) }    // 1 = 가운데로 떨어져 비스듬히 놓임
+    val hold = remember { Animatable(0f) }      // 놓인 뒤 잠깐 보여 주는 시간
     val fly = remember { Animatable(0f) }       // 1 = 갤러리로 들어감
     // 사진을 누르면 기다리지 않고 바로 날려 보낸다.
     var skipped by remember { mutableStateOf(false) }
     LaunchedEffect(skipped) {
         if (!skipped) {
-            drop.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 90f))
-            hold.animateTo(1f, tween(300))
+            print.animateTo(1f, tween(PrintMillis, easing = LinearEasing))
+            settle.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 160f))
+            hold.animateTo(1f, tween(450))
         }
         fly.animateTo(1f, tween(340, easing = FastOutLinearInEasing))
         Toast.makeText(ctx, photo.message, Toast.LENGTH_SHORT).show()
@@ -99,9 +106,10 @@ private fun FlyingPhoto(photo: SavedPhotos.Photo, onDone: () -> Unit) {
             photo.image, null,
             Modifier.graphicsLayer {
                 val f = fly.value
-                translationY = -(screenH.toPx() + size.height) / 2f * (1f - drop.value) + screenH.toPx() * 0.46f * f
+                val hidden = -(screenH.toPx() + size.height) / 2f
+                translationY = (hidden + size.height * print.value) * (1f - settle.value) + screenH.toPx() * 0.46f * f
                 translationX = screenW.toPx() * 0.34f * f
-                rotationZ = 14f * f
+                rotationZ = RestTilt * settle.value + (14f - RestTilt) * f
                 scaleX = 1f - 0.92f * f
                 scaleY = scaleX
                 alpha = 1f - 0.7f * f
