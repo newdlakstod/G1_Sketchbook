@@ -1,7 +1,7 @@
 # 일기 내보내기 템플릿 3종 설계
 
 - 날짜: 2026-12-31
-- 상태: 사용자 검토 대기 (앱 코드 없음)
+- 상태: **폐기** (2026-12-31 사용자가 구성을 다시 정함. 이대로 구현하지 않는다. 새 목록은 `PROGRESS.md`의 Next)
 - 시안: `docs/reviews/2026-12-31-diary-templates.png` (같은 이름의 `.figcraft`)
 - 앱 화면 목업: `docs/reviews/2026-12-31-diary-templates-app-mockup.png` (같은 이름의 `.figcraft`)
 
