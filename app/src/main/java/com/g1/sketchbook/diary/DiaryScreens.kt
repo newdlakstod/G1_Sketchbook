@@ -115,6 +115,8 @@ import com.g1.sketchbook.brush.ColorPickerCard
 import com.g1.sketchbook.brush.IconSliderRow
 import com.g1.sketchbook.brush.alignment
 import com.g1.sketchbook.diary.export.FrameScreen
+import com.g1.sketchbook.diary.export.MonthPosterScreen
+import com.g1.sketchbook.diary.export.PosterDay
 import com.g1.sketchbook.sketchbook.Catalog
 import com.g1.sketchbook.ui.bounceClick
 import com.g1.sketchbook.ui.DownloadChoiceIcon
@@ -484,8 +486,8 @@ private fun ChevronArrow(pointLeft: Boolean, modifier: Modifier, color: Color = 
     }
 }
 
-private val WeekHeaders = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
-private val MonthNames = listOf("January", "February", "March", "April", "May", "June",
+internal val WeekHeaders = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+internal val MonthNames = listOf("January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December")
 private val TodayPink = Color(0xFFE3B7B7)
 private val DiaryDot = Color(0xFF8FA07E)
@@ -622,6 +624,7 @@ fun CleanCalendarScreen(
                             Text("$curYear", fontFamily = Cavorting, fontSize = Dimens.CleanCalendar.landscapeYearSp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         MonthArrow(pointLeft = false) { moveMonth(1) }
+                        CalendarSaveButton({ export = DiaryExport.Poster(curYear, curMonth) })
                     }
                     Spacer(Modifier.height(Dimens.CleanCalendar.titleGap))
                     CleanGrid(curYear, curMonth, thumbs, Modifier.weight(1f).fillMaxWidth()) { navigate(it) }
@@ -649,6 +652,7 @@ fun CleanCalendarScreen(
                         CleanGrid(curYear, curMonth, thumbs, Modifier.weight(1f).fillMaxWidth()) { navigate(it) }
                     }
                     CalendarBackButton(goBack, Modifier.align(Alignment.TopStart).systemBarsPadding().padding(8.dp))
+                    CalendarSaveButton({ export = DiaryExport.Poster(curYear, curMonth) }, Modifier.align(Alignment.TopEnd).systemBarsPadding().padding(8.dp))
                 } else {
                     // 일자 상세는 전체화면 — 그림이 화면을 꽉 채우고 날짜는 그 위 워터마크로만 표시(별도 헤더 없음).
                     CleanDetailBody(repo, detailDate!!, Modifier.fillMaxSize(), today = today, onOpenDiary = onOpenDiary, previewBitmap = previewBitmap, onBack = goBack, onExport = { export = it }) { navigate(it) }
@@ -658,6 +662,7 @@ fun CleanCalendarScreen(
         val close = { export = null }
         when (val e = export) {
             is DiaryExport.Frame -> FrameScreen(e.date, e.bitmap, { loadFullDiary(repo, e.date) }, close)
+            is DiaryExport.Poster -> MonthPosterScreen(e.year, e.month, { posterDay(repo, it) }, close)
             null -> {}
         }
     }
@@ -666,14 +671,24 @@ fun CleanCalendarScreen(
 /** 달력 위에 띄우는 내보내기 화면. */
 private sealed interface DiaryExport {
     class Frame(val date: String, val bitmap: Bitmap) : DiaryExport
+    class Poster(val year: Int, val month: Int) : DiaryExport
 }
+
+/** 포스터 한 칸에 넣을 그림. 그림만 따로 저장된 날은 그것을, 예전 일기는 종이까지 합쳐진 그림을 쓴다. */
+private fun posterDay(repo: DiaryRepository?, date: String): PosterDay? {
+    if (repo == null || !repo.hasEntry(date)) return null
+    repo.loadContentSampled(date, POSTER_DAY_PX)?.let { return PosterDay(it, inkOnly = true) }
+    return repo.loadDisplay(date, POSTER_DAY_PX)?.let { PosterDay(it, inkOnly = false) }
+}
+
+private const val POSTER_DAY_PX = 1200
 
 /** 저장용으로 일기를 줄이지 않고 읽는다. 메모리가 모자라면 null — 화면에 띄운 그림을 대신 쓴다. */
 private fun loadFullDiary(repo: DiaryRepository?, date: String): Bitmap? =
     runCatching { repo?.loadDisplay(date, maxSide = 4096) }.getOrNull()
 
 @Composable
-private fun MonthArrow(pointLeft: Boolean, onClick: () -> Unit) {
+internal fun MonthArrow(pointLeft: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.size(44.dp).bounceClick(onClick = onClick)
             .semantics { contentDescription = if (pointLeft) "이전 달" else "다음 달" },
@@ -685,6 +700,14 @@ private fun MonthArrow(pointLeft: Boolean, onClick: () -> Unit) {
 internal fun CalendarBackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(onClick = onClick, modifier = modifier.size(40.dp).clip(CircleShape).background(Color(0x66000000))) {
         Icon(Icons.AutoMirrored.Filled.ArrowBack, "뒤로", tint = Color.White, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** 보고 있는 달을 달력 포스터로 저장하는 버튼. */
+@Composable
+private fun CalendarSaveButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(onClick = onClick, modifier = modifier.size(40.dp).clip(CircleShape).background(Color(0x66000000))) {
+        Icon(com.g1.sketchbook.brush.IconImageSaveLine, "이 달을 달력 포스터로 저장", tint = Color.White, modifier = Modifier.size(20.dp))
     }
 }
 

@@ -126,6 +126,9 @@ class DiaryRepository(context: Context, uid: String? = null) {
     fun loadContent(date: String): Bitmap? =
         contentFile(date).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) }
 
+    /** 종이 없이 그림만 있는 투명한 이미지를 긴 변 [maxSide] 이하로 줄여 읽는다. */
+    fun loadContentSampled(date: String, maxSide: Int): Bitmap? = decodeSampled(contentFile(date), maxSide)
+
     /** 상세/달력 표시 전용. 원본 파일과 mtime은 건드리지 않는다. */
     fun loadDisplay(date: String, maxSide: Int = 1800): Bitmap? {
         val stored = decodeSampled(file(date), maxSide) ?: return null
