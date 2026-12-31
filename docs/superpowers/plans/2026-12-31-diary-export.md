@@ -39,29 +39,29 @@
 ## 단계 1: 위치 계산
 **내놓는 것:** `ExportRect`, `FrameStyle`, `FrameSpec.cropTop(showDate): Float`, `PolaroidSpec`, `PosterSpec`,
 `monthWeeks(firstDow, days): Int`, `inkBounds(pixels, w, h): ExportRect?`, `inkPlacement(paperW, paperH, ink, area): ExportRect`
-- [ ] 테스트: 2026년 2월 4주, 12월 5주, 8월 6주. 액자 자르는 범위가 이미지 안이고 그림 자리와 날짜를 포함. 폴라로이드의
+- [x] 테스트: 2026년 2월 4주, 12월 5주, 8월 6주. 액자 자르는 범위가 이미지 안이고 그림 자리와 날짜를 포함. 폴라로이드의
       그리는 영역이 카드 안이고 사진과 안 겹침. `inkBounds`의 보통, 빈, 꽉 찬 그림. `inkPlacement`의 1.6배 제한
-- [ ] 실패 확인 → 구현 → 통과 확인
+- [x] 실패 확인 → 구현 → 통과 확인
 
 ## 단계 2: 액자
 **쓰는 것:** `FrameSpec`, `FrameStyle`. **내놓는 것:** `renderFrame(frame, style, diary, dateText, typeface): Bitmap`,
 `FrameScreen(date, bitmap, loadFull, onClose)`, `ExportScaffold`, `ExportBody`, `SwitchPill`, `rememberExporter`
-- [ ] 보정본 6장을 품질 90 WebP로 바꿔 넣기
-- [ ] `saveImage`, 공통 화면 부품, `renderFrame`, `FrameScreen`
-- [ ] 저장 창을 3개+2개로 바꾸고 액자를 연결. `renderFramedDiaryBitmap`, `wobblyFramePath`와 이들만 쓰던 코드 삭제
-- [ ] 빌드, 테스트, 커밋
+- [x] 보정본 6장을 품질 90 WebP로 바꿔 넣기
+- [x] `saveImage`, 공통 화면 부품, `renderFrame`, `FrameScreen`
+- [x] 저장 창을 3개+2개로 바꾸고 액자를 연결. `renderFramedDiaryBitmap`, `wobblyFramePath`와 이들만 쓰던 코드 삭제
+- [x] 빌드, 테스트, 커밋
 
 ## 단계 3: 달력 포스터
 **내놓는 것:** `PosterDay(bitmap, inkOnly)`, `renderMonthPoster(ctx, year, month, loadDay, checkActive): MonthPoster(bitmap, days)`,
 `MonthPosterScreen(year, month, loadDay, onClose)`
-- [ ] `loadContentSampled`, 렌더러, 화면, 큰 달력 저장 버튼(세로는 오른쪽 위, 가로는 다음 달 화살표 옆)
-- [ ] 빌드, 테스트, 커밋
+- [x] `loadContentSampled`, 렌더러, 화면, 큰 달력 저장 버튼(세로는 오른쪽 위, 가로는 다음 달 화살표 옆)
+- [x] 빌드, 테스트, 커밋
 
 ## 단계 4: 폴라로이드
 **내놓는 것:** `drawPolaroidCard(canvas, photo, dateText, typeface)`, `renderPolaroid(photo, ink, dateText, typeface): Bitmap`,
 `PolaroidScreen(date, bitmap, loadFull, onClose, previewMode)`
-- [ ] 두 번째 손가락을 막는 `SingleTouchFrame`, 투명 바탕의 `BrushView`(1472×456), 도구막대, 보기 전환, 나가기 확인
-- [ ] 빌드, 테스트, 커밋
+- [x] 두 번째 손가락을 막는 `SingleTouchFrame`, 투명 바탕의 `BrushView`(1472×456), 도구막대, 보기 전환, 나가기 확인
+- [x] 빌드, 테스트, 커밋
 
 ## 단계 5: 점검
-- [ ] 설계 문서와 한 항목씩 대조, 전체 테스트와 `assembleDebug`, `PROGRESS.md` 갱신
+- [x] 설계 문서와 한 항목씩 대조, 전체 테스트와 `assembleDebug`, `PROGRESS.md` 갱신
