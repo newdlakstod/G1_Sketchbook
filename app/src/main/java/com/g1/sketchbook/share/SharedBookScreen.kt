@@ -184,6 +184,9 @@ fun SharedBookScreen(
     // 않는 순전히 로컬 취향값이라 SessionStore에 저장하지 않고 화면 안에서만 기억한다.
     var teacherOverlayOpacity by remember { mutableFloatStateOf(50f) }
     val isHost = myUid == host
+    var inviteOpen by remember { mutableStateOf(false) }
+    // 이름을 바꿨거나 이름 저장 전에 만든 세션이면 여기서 맞춰둔다 — 다음에 참여하는 사람이 이 이름을 받는다.
+    LaunchedEffect(isHost, code) { if (isHost && book.name != "공유 스케치북") share.setBookName(code, book.name) }
     var mode by remember { mutableStateOf(ViewMode.GRID) }
     // MAXIMIZE mode: null = "나", else a participant's uid. popupUid is just a preference — the
     // effective value (popupDisplay, computed below near the layout code) self-heals if the person
@@ -279,7 +282,8 @@ fun SharedBookScreen(
         }
     }
     com.g1.sketchbook.ui.ImmersiveModeEffect(hidden = fullscreen)
-    BackHandler { saveLocal(); onBack() }
+    val exit = { saveLocal(); onBack() }
+    BackHandler { exit() }
 
     // 뒤로가기 버튼·상단 헤더 바를 없애고 캔버스에 화면을 최대한 내줬다(2026-08-20) — 나가기는
     // 시스템 뒤로가기(BackHandler, 위에서 처리)로만. 스케치북 이름은 화면 맨 위에 참가자 캔버스
@@ -325,12 +329,12 @@ fun SharedBookScreen(
                         val other = others.getOrNull(0)
                         if (landscape) {
                             Row(Modifier.fillMaxSize()) {
-                                OtherPane(other, code, Modifier.weight(1f).fillMaxSize(), isHost) { transferHostTarget = it }
+                                OtherPane(other, code, Modifier.weight(1f).fillMaxSize(), isHost, book.name) { transferHostTarget = it }
                                 mine(Modifier.weight(1f).fillMaxSize())
                             }
                         } else {
                             Column(Modifier.fillMaxSize()) {
-                                OtherPane(other, code, Modifier.weight(1f).fillMaxWidth(), isHost) { transferHostTarget = it }
+                                OtherPane(other, code, Modifier.weight(1f).fillMaxWidth(), isHost, book.name) { transferHostTarget = it }
                                 mine(Modifier.weight(1f).fillMaxWidth())
                             }
                         }
@@ -407,8 +411,9 @@ fun SharedBookScreen(
             // 스케치북 이름 — 참가자 캔버스 맨 위에 떠서 겹치는 작은 라벨(2026-08-20, 전용 헤더
             // 바를 없앤 자리를 대신). 대기 중/인원수 같은 부가 정보는 각 참가자 칸 안내문구가
             // 이미 담당하므로(OtherPane) 여기서는 이름만.
+            // 위쪽 버튼바(굵기 조절 레인까지 약 76dp) 뒤에 가려지지 않도록 그 아래에 둔다(2026-12-31).
             Box(
-                Modifier.align(Alignment.TopCenter).padding(top = 6.dp)
+                Modifier.align(Alignment.TopCenter).padding(top = NameLabelTop)
                     .background(Color(0x99000000), RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
@@ -470,6 +475,8 @@ fun SharedBookScreen(
                 containerWidthPx = toolbarContainerWidthPx,
                 containerHeightPx = toolbarContainerHeightPx,
                 dock = toolbarDock,
+                // 우측 상단 버튼: 선생님모드(호스트)/투명도(켜져 있을 때) + 분할·최대화 + 화면 설정.
+                topEndClearance = com.g1.sketchbook.brush.topButtonsClearance(if (isHost || teacherMode) 3 else 2),
                 modifier = barModifier(toolbarDock, toolbarCollapsed, toolbarDragPx),
             )
             // 우측 상단: 분할/최대화 아이콘 토글 + 화면버튼(페이지/회전/잠금/전체화면) 한 줄에 나란히
@@ -486,10 +493,13 @@ fun SharedBookScreen(
                     onOpenPages = { pagesOpen = true },
                     onRotate = { view?.rotate() },
                     locked = locked, onToggleLock = { locked = !locked },
+                    onInvite = { inviteOpen = true },
+                    onExit = exit,
                 )
             }
         }
     }
+    if (inviteOpen) InviteDialog(book.name, code, onDismiss = { inviteOpen = false })
     if (pagesOpen) {
         com.g1.sketchbook.sketchbook.PagePanel(
             sbRepo, book.id, page, pageCount,
@@ -526,6 +536,9 @@ fun SharedBookScreen(
         }
     }
 }
+
+/** 공유 캔버스 위 스케치북 이름표의 위쪽 여백 — 프리뷰(SharedBookPreviewScreen)도 같은 값을 쓴다. */
+internal val NameLabelTop = 80.dp
 
 /** 분할/최대화 아이콘 토글 — 화면버튼(ScreenControls)의 닫힌 상태 트리거와 같은 반투명 원형 버튼
  *  스타일로 그 왼쪽에 나란히 둔다(2026-08-20, 예전엔 "분할"/"최대화" 텍스트 세그먼트가 헤더 바에
@@ -668,7 +681,7 @@ private fun participantBitmap(slot: ShareRepository.Slot?, page: Int): Bitmap? {
  *  [isHost]일 때만 이 패널을 길게 눌러 [onTransferHost]로 호스트 권한을 넘길 수 있다(2026-08-30
  *  요청) — 빈 슬롯([slot]이 null)은 넘길 대상이 없으니 길게눌러도 아무 일 없다. */
 @Composable
-private fun OtherPane(slot: ShareRepository.Slot?, code: String, modifier: Modifier, isHost: Boolean = false, onTransferHost: (ShareRepository.Slot) -> Unit = {}) {
+private fun OtherPane(slot: ShareRepository.Slot?, code: String, modifier: Modifier, isHost: Boolean = false, bookName: String = "", onTransferHost: (ShareRepository.Slot) -> Unit = {}) {
     var viewedPage by remember(slot?.uid) { mutableStateOf<Int?>(null) }
     var pagePickerOpen by remember { mutableStateOf(false) }
     val effectivePage = viewedPage ?: slot?.currentPage ?: 0
@@ -679,9 +692,17 @@ private fun OtherPane(slot: ShareRepository.Slot?, code: String, modifier: Modif
             Image(bmp.asImageBitmap(), "${slot?.name ?: "상대"} 그림", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         } else {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
+                if (slot == null) {
+                    val context = LocalContext.current
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("아직 아무도 없어요", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(code, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.bounceClick { copyInviteCode(context, code) }.padding(8.dp))
+                        Text("코드를 누르면 복사돼요", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { sendInvite(context, bookName, code) }) { Text("초대 보내기", fontWeight = FontWeight.Bold) }
+                    }
+                } else Text(
                     when {
-                        slot == null -> "아직 아무도 없어요\n코드 $code 를 공유해 보세요"
                         viewedPage != null -> "이 페이지는 아직 안 그렸어요"
                         else -> "아직 그리기 전이에요"
                     },
@@ -795,7 +816,7 @@ private fun PartnerPageCell(index: Int, base64: String?, isLive: Boolean, isSele
 /** A 2x2 grid cell — a participant pane, or a plain blank cell (3-person grid's empty 4th slot). */
 @Composable
 private fun GridCell(slot: ShareRepository.Slot?, code: String, modifier: Modifier, isHost: Boolean = false, onTransferHost: (ShareRepository.Slot) -> Unit = {}) {
-    if (slot != null) OtherPane(slot, code, modifier, isHost, onTransferHost)
+    if (slot != null) OtherPane(slot, code, modifier, isHost, onTransferHost = onTransferHost)
     else Box(modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RectangleShape))
 }
 

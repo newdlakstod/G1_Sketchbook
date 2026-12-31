@@ -113,7 +113,7 @@ internal fun SharedBookPreviewScreen(startMaximized: Boolean) {
 
             // 스케치북 이름 — 참가자 캔버스 맨 위에 떠서 겹치는 작은 라벨(실제 화면과 동일 구조).
             Box(
-                Modifier.align(Alignment.TopCenter).padding(top = 6.dp)
+                Modifier.align(Alignment.TopCenter).padding(top = NameLabelTop)
                     .background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
@@ -148,6 +148,7 @@ internal fun SharedBookPreviewScreen(startMaximized: Boolean) {
                 containerWidthPx = toolbarContainerWidthPx,
                 containerHeightPx = toolbarContainerHeightPx,
                 dock = dock,
+                topEndClearance = com.g1.sketchbook.brush.topButtonsClearance(2),
                 modifier = barModifier(dock, collapsed, dragPx),
             )
             // 우측 상단: 분할/최대화 아이콘 토글 + 화면버튼, 실제 화면과 동일하게 한 줄에.
@@ -160,6 +161,7 @@ internal fun SharedBookPreviewScreen(startMaximized: Boolean) {
                     onRotate = {},
                     locked = locked, onToggleLock = { locked = !locked },
                     fullscreen = fullscreen, onToggleFullscreen = { fullscreen = !fullscreen },
+                    onInvite = {}, onExit = {},
                 )
             }
         }

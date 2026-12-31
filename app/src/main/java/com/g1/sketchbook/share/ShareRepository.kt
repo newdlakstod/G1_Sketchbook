@@ -19,6 +19,7 @@ import kotlin.random.Random
  * shareSessions/{CODE}/
  *   host: uid
  *   createdAt: ts
+ *   bookName: string      — host가 정한 스케치북 이름. 참여하는 쪽 카드 이름으로 쓴다(옛 세션엔 없음).
  *   teacherMode: bool     — host-only 토글("선생님모드"). true면 host의 현재 페이지 스냅샷을
  *                           다른 참가자들이 자기 캔버스 위에 50% 투명도 가이드로 겹쳐 본다.
  *   slots/{uid}/  { name, role, currentPage, snapshots/{pageIndex}(base64), updatedAt }
@@ -51,17 +52,24 @@ class ShareRepository {
     )
 
     /** Creates a fresh session with the caller as host, returning the invite code. */
-    suspend fun createSession(uid: String, name: String): String {
+    suspend fun createSession(uid: String, name: String, bookName: String): String {
         val code = reserveCode()
         val node = root.child(code)
         node.child("host").setValue(uid).await()
         node.child("createdAt").setValue(ServerValue.TIMESTAMP).await()
         writeSlot(code, uid, name, role = "host")
+        setBookName(code, bookName)
         return code
     }
 
-    /** Joins an existing session as guest. Fails if it doesn't exist or is already full. */
-    suspend fun joinSession(code: String, uid: String, name: String): Result<Unit> {
+    /** host만 부른다. 이름은 부가 정보라 저장에 실패해도 세션 만들기·그리기를 막지 않는다(결과를 안 기다림). */
+    fun setBookName(code: String, bookName: String) {
+        if (bookName.isNotBlank()) root.child(code).child("bookName").setValue(bookName)
+    }
+
+    /** Joins an existing session as guest, returning the host's book name (null for sessions made before
+     *  names were stored). Fails if it doesn't exist or is already full. */
+    suspend fun joinSession(code: String, uid: String, name: String): Result<String?> {
         val normalized = code.trim().uppercase()
         val snap = root.child(normalized).get().await()
         if (!snap.exists()) return Result.failure(IllegalStateException("세션을 찾을 수 없어요. 코드를 확인해 주세요."))
@@ -69,7 +77,7 @@ class ShareRepository {
         val already = slots.hasChild(uid)
         if (!already && slots.childrenCount >= MAX_SLOTS) return Result.failure(IllegalStateException("세션 정원(${MAX_SLOTS}명)이 가득 찼어요."))
         writeSlot(normalized, uid, name, role = "guest")
-        return Result.success(Unit)
+        return Result.success(snap.child("bookName").getValue(String::class.java)?.takeIf { it.isNotBlank() })
     }
 
     /** Pushes the caller's latest canvas snapshot for [page] (fire-and-forget) — also marks [page]

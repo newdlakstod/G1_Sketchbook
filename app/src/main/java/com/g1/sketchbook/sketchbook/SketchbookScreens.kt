@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
@@ -310,7 +311,7 @@ internal fun CreateWizard(
         busy = true; error = null
         scope.launch {
             val share = ShareRepository()
-            runCatching { share.createSession(myUid, nickname) }.fold(
+            runCatching { share.createSession(myUid, nickname, name.ifBlank { "공유 스케치북" }) }.fold(
                 onSuccess = { c -> onCreated(targetRepo.create(name, "a4", "watercolor", shared = true, code = c).also(::pushSharedRef)) },
                 onFailure = { busy = false; error = it.message ?: "공유 세션을 만들지 못했어요." },
             )
@@ -322,7 +323,7 @@ internal fun CreateWizard(
         scope.launch {
             val share = ShareRepository()
             share.joinSession(code, myUid, nickname).fold(
-                onSuccess = { onCreated(targetRepo.create(name.ifBlank { "공유 스케치북" }, "a4", "watercolor", shared = true, code = code.uppercase()).also(::pushSharedRef)) },
+                onSuccess = { bookName -> onCreated(targetRepo.create(bookName ?: "공유 스케치북", "a4", "watercolor", shared = true, code = code.uppercase()).also(::pushSharedRef)) },
                 onFailure = { busy = false; error = it.message ?: "참여하지 못했어요." },
             )
         }
@@ -681,11 +682,22 @@ private fun CoverCard(
             Column(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 8.dp, bottom = 12.dp)) {
                 Text(book.name, color = Color(0xFFF3ECD9), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val meta = when {
-                    book.shared && book.code != null -> "🤝 ${book.code} · ${book.dateLabel}"
-                    else -> book.dateLabel
+                // 공유 스케치북: 코드를 누르면 복사, 옆 버튼은 바로 초대 보내기(2026-12-31).
+                if (book.shared && book.code != null) {
+                    val context = LocalContext.current
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("🤝 ${book.code}", color = Color(0xFFF3ECD9), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                                .bounceClick { com.g1.sketchbook.share.copyInviteCode(context, book.code) }
+                                .padding(vertical = 8.dp))
+                        Box(Modifier.size(36.dp).bounceClick { com.g1.sketchbook.share.sendInvite(context, book.name, book.code) },
+                            contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.Share, "초대 보내기", tint = Color(0xFFF3ECD9), modifier = Modifier.size(16.dp))
+                        }
+                    }
                 }
-                Text(meta, color = Color(0xFFF3ECD9).copy(alpha = 0.8f), fontSize = 10.sp,
+                Text(book.dateLabel, color = Color(0xFFF3ECD9).copy(alpha = 0.8f), fontSize = 10.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
             }
         }
@@ -1269,6 +1281,7 @@ fun SketchbookCanvasScreen(
             locked = locked, onToggleLock = { locked = !locked },
             fullscreen = fullscreen, onToggleFullscreen = { fullscreen = !fullscreen },
             onDownload = { showDownloadDialog = true },
+            onExit = { saveCurrent(); onBack() },
             modifier = Modifier.align(Alignment.TopEnd),
         )
     }
