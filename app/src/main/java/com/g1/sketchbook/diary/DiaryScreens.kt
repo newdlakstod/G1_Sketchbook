@@ -128,6 +128,7 @@ import com.g1.sketchbook.ui.theme.Dimens
 import com.g1.sketchbook.ui.theme.Pretendard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -182,43 +183,50 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
     // 합성 저장(달력 썸네일·백업용)만 그리기가 잠시 멈춘 뒤 한 번 모아서 한다(2026-08-26).
     var pendingCompositeJob by remember { mutableStateOf<Job?>(null) }
     val contentWriter = remember { com.g1.sketchbook.data.LatestWriter() }
-    // 이번에 실제로 그림이 바뀌었는지 — 필기 파일이 없는 옛 일기를 열었다 닫기만 했는데 빈 필기를
-    // 저장하면 다음에 열 때 옛 그림이 안 보이게 되므로, 바뀐 경우에만 나갈 때 필기를 저장한다.
+    // 이번에 실제로 그림이 바뀌었는지 — 열었다 닫기만 했으면 아무것도 저장하지 않는다. 안 그러면 보기만
+    // 한 기기의 저장 시각이 최신이 돼서 다른 기기에서 그린 것을 덮어쓸 수 있다.
     var contentChanged by remember { mutableStateOf(false) }
+    // 필기 레이어(content)가 이 날의 그림 전체를 담고 있는지. 합성본만 있는 날(구형 일기, 필기 없이 올라온
+    // 백업)은 합성본을 바탕에 깔고 그리므로 content엔 새 획만 있다 — 그걸 저장하면 다음에 열 때 content만
+    // 보고 이전 그림이 사라지므로, 그런 날은 합성본만 저장한다(투명 저장은 지원 안 됨, 2026-12-31).
+    var layered by remember { mutableStateOf(true) }
+    val compositeWriter = remember { com.g1.sketchbook.data.LatestWriter() }
+
+    fun saveComposite(ticket: Long, composited: Bitmap, content: Bitmap?) {
+        compositeWriter.write(date, ticket) {
+            repo?.save(date, composited)
+            // content를 빼고 올리면 원격의 필기 레이어가 지워지므로 있으면 항상 같이 올린다.
+            if (myUid.isNotBlank()) repo?.let { backup.pushDiaryDay(myUid, date, composited, it.updatedAt(date), content) }
+        }
+        composited.recycle(); content?.recycle()
+    }
 
     fun scheduleCompositeSave(v: BrushView) {
         pendingCompositeJob?.cancel()
         pendingCompositeJob = scope.launch {
             delay(800)
             val composited = v.exportBitmap() ?: return@launch
-            withContext(Dispatchers.IO) {
-                repo?.save(date, composited)
-                if (myUid.isNotBlank()) repo?.let { backup.pushDiaryDay(myUid, date, composited, it.updatedAt(date)) }
-                composited.recycle()
-            }
+            val content = if (layered) v.exportContent() else null
+            val ticket = compositeWriter.ticket(date)
+            withContext(Dispatchers.IO) { saveComposite(ticket, composited, content) }
         }
     }
 
     /** 화면을 나가거나 전체 지우기처럼 결과를 바로 반영해야 할 때 — 대기 중인 디바운스를 취소하고
-     *  지금 상태로 즉시 한 번 합성 저장한다. */
+     *  지금 상태로 즉시 한 번 합성 저장한다. 화면이 사라져도 취소되지 않게 NonCancellable로 돌린다. */
     fun flushCompositeSave(v: BrushView) {
         pendingCompositeJob?.cancel()
         val composited = v.exportBitmap() ?: return
-        scope.launch(Dispatchers.IO) {
-            repo?.save(date, composited)
-            if (myUid.isNotBlank()) repo?.let { backup.pushDiaryDay(myUid, date, composited, it.updatedAt(date)) }
-            composited.recycle()
-        }
+        val content = if (layered) v.exportContent() else null
+        val ticket = compositeWriter.ticket(date)
+        // 합성본이 유일한 원본인 날은 나가자마자 다시 열어도 최신이 보이도록 파일부터 바로 쓴다.
+        if (!layered) compositeWriter.write(date, ticket) { repo?.save(date, composited) }
+        scope.launch(Dispatchers.IO + NonCancellable) { saveComposite(ticket, composited, content) }
     }
 
     fun saveCurrent(v: BrushView) {
-        // 예전엔 "이 항목이 hasEntry인데 hasContent가 아니면 투명 저장 기능 이전(구형) 일기"로 보고
-        // 여기서 껐었는데, 백업 동기화가 다른 기기에서 합성 이미지만 먼저 당겨와도(hasEntry=true,
-        // hasContent=false) 오늘 막 그린 일기가 구형으로 오판되는 버그가 있었다(2026-08-26). 지금
-        // 그리고 있다는 것 자체가 저장할 필기 데이터가 있다는 뜻이라 조건 없이 항상 저장한다 —
-        // 구형 일기도 한 번이라도 다시 손대면 그때부터 투명 저장이 지원된다.
         contentChanged = true
-        val content = v.exportContent()
+        val content = if (layered) v.exportContent() else null
         if (content != null) {
             val ticket = contentWriter.ticket(date)
             scope.launch(Dispatchers.IO) {
@@ -245,8 +253,8 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
     // 필기 레이어도 여기서 한 번 더 바로 저장한다 — 되돌리기 직후 나가면 화면이 사라지면서 대기 중이던
     // 저장이 취소될 수 있다.
     val flushAndBack: () -> Unit = {
-        view?.let { v ->
-            if (contentChanged) v.exportContent()?.let { content ->
+        view?.takeIf { contentChanged }?.let { v ->
+            if (layered) v.exportContent()?.let { content ->
                 contentWriter.write(date, contentWriter.ticket(date)) { repo?.saveContent(date, content) }
                 content.recycle()
             }
@@ -283,14 +291,11 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
                                 // 채였다(투명 배경으로 저장해도 종이가 같이 나오던 버그, 2026-08-29).
                                 // 옛 그림은 다시 붓질만 분리할 수 없으니, 대신 그 합쳐진 이미지를
                                 // paper 자리에 "고정 배경"으로 깔고 content는 진짜 빈 투명으로
-                                // 시작한다 — 화면에 보이는 그림은 그대로지만, 이제부터 새로 그리는
-                                // 것만 content에 쌓여서 투명 저장이 실제로 투명해진다.
+                                // 시작한다. 이런 날은 layered=false라 새 획도 합성본에만 저장한다.
                                 val content = repo?.loadContent(date)
-                                v.paper = if (content != null) {
-                                    BitmapFactory.decodeResource(c.resources, R.drawable.paper_watercolor)
-                                } else {
-                                    repo?.load(date) ?: BitmapFactory.decodeResource(c.resources, R.drawable.paper_watercolor)
-                                }
+                                val base = if (content == null) repo?.load(date) else null
+                                layered = base == null
+                                v.paper = base ?: BitmapFactory.decodeResource(c.resources, R.drawable.paper_watercolor)
                                 v.initCanvas(cw, ch)
                                 v.loadContent(content)
                                 view = v

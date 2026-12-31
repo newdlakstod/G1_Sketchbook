@@ -83,4 +83,11 @@ class BackupModelsTest {
             ),
         )
     }
+
+    @Test
+    fun staleDiaryStrokesAreDroppedOnlyForAnEditableDayPulledWithoutStrokes() {
+        assertEquals(true, shouldDropStaleDiaryContent(remoteHasContent = false, isLockedPastDate = false))
+        assertEquals(false, shouldDropStaleDiaryContent(remoteHasContent = false, isLockedPastDate = true))
+        assertEquals(false, shouldDropStaleDiaryContent(remoteHasContent = true, isLockedPastDate = false))
+    }
 }

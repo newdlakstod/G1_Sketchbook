@@ -169,12 +169,26 @@ class DiaryRepository(context: Context, uid: String? = null) {
     }
 
     fun save(date: String, bmp: Bitmap) {
-        FileOutputStream(file(date)).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        writePng(file(date), bmp)
     }
 
     fun saveContent(date: String, bmp: Bitmap) {
-        FileOutputStream(contentFile(date)).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        writePng(contentFile(date), bmp)
     }
+
+    /** 다 쓴 뒤 이름을 바꿔 끼운다 — 쓰는 도중에 다시 열거나 앱이 꺼져도 반쯤 쓰인 그림을 읽지 않는다. */
+    private fun writePng(target: File, bmp: Bitmap) {
+        val tmp = File(dir, "${target.name}.${System.nanoTime()}.tmp")
+        val saved = runCatching {
+            FileOutputStream(tmp).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } && tmp.renameTo(target)
+        }.getOrDefault(false)
+        if (!saved) {   // 저장 공간 부족 등 — 이전 파일은 그대로 남는다.
+            tmp.delete()
+            android.util.Log.e("DiaryRepository", "save failed: ${target.name}")
+        }
+    }
+
+    fun removeContent(date: String) { contentFile(date).delete() }
 
     /** 로컬에 그림이 있는 모든 날짜("yyyy-MM-dd") — 백업 동기화가 "이 기기에만 있고 아직 클라우드에
      *  안 올라간 일기"를 찾을 때 쓴다(달력 UI는 안 씀, 그건 월 단위로 하루씩 hasEntry로 확인). */

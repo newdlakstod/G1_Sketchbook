@@ -81,6 +81,12 @@ fun decideSyncAction(localUpdatedAt: Long?, remoteUpdatedAt: Long?, remoteDelete
     }
 }
 
+/** 새 합성본을 받았는데 필기 레이어는 같이 안 왔을 때, 로컬에 남은 옛 필기를 버려야 하는지. 오늘 일기는 다시
+ *  열어 그릴 수 있어서, 옛 필기를 남겨두면 편집기가 그걸 원본으로 보고 새 합성본의 그림을 덮어쓴다. 합성본에
+ *  그림이 다 들어 있으므로 버려도 보이는 그림은 그대로다. 잠긴 지난 날은 편집되지 않으니 그대로 둔다. */
+fun shouldDropStaleDiaryContent(remoteHasContent: Boolean, isLockedPastDate: Boolean): Boolean =
+    !remoteHasContent && !isLockedPastDate
+
 /**
  * v2.16.0의 잘못된 자동 복구가 잠긴 과거 일기 합성본을 로컬에서 다시 저장한 경우에만, 한 번
  * 원격 사본을 우선해 되돌린다. 오늘 일기나 원격 사본이 없는 일기는 절대 버리지 않는다.
