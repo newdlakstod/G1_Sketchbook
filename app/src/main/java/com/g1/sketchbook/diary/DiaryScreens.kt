@@ -391,6 +391,7 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
         com.g1.sketchbook.brush.ScreenControls(
             onRotate = { view?.rotate() },
             locked = locked, onToggleLock = { locked = !locked },
+            onExit = flushAndBack,
             modifier = Modifier.align(Alignment.TopEnd),
         )
     }

@@ -78,9 +78,10 @@ class SessionStore(context: Context) {
             ColorLibrary(id = "default-${i + 1}", name = "라이브러리 ${i + 1}", colors = colors)
         }
 
-    /** Gesture shortcuts — two/three-finger tap and long-press, each mapped to an action (default: off). */
+    /** Gesture shortcuts — two/three-finger tap and long-press, each mapped to an action. 두 손가락 탭만
+     *  기본값이 되돌리기이고(2026-12-31) 나머지는 꺼짐 — 사용자가 직접 고른 값이 있으면 그대로 따른다. */
     var twoFingerTapAction: GestureAction
-        get() = readGesture(KEY_GESTURE_2TAP)
+        get() = readGesture(KEY_GESTURE_2TAP, GestureAction.UNDO)
         set(value) = prefs.edit().putString(KEY_GESTURE_2TAP, value.name).apply()
     var threeFingerTapAction: GestureAction
         get() = readGesture(KEY_GESTURE_3TAP)
@@ -89,8 +90,8 @@ class SessionStore(context: Context) {
         get() = readGesture(KEY_GESTURE_LONGPRESS)
         set(value) = prefs.edit().putString(KEY_GESTURE_LONGPRESS, value.name).apply()
 
-    private fun readGesture(key: String): GestureAction =
-        runCatching { GestureAction.valueOf(prefs.getString(key, null) ?: "NONE") }.getOrDefault(GestureAction.NONE)
+    private fun readGesture(key: String, default: GestureAction = GestureAction.NONE): GestureAction =
+        prefs.getString(key, null)?.let { runCatching { GestureAction.valueOf(it) }.getOrNull() } ?: default
 
     /** 스케치북 목록 표지 크기 — 크게/작게 중 사용자가 고르면, 실제 한 줄에 몇 개가 들어가는지는 화면
      *  폭에 맞춰 자동으로 계산된다(GridCells.Adaptive, 2026-08-27). 예전엔 3/4/5열을 직접 골랐었다 —

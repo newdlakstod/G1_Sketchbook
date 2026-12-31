@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.BlurOn
@@ -56,6 +57,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PersonAddAlt1
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -105,6 +107,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
@@ -266,6 +269,11 @@ private val ToolbarGripGap = 2.dp
 // ButtonTapSize = 42dp) + 약간의 틈(8dp) = 60dp.
 private val ScreenControlsClearance = 60.dp
 
+/** 우측 상단에 원형 버튼이 [buttonCount]개 나란히 있을 때 TOP 버튼바가 비워둬야 할 폭 — 버튼 하나는
+ *  좌우 여백까지 62dp(10+42+10)다. 공유 캔버스처럼 버튼이 2~3개인 화면에서 쓴다(2026-12-31). */
+internal fun topButtonsClearance(buttonCount: Int): Dp =
+    if (buttonCount <= 1) ScreenControlsClearance else 62.dp * buttonCount
+
 // 즐겨찾기 그리드 — 카드 폭에 실제로 몇 칸이 들어가는지 계산해서 항상 3줄을 채운다("폭에 7개
 // 들어가면 21개, 8개 들어가면 24개" 식, 2026-08-26). 카드 폭이 바뀌면 총 개수도 이 값들 그대로
 // 다시 계산되므로, 지금 카드 폭 기준 결과(7×3=21)가 라이브러리 최대 개수(ActiveLibraryCount×
@@ -346,6 +354,8 @@ fun BrushControls(
     /** 버튼바가 지금 어느 가장자리에 붙어있는지 — 좌/우면 세로로 눕고(내부 배치·스크롤 방향 전환),
      *  팝업(브러시 패널·색상휠·즐겨찾기 편집)도 화면 밖으로 안 나가는 쪽으로 열린다. */
     dock: ToolbarDock = ToolbarDock.TOP,
+    /** TOP에 펼쳐졌을 때 우측 상단 버튼들이 들어갈 폭 — 버튼이 여러 개면 [topButtonsClearance]로 넘긴다. */
+    topEndClearance: Dp = ScreenControlsClearance,
     modifier: Modifier = Modifier.fillMaxWidth(),
 ) {
     val palette = remember(libraries, activeLibraryIds) { deriveLibraryPalette(libraries, activeLibraryIds) }
@@ -466,7 +476,7 @@ fun BrushControls(
         // TOP + 펼침 상태에서만 우측에 ScreenControls 자리를 남긴다 — 최소화 상태는 폭이 좁아
         // 애초에 안 겹치므로 그대로 10dp. 화면 위쪽 여백은 4dp로 더 좁힘(2026-08-29, 재요청).
         !vertical && dock == ToolbarDock.TOP -> PaddingValues(
-            start = 10.dp, end = if (fillToolbarWidth) ScreenControlsClearance else 10.dp,
+            start = 10.dp, end = if (fillToolbarWidth) topEndClearance else 10.dp,
             top = 4.dp, bottom = ToolbarGripGap,
         )
         // RIGHT + 펼침 상태에서도 TOP과 같은 이유로 ScreenControls(우측 상단 고정)와 겹친다 — 펼친
@@ -726,11 +736,14 @@ fun BrushControls(
                     tint = if (eyedropArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                     onClick = onToggleEyedrop)
             }
-            add {
-                IconBtn(Icons.AutoMirrored.Filled.Undo, "되돌리기", onClick = onUndo)
-                IconBtn(Icons.AutoMirrored.Filled.Redo, "다시 실행", onClick = onRedo)
-            }
             onToggleCollapsed?.let { toggle -> add { IconBtn(Icons.Filled.ExpandLess, "버튼바 최소화", onClick = toggle) } }
+        }
+
+        // 되돌리기/다시 실행은 스크롤 영역 밖 맨 앞에 고정한다 — 예전엔 붓·색상 뒤에 있어서 휴대폰
+        // 폭에서는 옆으로 밀어야만 보였다(2026-12-31).
+        val undoRedo: @Composable () -> Unit = {
+            IconBtn(Icons.AutoMirrored.Filled.Undo, "되돌리기", onClick = onUndo)
+            IconBtn(Icons.AutoMirrored.Filled.Redo, "다시 실행", onClick = onRedo)
         }
 
         // 별도 손잡이는 없다 — 위 Surface 전체에 롱프레스 드래그를 붙였으므로 버튼 사이의 빈 공간뿐
@@ -738,24 +751,40 @@ fun BrushControls(
         // 2026-08-29).
         if (vertical) {
             Column(
-                Modifier.padding(horizontal = 6.dp, vertical = 8.dp).verticalScroll(rememberScrollState()),
+                Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(18.dp), // 그룹-구분선 간격
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                segments.forEachIndexed { i, seg ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(15.dp)) { seg() } // 버튼 간격(세로 도킹)
-                    if (i < segments.lastIndex) ToolbarDivider(vertical)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) { undoRedo() }
+                ToolbarDivider(vertical)
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(18.dp), // 그룹-구분선 간격
+                ) {
+                    segments.forEachIndexed { i, seg ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(15.dp)) { seg() } // 버튼 간격(세로 도킹)
+                        if (i < segments.lastIndex) ToolbarDivider(vertical)
+                    }
                 }
             }
         } else {
             Row(
-                Modifier.padding(horizontal = 8.dp, vertical = 6.dp).horizontalScroll(rememberScrollState()),
+                Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp), // 그룹-구분선 간격
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                segments.forEachIndexed { i, seg ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(15.dp)) { seg() } // 버튼 간격(가로 도킹, 기본)
-                    if (i < segments.lastIndex) ToolbarDivider(vertical)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { undoRedo() }
+                ToolbarDivider(vertical)
+                Row(
+                    Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(18.dp), // 그룹-구분선 간격
+                ) {
+                    segments.forEachIndexed { i, seg ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(15.dp)) { seg() } // 버튼 간격(가로 도킹, 기본)
+                        if (i < segments.lastIndex) ToolbarDivider(vertical)
+                    }
                 }
             }
         }
@@ -840,6 +869,11 @@ fun ScreenControls(
     /** 지금 페이지를 이미지로 내보내기(스케치북 페이지 편집화면 전용, 2026-08-30 요청) — null이면
      *  이 메뉴에 항목 자체가 안 뜬다. */
     onDownload: (() -> Unit)? = null,
+    /** 공유 스케치북 전용 — 초대 코드 창을 연다. */
+    onInvite: (() -> Unit)? = null,
+    /** 저장하고 캔버스에서 나가기 — 시스템 뒤로가기와 같은 일을 한다. 캔버스 위에 상시 버튼을 두지
+     *  않기로 한 결정은 그대로 두고 이 메뉴 안에만 넣는다(2026-12-31). */
+    onExit: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -889,6 +923,11 @@ fun ScreenControls(
                                 tint = if (fullscreen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) { toggle(); expanded = false }
                         }
                         onDownload?.let { download -> IconBtn(IconImageSaveLine, "이미지로 저장") { download(); expanded = false } }
+                        onInvite?.let { invite -> IconBtn(Icons.Filled.PersonAddAlt1, "초대하기") { invite(); expanded = false } }
+                        onExit?.let { exit ->
+                            ToolbarDivider(vertical = false)
+                            IconBtn(Icons.AutoMirrored.Filled.ExitToApp, "나가기") { expanded = false; exit() }
+                        }
                     }
                 }
             }

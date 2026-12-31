@@ -201,6 +201,7 @@ private fun BrushCanvasPreview() {
                 locked = locked, onToggleLock = { locked = !locked },
                 fullscreen = fullscreen, onToggleFullscreen = { fullscreen = !fullscreen },
                 onDownload = { showDownloadDialog = true },
+                onExit = {},
                 modifier = Modifier.align(Alignment.TopEnd),
             )
         }
