@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
@@ -149,39 +150,6 @@ val IconFullscreenLine: ImageVector by lazy {
             horizontalLineToRelative(3f)
             arcToRelative(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = false, dx1 = 2f, dy1 = -2f)
             verticalLineToRelative(-3f)
-        }
-    }.build()
-}
-
-/** 선생님모드 켜짐 — Lucide "screen-share"(모니터 + 밖으로 나가는 화살표). */
-val IconScreenSharedLine: ImageVector by lazy {
-    ImageVector.Builder(name = "ScreenSharedLine", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
-        path(
-            fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = LineStrokeWidth,
-            strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
-        ) {
-            // M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3
-            moveTo(13f, 3f)
-            horizontalLineTo(4f)
-            arcToRelative(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = false, dx1 = -2f, dy1 = 2f)
-            verticalLineToRelative(10f)
-            arcToRelative(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = false, dx1 = 2f, dy1 = 2f)
-            horizontalLineToRelative(16f)
-            arcToRelative(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = false, dx1 = 2f, dy1 = -2f)
-            verticalLineToRelative(-3f)
-            // M8 21h8
-            moveTo(8f, 21f)
-            horizontalLineToRelative(8f)
-            // M12 17v4
-            moveTo(12f, 17f)
-            verticalLineToRelative(4f)
-            // m17 8 5-5
-            moveTo(17f, 8f)
-            lineToRelative(5f, -5f)
-            // M17 3h5v5
-            moveTo(17f, 3f)
-            horizontalLineToRelative(5f)
-            verticalLineToRelative(5f)
         }
     }.build()
 }
@@ -365,34 +333,45 @@ val IconDrawLine: ImageVector by lazy {
     }.build()
 }
 
-/** 선생님모드 꺼짐 — Lucide "screen-share-off"(모니터 + 모서리 X 표시). */
-val IconScreenUnsharedLine: ImageVector by lazy {
-    ImageVector.Builder(name = "ScreenUnsharedLine", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
-        path(
-            fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = LineStrokeWidth,
-            strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
-        ) {
-            // M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3
-            moveTo(13f, 3f)
-            horizontalLineTo(4f)
-            arcToRelative(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = false, dx1 = -2f, dy1 = 2f)
-            verticalLineToRelative(10f)
-            arcToRelative(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = false, dx1 = 2f, dy1 = 2f)
-            horizontalLineToRelative(16f)
-            arcToRelative(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = false, dx1 = 2f, dy1 = -2f)
-            verticalLineToRelative(-3f)
-            // M8 21h8
-            moveTo(8f, 21f)
-            horizontalLineToRelative(8f)
-            // M12 17v4
-            moveTo(12f, 17f)
-            verticalLineToRelative(4f)
-            // m22 3-5 5
-            moveTo(22f, 3f)
-            lineToRelative(-5f, 5f)
-            // m17 3 5 5
-            moveTo(17f, 3f)
-            lineToRelative(5f, 5f)
+// 아래 다섯 개는 공유 화면용(2026-12-31) — Tabler 아이콘(MIT)의 원본 패스를 그대로 쓴다.
+private fun lineIcon(name: String, vararg paths: String): ImageVector =
+    ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+        paths.forEach {
+            addPath(
+                addPathNodes(it), stroke = SolidColor(Color.Black), strokeLineWidth = LineStrokeWidth,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            )
         }
     }.build()
+
+/** 선생님모드 — "presentation"(칠판). */
+val IconTeacherLine: ImageVector by lazy {
+    lineIcon("TeacherLine", "M3 4l18 0", "M4 4v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-10", "M12 16l0 4", "M9 20l6 0", "M8 12l3 -3l2 2l3 -3")
 }
+
+/** 선생님 그림 투명도 — "blend-mode"(겹친 두 원). */
+val IconOverlayLine: ImageVector by lazy {
+    lineIcon("OverlayLine", "M8 9.5a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0 -13 0", "M3 14.5a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0 -13 0")
+}
+
+/** 한 명을 크게 보기 — "picture-in-picture-top"(큰 화면 + 작은 창). */
+val IconBigViewLine: ImageVector by lazy {
+    lineIcon(
+        "BigViewLine", "M11 5h-6a2 2 0 0 0 -2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2 -2v-4",
+        "M15 10h5a1 1 0 0 0 1 -1v-3a1 1 0 0 0 -1 -1h-5a1 1 0 0 0 -1 1v3a1 1 0 0 0 1 1",
+    )
+}
+
+/** 나눠 보기 — "layout-grid"(네 칸). */
+val IconGridViewLine: ImageVector by lazy {
+    lineIcon(
+        "GridViewLine",
+        "M4 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4",
+        "M14 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4",
+        "M4 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4",
+        "M14 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4",
+    )
+}
+
+/** 큰 화면과 작은 창 맞바꾸기 — "arrows-exchange". */
+val IconSwapLine: ImageVector by lazy { lineIcon("SwapLine", "M7 10h14l-4 -4", "M17 14h-14l4 4") }

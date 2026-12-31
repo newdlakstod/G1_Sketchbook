@@ -16,11 +16,9 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,6 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.g1.sketchbook.brush.IconPeopleLine
+import com.g1.sketchbook.brush.IconSwapLine
 import com.g1.sketchbook.brush.BrushControls
 import com.g1.sketchbook.brush.BrushType
 import com.g1.sketchbook.brush.ScreenControls
@@ -106,8 +106,8 @@ internal fun SharedBookPreviewScreen(startMaximized: Boolean) {
                     // top padding 64dp: 버튼바가 화면 위쪽에 있어
                     // 이 참가자 선택 줄과 겹치지 않도록 그 아래로 내림(2026-08-20).
                     Row(Modifier.align(Alignment.TopEnd).padding(top = 64.dp, start = 8.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.MoreVert, "팝업에 표시할 참가자 선택")
-                        Switch(checked = false, onCheckedChange = {})
+                        Icon(IconPeopleLine, "팝업에 표시할 참가자 선택")
+                        IconButton(onClick = {}) { Icon(IconSwapLine, "큰 화면과 작은 창 바꾸기") }
                     }
                 }
             }

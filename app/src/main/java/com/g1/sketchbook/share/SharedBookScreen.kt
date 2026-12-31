@@ -35,10 +35,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -48,7 +44,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -88,6 +84,12 @@ import androidx.compose.ui.window.Popup
 import com.g1.sketchbook.brush.BrushControls
 import com.g1.sketchbook.brush.BrushType
 import com.g1.sketchbook.brush.BrushView
+import com.g1.sketchbook.brush.IconBigViewLine
+import com.g1.sketchbook.brush.IconGridViewLine
+import com.g1.sketchbook.brush.IconOverlayLine
+import com.g1.sketchbook.brush.IconPeopleLine
+import com.g1.sketchbook.brush.IconSwapLine
+import com.g1.sketchbook.brush.IconTeacherLine
 import com.g1.sketchbook.brush.alignment
 import com.g1.sketchbook.sketchbook.MAX_PAGES
 import com.g1.sketchbook.sketchbook.SketchbookRepository
@@ -393,7 +395,7 @@ fun SharedBookScreen(
                         Row(Modifier.align(Alignment.TopEnd).padding(top = 64.dp, start = 8.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box {
                                 IconButton(onClick = { pickerOpen = true }) {
-                                    Icon(Icons.Filled.MoreVert, "팝업에 표시할 참가자 선택")
+                                    Icon(IconPeopleLine, "팝업에 표시할 참가자 선택")
                                 }
                                 DropdownMenu(expanded = pickerOpen, onDismissRequest = { pickerOpen = false }) {
                                     popupCandidates.forEach { uid ->
@@ -404,9 +406,11 @@ fun SharedBookScreen(
                                     }
                                 }
                             }
-                            // 시안의 "내 화면 최대화"/"참가자 최대화" 두 상태 — 이 스위치가 큰 화면과
+                            // 시안의 "내 화면 최대화"/"참가자 최대화" 두 상태 — 이 버튼이 큰 화면과
                             // 팝업을 맞바꾼다.
-                            Switch(checked = bigUid != null, onCheckedChange = { maximizedUid = popupDisplay; popupUid = bigUid })
+                            IconButton(onClick = { maximizedUid = popupDisplay; popupUid = bigUid }) {
+                                Icon(IconSwapLine, "큰 화면과 작은 창 바꾸기")
+                            }
                         }
                     }
                 }
@@ -549,22 +553,27 @@ internal val NameLabelTop = 80.dp
 internal fun ModeToggleButton(gridMode: Boolean, onToggle: () -> Unit) {
     Box(Modifier.size(30.dp).bounceClick(onClick = onToggle), contentAlignment = Alignment.Center) {
         Icon(
-            if (gridMode) Icons.Filled.OpenInFull else Icons.Filled.GridView,
+            if (gridMode) IconBigViewLine else IconGridViewLine,
             if (gridMode) "최대화 보기로 전환" else "분할 보기로 전환",
         )
     }
 }
 
 /** "선생님모드" 토글 — host에게만 보인다. 켜면 다른 참가자들 캔버스에 내(host) 현재 페이지가
- *  가이드로 겹쳐 뜬다(투명도는 각자 TeacherOpacityButton으로 직접 조절). 켜져 있을 때는 강조색으로 활성 상태를 알려준다. */
+ *  가이드로 겹쳐 뜬다(투명도는 각자 TeacherOpacityButton으로 직접 조절). 아이콘은 그대로 두고, 켜져 있을 때만
+ *  강조색과 뒤에 깔린 동그라미로 알려준다(켜짐에 X 그림이 나와 꺼진 것처럼 보였음, 2026-12-31). */
 @Composable
 private fun TeacherModeButton(active: Boolean, onToggle: () -> Unit) {
-    Box(Modifier.size(30.dp).bounceClick(onClick = onToggle), contentAlignment = Alignment.Center) {
-        // 아이콘은 "지금 상태"가 아니라 "눌렀을 때 벌어질 동작"을 보여준다(2026-08-29).
+    val primary = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier.size(30.dp).bounceClick(onClick = onToggle)
+            // 동그라미는 버튼 자리(30dp)보다 조금 크게 그린다 — 옆 버튼 위치는 그대로.
+            .drawBehind { if (active) drawCircle(primary.copy(alpha = 0.16f), radius = 18.dp.toPx()) },
+        contentAlignment = Alignment.Center,
+    ) {
         Icon(
-            if (active) com.g1.sketchbook.brush.IconScreenUnsharedLine else com.g1.sketchbook.brush.IconScreenSharedLine,
-            "선생님모드 " + (if (active) "끄기" else "켜기"),
-            tint = if (active) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+            IconTeacherLine, "선생님모드 " + (if (active) "끄기" else "켜기"),
+            tint = if (active) primary else LocalContentColor.current,
         )
     }
 }
@@ -577,7 +586,7 @@ private fun TeacherOpacityButton(opacity: Float, onOpacity: (Float) -> Unit) {
     val density3 = LocalDensity.current
     Box {
         Box(Modifier.size(30.dp).bounceClick(onClick = { open = !open }), contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.Opacity, "선생님모드 투명도 조절")
+            Icon(IconOverlayLine, "선생님모드 투명도 조절")
         }
         if (open) {
             Popup(
@@ -587,7 +596,7 @@ private fun TeacherOpacityButton(opacity: Float, onOpacity: (Float) -> Unit) {
             ) {
                 Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, shadowElevation = 10.dp, tonalElevation = 3.dp) {
                     Box(Modifier.width(248.dp).padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        com.g1.sketchbook.brush.IconSliderRow(Icons.Filled.Opacity, "투명도", "${opacity.toInt()}", opacity, 0f..100f, onOpacity)
+                        com.g1.sketchbook.brush.IconSliderRow(IconOverlayLine, "투명도", "${opacity.toInt()}", opacity, 0f..100f, onOpacity)
                     }
                 }
             }
