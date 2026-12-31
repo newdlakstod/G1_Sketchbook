@@ -13,8 +13,8 @@ android {
         applicationId = "com.g1.sketchbook"
         minSdk = 24
         targetSdk = 35
-        versionCode = 159
-        versionName = "2.26.0"
+        versionCode = 160
+        versionName = "2.26.1"
         vectorDrawables { useSupportLibrary = true }
     }
 
