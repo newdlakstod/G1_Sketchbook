@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,8 +18,11 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +30,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
@@ -36,6 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonAddAlt1
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -61,8 +67,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -74,6 +80,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,6 +88,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.g1.sketchbook.brush.BrushControls
 import com.g1.sketchbook.brush.BrushType
 import com.g1.sketchbook.brush.BrushView
@@ -97,13 +105,14 @@ import com.g1.sketchbook.sketchbook.bgDrawable
 import com.g1.sketchbook.ui.bounceClick
 import com.g1.sketchbook.ui.excludeSystemGestureEdges
 import com.g1.sketchbook.ui.theme.Dimens
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** How the (up to 4) canvases are laid out. GRID auto-switches between a simple 2-pane split (2
  *  people) and a 2x2 grid (3-4 people) based on how many are actually in the session — no manual
@@ -183,12 +192,16 @@ fun SharedBookScreen(
     val cw = book.size.pxW(); val ch = book.size.pxH()
 
     var others by remember { mutableStateOf<List<ShareRepository.Slot>>(emptyList()) }
+    // 내가 올려 둔 페이지 그림 — 페이지 순서를 바꿀 때 서버의 그림도 같이 옮기는 데 쓴다.
+    var mySnapshots by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
     var host by remember { mutableStateOf<String?>(null) }
     var teacherMode by remember { mutableStateOf(false) }
     // 선생님모드 투명도는 공유받는 쪽(뷰어)이 자기 화면에서 직접 조절 — host나 서버로 동기화되지
     // 않는 순전히 로컬 취향값이라 SessionStore에 저장하지 않고 화면 안에서만 기억한다.
     var teacherOverlayOpacity by remember { mutableFloatStateOf(50f) }
     val isHost = myUid == host
+    var showDownloadSheet by remember { mutableStateOf(false) }
+    val savedPhotos = com.g1.sketchbook.ui.LocalSavedPhotos.current
     var inviteOpen by remember { mutableStateOf(false) }
     // 이름을 바꿨거나 이름 저장 전에 만든 세션이면 여기서 맞춰둔다 — 다음에 참여하는 사람이 이 이름을 받는다.
     LaunchedEffect(isHost, code) { if (isHost && book.name != "공유 스케치북") share.setBookName(code, book.name) }
@@ -204,9 +217,16 @@ fun SharedBookScreen(
     LaunchedEffect(code) {
         share.observeSession(code).collect { st ->
             others = st.slots.filter { it.uid != myUid }
+            mySnapshots = st.slots.firstOrNull { it.uid == myUid }?.snapshots.orEmpty()
             host = st.host
             teacherMode = st.teacherMode
         }
+    }
+
+    // 이 화면을 보고 있는 동안만 접속 중으로 표시한다 — 홈으로 나가거나 화면을 꺼도 나간 것으로 본다.
+    LifecycleStartEffect(code, myUid) {
+        val leave = share.trackPresence(code, myUid)
+        onStopOrDispose { leave() }
     }
 
     // 선생님모드: host가 아닌 참가자가, host와 같은 페이지를 보고 있을 때만 host의 최신 스냅샷을
@@ -307,9 +327,15 @@ fun SharedBookScreen(
             val toolbarContainerWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
             val toolbarContainerHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
             val landscape = maxWidth > maxHeight
+            // 화면 맨 위에 닿는 칸에서 버튼바에 가려지지 않는 첫 자리.
+            val barBottom = belowBar(toolbarDock)
+            // 두 번째 값은 버튼바가 가리는 높이(화면 맨 위에 닿는 자리에 놓일 때만 0보다 크다), 세 번째는
+            // 이름표를 작은 창 옆으로 비킬 거리.
             val mine = remember {
-                movableContentOf<Modifier> { m ->
-                    PaneFrame(m, "나 · $myName", accent = true) {
+                movableContentOf<Modifier, Dp, Dp> { m, covered, nameStart ->
+                    val coveredPx = with(LocalDensity.current) { covered.toPx() }
+                    LaunchedEffect(view, coveredPx) { view?.topInset = coveredPx }
+                    PaneFrame(m, "나 · $myName", accent = true, isHost = host == myUid, nameTop = covered, nameStart = nameStart) {
                         AndroidView(
                             modifier = Modifier.fillMaxSize(),
                             factory = { ctx ->
@@ -335,28 +361,29 @@ fun SharedBookScreen(
                         val other = others.getOrNull(0)
                         if (landscape) {
                             Row(Modifier.fillMaxSize()) {
-                                OtherPane(other, code, Modifier.weight(1f).fillMaxSize(), isHost, book.name) { transferHostTarget = it }
-                                mine(Modifier.weight(1f).fillMaxSize())
+                                OtherPane(other, code, Modifier.weight(1f).fillMaxSize(), isHost, host, book.name, barBottom) { transferHostTarget = it }
+                                mine(Modifier.weight(1f).fillMaxSize(), barBottom, 0.dp)
                             }
                         } else {
                             Column(Modifier.fillMaxSize()) {
-                                OtherPane(other, code, Modifier.weight(1f).fillMaxWidth(), isHost, book.name) { transferHostTarget = it }
-                                mine(Modifier.weight(1f).fillMaxWidth())
+                                OtherPane(other, code, Modifier.weight(1f).fillMaxWidth(), isHost, host, book.name, barBottom) { transferHostTarget = it }
+                                mine(Modifier.weight(1f).fillMaxWidth(), 0.dp, 0.dp)
                             }
                         }
                     }
                     // 3~4인: 2x2 그리드 — 나는 항상 우하단 고정, 나머지는 좌상→우상→좌하
-                    // 순서(3인이면 좌하단이 빈 칸 — 시안 그대로).
+                    // 순서(3인이면 좌하단은 초대 칸).
                     else -> {
                         val cellSlots = (others.take(3) + listOf(null, null, null)).take(3)
+                        val invite = { inviteOpen = true }
                         Column(Modifier.fillMaxSize()) {
                             Row(Modifier.weight(1f).fillMaxWidth()) {
-                                GridCell(cellSlots[0], code, Modifier.weight(1f).fillMaxHeight(), isHost) { transferHostTarget = it }
-                                GridCell(cellSlots[1], code, Modifier.weight(1f).fillMaxHeight(), isHost) { transferHostTarget = it }
+                                GridCell(cellSlots[0], code, Modifier.weight(1f).fillMaxHeight(), isHost, host, barBottom, invite) { transferHostTarget = it }
+                                GridCell(cellSlots[1], code, Modifier.weight(1f).fillMaxHeight(), isHost, host, barBottom, invite) { transferHostTarget = it }
                             }
                             Row(Modifier.weight(1f).fillMaxWidth()) {
-                                GridCell(cellSlots[2], code, Modifier.weight(1f).fillMaxHeight(), isHost) { transferHostTarget = it }
-                                mine(Modifier.weight(1f).fillMaxHeight())
+                                GridCell(cellSlots[2], code, Modifier.weight(1f).fillMaxHeight(), isHost, host, 0.dp, invite) { transferHostTarget = it }
+                                mine(Modifier.weight(1f).fillMaxHeight(), 0.dp, 0.dp)
                             }
                         }
                     }
@@ -372,63 +399,53 @@ fun SharedBookScreen(
                     }
                     val popupDisplay = popupUid.takeIf { it in popupCandidates } ?: popupCandidates.firstOrNull()
                     var pickerOpen by remember { mutableStateOf(false) }
+                    // 버튼바를 왼쪽에 붙였으면 작은 창은 오른쪽에 둔다.
+                    val popupOnRight = toolbarDock == com.g1.sketchbook.brush.ToolbarDock.LEFT
+                    // 작은 창이 왼쪽 위에 있으면 큰 화면의 이름표가 그 뒤로 숨으므로 창 옆으로 비킨다.
+                    val bigNameStart = if (popupCandidates.isEmpty() || popupOnRight) 0.dp else PopupWidth + 12.dp
                     Box(Modifier.fillMaxSize()) {
-                        if (bigUid == null) mine(Modifier.fillMaxSize())
-                        else OtherPane(others.first { it.uid == bigUid }, code, Modifier.fillMaxSize(), isHost) { transferHostTarget = it }
+                        if (bigUid == null) mine(Modifier.fillMaxSize(), barBottom, bigNameStart)
+                        else OtherPane(others.first { it.uid == bigUid }, code, Modifier.fillMaxSize(), isHost, host, nameTop = barBottom, nameStart = bigNameStart) { transferHostTarget = it }
 
                         // popupCandidates is only empty when bigUid==null AND there's nobody else —
                         // in that case there's nothing left to show in the popup (calling mine() again
                         // here would violate movableContentOf's one-placement-per-composition rule).
                         if (popupCandidates.isNotEmpty()) {
-                            Box(
-                                Modifier.align(Alignment.TopStart).padding(8.dp).size(width = 130.dp, height = 170.dp)
-                                    .shadow(8.dp, RectangleShape)
-                                    .background(MaterialTheme.colorScheme.background, RectangleShape),
+                            Column(
+                                Modifier.align(if (popupOnRight) Alignment.TopEnd else Alignment.TopStart)
+                                    .padding(top = barBottom, start = 8.dp, end = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                if (popupDisplay == null) mine(Modifier.fillMaxSize())
-                                else OtherPane(others.first { it.uid == popupDisplay }, code, Modifier.fillMaxSize(), isHost) { transferHostTarget = it }
-                            }
-                        }
-
-                        // top padding 64dp: 버튼바가 화면 위쪽에 있어
-                        // 이 참가자 선택 줄과 겹치지 않도록 그 아래로 내림(2026-08-20).
-                        Row(Modifier.align(Alignment.TopEnd).padding(top = 64.dp, start = 8.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box {
-                                IconButton(onClick = { pickerOpen = true }) {
-                                    Icon(IconPeopleLine, "팝업에 표시할 참가자 선택")
+                                Box(
+                                    Modifier.size(width = PopupWidth, height = 170.dp)
+                                        .shadow(8.dp, RectangleShape)
+                                        .background(MaterialTheme.colorScheme.background, RectangleShape),
+                                ) {
+                                    if (popupDisplay == null) mine(Modifier.fillMaxSize(), 0.dp, 0.dp)
+                                    else OtherPane(others.first { it.uid == popupDisplay }, code, Modifier.fillMaxSize(), isHost, host) { transferHostTarget = it }
                                 }
-                                DropdownMenu(expanded = pickerOpen, onDismissRequest = { pickerOpen = false }) {
-                                    popupCandidates.forEach { uid ->
-                                        DropdownMenuItem(
-                                            text = { Text(if (uid == null) "나" else others.first { it.uid == uid }.name) },
-                                            onClick = { popupUid = uid; pickerOpen = false },
-                                        )
+                                PopupButtons(
+                                    onPick = { pickerOpen = true },
+                                    // 시안의 "내 화면 최대화"/"참가자 최대화" 두 상태 — 큰 화면과 작은 창을 맞바꾼다.
+                                    onSwap = { maximizedUid = popupDisplay; popupUid = bigUid },
+                                ) {
+                                    DropdownMenu(expanded = pickerOpen, onDismissRequest = { pickerOpen = false }) {
+                                        popupCandidates.forEach { uid ->
+                                            DropdownMenuItem(
+                                                text = { Text(if (uid == null) "나" else others.first { it.uid == uid }.name) },
+                                                onClick = { popupUid = uid; pickerOpen = false },
+                                            )
+                                        }
                                     }
                                 }
-                            }
-                            // 시안의 "내 화면 최대화"/"참가자 최대화" 두 상태 — 이 버튼이 큰 화면과
-                            // 팝업을 맞바꾼다.
-                            IconButton(onClick = { maximizedUid = popupDisplay; popupUid = bigUid }) {
-                                Icon(IconSwapLine, "큰 화면과 작은 창 바꾸기")
                             }
                         }
                     }
                 }
             }
 
-            // 스케치북 이름 — 참가자 캔버스 맨 위에 떠서 겹치는 작은 라벨(2026-08-20, 전용 헤더
-            // 바를 없앤 자리를 대신). 대기 중/인원수 같은 부가 정보는 각 참가자 칸 안내문구가
-            // 이미 담당하므로(OtherPane) 여기서는 이름만.
-            // 위쪽 버튼바(굵기 조절 레인까지 약 76dp) 뒤에 가려지지 않도록 그 아래에 둔다(2026-12-31).
-            Box(
-                Modifier.align(Alignment.TopCenter).padding(top = NameLabelTop)
-                    .background(Color(0x99000000), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text(book.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 160.dp))
-            }
+            BookNameLabel(book.name, Modifier.align(Alignment.TopCenter).padding(top = barBottom))
 
             // 버튼바 둘 다: 캔버스 분할 영역 위에 떠 있는 오버레이라 패널 레이아웃은 그대로다. 손잡이를
             // 길게 눌러 드래그하면 자유 2D로 움직이다가 놓은 위치에서 가장 가까운 가장자리로 옮겨
@@ -492,6 +509,7 @@ fun SharedBookScreen(
                         onOpenPages = { pagesOpen = true },
                         onRotate = { view?.rotate() },
                         locked = locked, onToggleLock = { locked = !locked },
+                        onDownload = { showDownloadSheet = true },
                         onInvite = { inviteOpen = true },
                         onCollapseBar = if (toolbarCollapsed) null else { { brushPanelOpen = false; toolbarCollapsed = true } },
                         onExit = exit,
@@ -503,6 +521,19 @@ fun SharedBookScreen(
         }
     }
     if (inviteOpen) InviteDialog(book.name, code, onDismiss = { inviteOpen = false })
+    if (showDownloadSheet) {
+        fun saveImage(bmp: Bitmap?, name: String) {
+            showDownloadSheet = false
+            if (bmp != null) com.g1.sketchbook.ui.saveAndAnnounce(context, savedPhotos, bmp, name)
+            else android.widget.Toast.makeText(context, "저장 실패", android.widget.Toast.LENGTH_SHORT).show()
+        }
+        com.g1.sketchbook.sketchbook.SketchbookDownloadSheet(
+            loadPlain = { view?.exportBitmap() }, loadTransparent = { view?.exportContent() },
+            onDismiss = { showDownloadSheet = false },
+            onPlain = { saveImage(view?.exportBitmap(), "sketchbook_${book.id}_p${page}") },
+            onTransparent = { saveImage(view?.exportContent(), "sketchbook_${book.id}_p${page}_transparent") },
+        )
+    }
     if (pagesOpen) {
         com.g1.sketchbook.sketchbook.PagePanel(
             sbRepo, book.id, page, pageCount,
@@ -511,7 +542,17 @@ fun SharedBookScreen(
                 saveLocal()
                 sbRepo.applyPageOrder(book.id, order)
                 val newPage = order.indexOf(page)
-                if (newPage != -1 && newPage != page) { page = newPage; view?.loadContent(sbRepo.loadPage(book.id, newPage)); pushMine() }
+                if (newPage != -1 && newPage != page) { page = newPage; view?.loadContent(sbRepo.loadPage(book.id, newPage)) }
+                // 상대에게 보이는 순서도 같이 옮긴다. 옛 번호로 전송을 기다리던 그림은 무효로 하고, 지금
+                // 페이지는 아래 pushMine이 최신 그림으로 다시 올린다.
+                order.indices.forEach { snapshotWriter.ticket("$it") }
+                // 아직 서버의 내 그림을 못 받았으면 옮기지 않는다 — 빈 목록으로 쓰면 올려 둔 그림이 지워진다.
+                if (mySnapshots.isNotEmpty()) {
+                    val moved = movedPages(mySnapshots, order)
+                    mySnapshots = moved
+                    snapshotWriter.write("order", snapshotWriter.ticket("order")) { share.reorderSnapshots(code, myUid, moved, pageCount, page) }
+                }
+                pushMine()
             },
             onDismiss = { pagesOpen = false },
         )
@@ -540,8 +581,46 @@ fun SharedBookScreen(
     }
 }
 
-/** 공유 캔버스 위 스케치북 이름표의 위쪽 여백 — 프리뷰(SharedBookPreviewScreen)도 같은 값을 쓴다. */
-internal val NameLabelTop = 80.dp
+/** 크게 볼 때 작은 창의 너비. */
+internal val PopupWidth = 130.dp
+
+/** 캔버스 위에 띄우는 것들이 버튼바와 카메라 구멍에 가려지지 않는 첫 자리. 프리뷰도 같이 쓴다. */
+@Composable
+internal fun belowBar(dock: com.g1.sketchbook.brush.ToolbarDock, fullscreen: Boolean = true): Dp {
+    val density = LocalDensity.current
+    val cutout = if (fullscreen) WindowInsets.displayCutout.getTop(density) else 0
+    val bar = com.g1.sketchbook.brush.topBarInsetPx(dock, fullscreen)
+    return with(density) { maxOf(bar, cutout + 4.dp.toPx()).toDp() }
+}
+
+/** 스케치북 이름 — 들어왔을 때 잠깐 보여 주고 사라진다. 계속 떠 있으면 그림을 가린다. */
+@Composable
+internal fun BookNameLabel(name: String, modifier: Modifier) {
+    var visible by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { delay(2500); visible = false }
+    AnimatedVisibility(visible, modifier, enter = fadeIn(), exit = fadeOut()) {
+        Text(
+            name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.background(Color(0x99000000), RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 4.dp).widthIn(max = 160.dp),
+        )
+    }
+}
+
+/** 작은 창 바로 아래 버튼 두 개 — 창에 띄울 사람 고르기, 큰 화면과 맞바꾸기. [menu]는 사람 고르기에서 펼쳐진다. */
+@Composable
+internal fun PopupButtons(onPick: () -> Unit, onSwap: () -> Unit, menu: @Composable () -> Unit = {}) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
+        Row {
+            Box {
+                IconButton(onClick = onPick) { Icon(IconPeopleLine, "팝업에 표시할 참가자 선택") }
+                menu()
+            }
+            IconButton(onClick = onSwap) { Icon(IconSwapLine, "큰 화면과 작은 창 바꾸기") }
+        }
+    }
+}
 
 /** 분할/최대화 아이콘 토글 — 화면버튼(ScreenControls)의 닫힌 상태 트리거와 같은 반투명 원형 버튼
  *  스타일로 그 왼쪽에 나란히 둔다(2026-08-20, 예전엔 "분할"/"최대화" 텍스트 세그먼트가 헤더 바에
@@ -608,7 +687,14 @@ private fun TeacherOpacityButton(opacity: Float, onOpacity: (Float) -> Unit) {
  *  더 이상 캔버스 위 별도 줄이 아니라 캔버스 좌측 상단에 겹쳐 뜨는 작은 배지 — 화면 공간을 최대한
  *  캔버스에 내주기 위해(2026-08-20). Slot에는 동기화된 이모지가 없어 모두 같은 사람 아이콘을 쓴다. */
 @Composable
-internal fun PaneFrame(modifier: Modifier, title: String, accent: Boolean, content: @Composable BoxScope.() -> Unit) {
+internal fun PaneFrame(
+    modifier: Modifier, title: String, accent: Boolean,
+    /** 호스트면 이름 옆에 "호스트"를 붙인다. */
+    isHost: Boolean = false,
+    /** 이름표를 버튼바·작은 창에 가려지지 않게 비켜 놓을 거리. */
+    nameTop: Dp = 0.dp, nameStart: Dp = 0.dp,
+    content: @Composable BoxScope.() -> Unit,
+) {
     Box(
         modifier
             .background(MaterialTheme.colorScheme.surface, RectangleShape)
@@ -621,7 +707,7 @@ internal fun PaneFrame(modifier: Modifier, title: String, accent: Boolean, conte
     ) {
         content()
         Row(
-            Modifier.align(Alignment.TopStart).padding(4.dp)
+            Modifier.align(Alignment.TopStart).padding(start = nameStart, top = nameTop).padding(4.dp)
                 .background(Color(0x99000000), RoundedCornerShape(6.dp))
                 .padding(horizontal = 5.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -632,6 +718,14 @@ internal fun PaneFrame(modifier: Modifier, title: String, accent: Boolean, conte
             ) { Icon(Icons.Filled.Person, null, tint = Color.White, modifier = Modifier.size(8.dp)) }
             Spacer(Modifier.width(3.dp))
             Text(title, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
+            if (isHost) {
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    "호스트", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary,
+                    maxLines = 1, softWrap = false,
+                    modifier = Modifier.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
+                )
+            }
         }
     }
 }
@@ -657,13 +751,14 @@ private fun participantBitmap(slot: ShareRepository.Slot?, page: Int): Bitmap? {
  *  [isHost]일 때만 이 패널을 길게 눌러 [onTransferHost]로 호스트 권한을 넘길 수 있다(2026-08-30
  *  요청) — 빈 슬롯([slot]이 null)은 넘길 대상이 없으니 길게눌러도 아무 일 없다. */
 @Composable
-private fun OtherPane(slot: ShareRepository.Slot?, code: String, modifier: Modifier, isHost: Boolean = false, bookName: String = "", onTransferHost: (ShareRepository.Slot) -> Unit = {}) {
+private fun OtherPane(slot: ShareRepository.Slot?, code: String, modifier: Modifier, isHost: Boolean, hostUid: String?, bookName: String = "",
+                      nameTop: Dp = 0.dp, nameStart: Dp = 0.dp, onTransferHost: (ShareRepository.Slot) -> Unit = {}) {
     var viewedPage by remember(slot?.uid) { mutableStateOf<Int?>(null) }
     var pagePickerOpen by remember { mutableStateOf(false) }
     val effectivePage = viewedPage ?: slot?.currentPage ?: 0
     val bmp = participantBitmap(slot, effectivePage)
     val paneModifier = if (isHost && slot != null) modifier.bounceClick(onLongClick = { onTransferHost(slot) }) {} else modifier
-    PaneFrame(paneModifier, slot?.name ?: "상대", accent = false) {
+    PaneFrame(paneModifier, slot?.name ?: "상대", accent = false, isHost = slot != null && slot.uid == hostUid, nameTop = nameTop, nameStart = nameStart) {
         if (bmp != null) {
             Image(bmp.asImageBitmap(), "${slot?.name ?: "상대"} 그림", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         } else {
@@ -688,14 +783,14 @@ private fun OtherPane(slot: ShareRepository.Slot?, code: String, modifier: Modif
         }
         if (slot != null) {
             // 상대방 페이지 선택 배지 — 우측 하단, 탭하면 상대가 지금까지 올린 페이지들을 골라 볼
-            // 수 있는 선택창이 뜬다. LIVE면 지금 상대가 그리고 있는 페이지를 실시간으로 따라간다.
+            // 수 있는 선택창이 뜬다. LIVE면 지금 접속 중인 상대의 페이지를 실시간으로 따라간다.
             Box(
                 Modifier.align(Alignment.BottomEnd).padding(4.dp).bounceClick { pagePickerOpen = true }
                     .background(Color(0x99000000), RoundedCornerShape(6.dp))
                     .padding(horizontal = 6.dp, vertical = 3.dp),
             ) {
                 Text(
-                    "${effectivePage + 1}p" + if (viewedPage == null) " · LIVE" else "",
+                    pageBadgeText(effectivePage, pinned = viewedPage != null, online = slot.online),
                     fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
                 )
             }
@@ -704,7 +799,8 @@ private fun OtherPane(slot: ShareRepository.Slot?, code: String, modifier: Modif
     if (pagePickerOpen && slot != null) {
         PartnerPagePicker(
             name = slot.name, snapshots = slot.snapshots, currentPage = slot.currentPage,
-            selected = viewedPage,
+            selected = viewedPage, online = slot.online == true,
+            onTransferHost = if (isHost) { { pagePickerOpen = false; onTransferHost(slot) } } else null,
             onSelect = { p -> viewedPage = p; pagePickerOpen = false },
             onDismiss = { pagePickerOpen = false },
         )
@@ -716,7 +812,9 @@ private fun OtherPane(slot: ShareRepository.Slot?, code: String, modifier: Modif
  *  the pin and goes back to following whichever page they're actively drawing. */
 @Composable
 private fun PartnerPagePicker(
-    name: String, snapshots: Map<Int, String>, currentPage: Int, selected: Int?,
+    name: String, snapshots: Map<Int, String>, currentPage: Int, selected: Int?, online: Boolean,
+    /** 내가 호스트일 때만 있다 — 칸을 길게 누르는 것과 같은 일을 눈에 보이는 버튼으로도 할 수 있게 한다. */
+    onTransferHost: (() -> Unit)?,
     onSelect: (Int?) -> Unit, onDismiss: () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -741,14 +839,16 @@ private fun PartnerPagePicker(
                         items(MAX_PAGES) { index ->
                             PartnerPageCell(
                                 index = index, base64 = snapshots[index],
-                                isLive = index == currentPage,
+                                isLive = online && index == currentPage,
                                 isSelected = (selected ?: currentPage) == index,
                                 onClick = { onSelect(index) },
                             )
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Row(Modifier.fillMaxWidth()) {
+                        onTransferHost?.let { TextButton(onClick = it) { Text("호스트 넘기기") } }
+                        Spacer(Modifier.weight(1f))
                         TextButton(onClick = onDismiss) { Text("닫기") }
                     }
                 }
@@ -789,11 +889,18 @@ private fun PartnerPageCell(index: Int, base64: String?, isLive: Boolean, isSele
     }
 }
 
-/** A 2x2 grid cell — a participant pane, or a plain blank cell (3-person grid's empty 4th slot). */
+/** A 2x2 grid cell — a participant pane, or (3-person grid's empty 4th slot) a place to invite one more. */
 @Composable
-private fun GridCell(slot: ShareRepository.Slot?, code: String, modifier: Modifier, isHost: Boolean = false, onTransferHost: (ShareRepository.Slot) -> Unit = {}) {
-    if (slot != null) OtherPane(slot, code, modifier, isHost, onTransferHost = onTransferHost)
-    else Box(modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RectangleShape))
+private fun GridCell(slot: ShareRepository.Slot?, code: String, modifier: Modifier, isHost: Boolean, hostUid: String?, nameTop: Dp,
+                     onInvite: () -> Unit, onTransferHost: (ShareRepository.Slot) -> Unit) {
+    if (slot != null) OtherPane(slot, code, modifier, isHost, hostUid, nameTop = nameTop, onTransferHost = onTransferHost)
+    else Box(modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RectangleShape), contentAlignment = Alignment.Center) {
+        TextButton(onClick = onInvite) {
+            Icon(Icons.Filled.PersonAddAlt1, null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("초대하기", fontWeight = FontWeight.Bold)
+        }
+    }
 }
 
 // ---- snapshot codec (downscaled JPEG -> Base64, API 24 safe) ----

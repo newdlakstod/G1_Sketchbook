@@ -13,11 +13,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,12 +28,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.g1.sketchbook.brush.IconPeopleLine
-import com.g1.sketchbook.brush.IconSwapLine
 import com.g1.sketchbook.brush.BrushControls
 import com.g1.sketchbook.brush.BrushType
 import com.g1.sketchbook.brush.ScreenControls
@@ -84,11 +80,12 @@ internal fun SharedBookPreviewScreen(startMaximized: Boolean) {
         ) {
             val toolbarContainerWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
             val toolbarContainerHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
+            val barBottom = belowBar(dock, fullscreen = false)
             when (mode) {
                 PreviewViewMode.GRID -> Column(Modifier.fillMaxSize()) {
                     Row(Modifier.weight(1f).fillMaxWidth()) {
-                        PreviewPane("Hana", false, Color(0xFFF2DCCB), Modifier.weight(1f).fillMaxHeight())
-                        PreviewPane("Joon", false, Color(0xFFDCE6D6), Modifier.weight(1f).fillMaxHeight())
+                        PreviewPane("Hana", false, Color(0xFFF2DCCB), Modifier.weight(1f).fillMaxHeight(), barBottom, isHost = true)
+                        PreviewPane("Joon", false, Color(0xFFDCE6D6), Modifier.weight(1f).fillMaxHeight(), barBottom)
                     }
                     Row(Modifier.weight(1f).fillMaxWidth()) {
                         PreviewPane("Mina", false, Color(0xFFD8E2EB), Modifier.weight(1f).fillMaxHeight())
@@ -96,30 +93,25 @@ internal fun SharedBookPreviewScreen(startMaximized: Boolean) {
                     }
                 }
                 PreviewViewMode.MAXIMIZE -> Box(Modifier.fillMaxSize()) {
-                    PreviewPane("나 · Minjun", true, Color(0xFFF7F1E4), Modifier.fillMaxSize())
-                    Box(
-                        Modifier.align(Alignment.TopStart).padding(8.dp).size(width = 130.dp, height = 170.dp)
-                            .shadow(8.dp, RectangleShape).background(MaterialTheme.colorScheme.background),
+                    PreviewPane("나 · Minjun", true, Color(0xFFF7F1E4), Modifier.fillMaxSize(), barBottom)
+                    Column(
+                        Modifier.align(if (dock == ToolbarDock.LEFT) Alignment.TopEnd else Alignment.TopStart)
+                            .padding(top = barBottom, start = 8.dp, end = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
                     ) {
-                        PreviewPane("Hana", false, Color(0xFFF2DCCB), Modifier.fillMaxSize())
-                    }
-                    // top padding 64dp: 버튼바가 화면 위쪽에 있어
-                    // 이 참가자 선택 줄과 겹치지 않도록 그 아래로 내림(2026-08-20).
-                    Row(Modifier.align(Alignment.TopEnd).padding(top = 64.dp, start = 8.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(IconPeopleLine, "팝업에 표시할 참가자 선택")
-                        IconButton(onClick = {}) { Icon(IconSwapLine, "큰 화면과 작은 창 바꾸기") }
+                        Box(
+                            Modifier.size(width = PopupWidth, height = 170.dp)
+                                .shadow(8.dp, RectangleShape).background(MaterialTheme.colorScheme.background),
+                        ) {
+                            PreviewPane("Hana", false, Color(0xFFF2DCCB), Modifier.fillMaxSize(), isHost = true)
+                        }
+                        PopupButtons(onPick = {}, onSwap = {})
                     }
                 }
             }
 
-            // 스케치북 이름 — 참가자 캔버스 맨 위에 떠서 겹치는 작은 라벨(실제 화면과 동일 구조).
-            Box(
-                Modifier.align(Alignment.TopCenter).padding(top = NameLabelTop)
-                    .background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text("Draw Together", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            }
+            BookNameLabel("Draw Together", Modifier.align(Alignment.TopCenter).padding(top = barBottom))
 
             fun barModifier(barDock: ToolbarDock, barCollapsed: Boolean, barDragPx: Offset) = Modifier
                 .align(barDock.alignment())
@@ -158,7 +150,7 @@ internal fun SharedBookPreviewScreen(startMaximized: Boolean) {
                         onOpenPages = {},
                         onRotate = {},
                         locked = locked, onToggleLock = { locked = !locked },
-                        onInvite = {}, onExit = {},
+                        onDownload = {}, onInvite = {}, onExit = {},
                         onCollapseBar = if (collapsed) null else { { brushPanelOpen = false; collapsed = true } },
                         dock = dock,
                     )
@@ -170,8 +162,8 @@ internal fun SharedBookPreviewScreen(startMaximized: Boolean) {
 }
 
 @Composable
-private fun PreviewPane(title: String, accent: Boolean, paper: Color, modifier: Modifier) {
-    PaneFrame(modifier, title, accent) {
+private fun PreviewPane(title: String, accent: Boolean, paper: Color, modifier: Modifier, nameTop: Dp = 0.dp, isHost: Boolean = false) {
+    PaneFrame(modifier, title, accent, isHost, nameTop) {
         Box(Modifier.fillMaxSize().background(paper), contentAlignment = Alignment.Center) {
             Text("Daymory", color = Color(0x44708068), fontSize = 18.sp)
         }

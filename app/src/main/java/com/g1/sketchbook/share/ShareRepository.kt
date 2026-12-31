@@ -22,7 +22,8 @@ import kotlin.random.Random
  *   bookName: string      — host가 정한 스케치북 이름. 참여하는 쪽 카드 이름으로 쓴다(옛 세션엔 없음).
  *   teacherMode: bool     — host-only 토글("선생님모드"). true면 host의 현재 페이지 스냅샷을
  *                           다른 참가자들이 자기 캔버스 위에 50% 투명도 가이드로 겹쳐 본다.
- *   slots/{uid}/  { name, role, currentPage, snapshots/{pageIndex}(base64), updatedAt }
+ *   slots/{uid}/  { name, role, currentPage, snapshots/{pageIndex}(base64), updatedAt,
+ *                 online }   — 지금 이 화면을 열어 두었는지. 옛 버전 앱은 안 쓰므로 없을 수 있다.
  * ```
  * Each participant keeps their own canvas; we sync a downscaled Base64 snapshot per page whenever
  * that page changes (stroke end or page switch), keyed by page index — so others can browse any of
@@ -42,6 +43,8 @@ class ShareRepository {
         val currentPage: Int,          // page they're actively drawing right now (the "live" view)
         val snapshots: Map<Int, String>, // pageIndex -> Base64 JPEG, only pages they've pushed so far
         val updatedAt: Long,
+        /** true=접속 중, false=나감, null=모름(접속 상태를 안 남기는 옛 버전 앱). */
+        val online: Boolean? = null,
     )
 
     data class SessionState(
@@ -91,6 +94,38 @@ class ShareRepository {
         ))
     }
 
+    /** 페이지 순서를 바꾼 뒤 내가 올려 둔 그림들도 같은 순서로 옮긴다. [snapshots]는 옮긴 뒤의 모습이고,
+     *  그림이 없는 자리는 지운다. 한 번에 써서 상대가 중간 상태를 보지 않게 한다. */
+    fun reorderSnapshots(code: String, uid: String, snapshots: Map<Int, String>, pageCount: Int, currentPage: Int) {
+        val slot = root.child(code).child("slots").child(uid)
+        val updates = mutableMapOf<String, Any?>("currentPage" to currentPage, "updatedAt" to ServerValue.TIMESTAMP)
+        for (i in 0 until pageCount) updates["snapshots/$i"] = snapshots[i]
+        slot.updateChildren(updates)
+    }
+
+    /** 공유 화면을 보고 있는 동안 접속 중으로 표시한다. 돌려준 함수를 부르면 나간 것으로 바뀐다.
+     *  앱이 꺼지거나 인터넷이 끊겨도 서버가 대신 나감으로 바꾸도록 예약해 둔다. */
+    fun trackPresence(code: String, uid: String): () -> Unit {
+        val online = root.child(code).child("slots").child(uid).child("online")
+        val connected = FirebaseDatabase.getInstance().getReference(".info/connected")
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                // 다시 연결될 때마다 예약이 사라지므로 매번 새로 건다.
+                if (snapshot.getValue(Boolean::class.java) == true) {
+                    online.onDisconnect().setValue(false)
+                    online.setValue(true)
+                }
+            }
+            override fun onCancelled(error: DatabaseError) { /* 접속 표시만 안 될 뿐 그리기에는 지장 없다 */ }
+        }
+        connected.addValueEventListener(listener)
+        return {
+            connected.removeEventListener(listener)
+            online.onDisconnect().cancel()
+            online.setValue(false)
+        }
+    }
+
     /** host만 부르는 게 맞다(다른 화면에서 role을 미리 확인해서 버튼 자체를 host에게만 보여줌) —
      *  여기선 그 권한을 다시 검사하지 않는다(다른 write들과 같은 신뢰 수준). */
     fun setTeacherMode(code: String, enabled: Boolean) {
@@ -127,6 +162,7 @@ class ShareRepository {
                         currentPage = c.child("currentPage").getValue(Int::class.java) ?: 0,
                         snapshots = snapshots,
                         updatedAt = c.child("updatedAt").getValue(Long::class.java) ?: 0L,
+                        online = c.child("online").getValue(Boolean::class.java),
                     )
                 }
                 trySend(SessionState(
@@ -162,4 +198,15 @@ class ShareRepository {
         private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
         const val MAX_SLOTS = 4
     }
+}
+
+/** 페이지 순서를 바꾼 뒤의 그림들. [order]\[새 위치\] = 그 자리에 온 예전 페이지 번호. */
+internal fun <T> movedPages(old: Map<Int, T>, order: List<Int>): Map<Int, T> =
+    order.mapIndexedNotNull { new, from -> old[from]?.let { new to it } }.toMap()
+
+/** 상대 칸 오른쪽 아래 표시. 지금 접속 중일 때만 LIVE, 나갔으면 나감, 모르면 페이지 번호만. */
+internal fun pageBadgeText(page: Int, pinned: Boolean, online: Boolean?): String = "${page + 1}p" + when {
+    online == false -> " · 나감"
+    online == true && !pinned -> " · LIVE"
+    else -> ""
 }
