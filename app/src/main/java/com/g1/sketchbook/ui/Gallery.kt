@@ -11,9 +11,9 @@ import android.provider.MediaStore
 class GallerySave(val ok: Boolean, val message: String)
 
 /** 저장하고 결과까지 알린다. [image]는 이 함수가 끝나면 버려도 된다. */
-fun saveAndAnnounce(ctx: Context, photos: SavedPhotos?, image: Bitmap, name: String, date: String? = null) {
+fun saveAndAnnounce(ctx: Context, photos: SavedPhotos?, image: Bitmap, name: String) {
     val result = saveImage(ctx, image, name)
-    announceSave(ctx, photos, result, if (result.ok) savedPhotoImage(image) else null, date)
+    announceSave(ctx, photos, result, if (result.ok) savedPhotoImage(image) else null)
 }
 
 /** PNG 한 장을 기기 갤러리(Pictures/G1Sketchbook)에 저장한다. 결과 문구와 성공했는지를 돌려준다. */

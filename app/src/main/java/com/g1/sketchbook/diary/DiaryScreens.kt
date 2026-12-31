@@ -851,7 +851,7 @@ private fun CleanDetailBody(
                         onDismiss = { showDownloadSheet = false },
                         onPlain = {
                             showDownloadSheet = false
-                            saveAndAnnounce(ctx, savedPhotos, displayBitmap, "daymory_$date", date)
+                            saveAndAnnounce(ctx, savedPhotos, displayBitmap, "daymory_$date")
                         },
                         onTransparent = {
                             showDownloadSheet = false
@@ -859,7 +859,7 @@ private fun CleanDetailBody(
                             if (content == null) {
                                 Toast.makeText(ctx, "기존 일기는 투명 배경 저장을 지원하지 않아요", Toast.LENGTH_SHORT).show()
                             } else {
-                                saveAndAnnounce(ctx, savedPhotos, content, "daymory_${date}_transparent", date)
+                                saveAndAnnounce(ctx, savedPhotos, content, "daymory_${date}_transparent")
                                 content.recycle()
                             }
                         },
@@ -919,7 +919,7 @@ private fun CleanDetailBody(
                 onSave = { placement ->
                     showOverlayPlacement = false
                     val composited = renderCalendarOverlayDiaryBitmap(ctx, displayBitmap, date, placement)
-                    saveAndAnnounce(ctx, savedPhotos, composited, "daymory_${date}_calendar", date)
+                    saveAndAnnounce(ctx, savedPhotos, composited, "daymory_${date}_calendar")
                 },
             )
         }

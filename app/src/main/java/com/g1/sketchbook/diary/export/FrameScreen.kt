@@ -68,7 +68,7 @@ internal fun FrameScreen(date: String, bitmap: Bitmap, loadFull: () -> Bitmap?, 
     ExportScaffold("액자", exporter.saving, canSave = true, onBack = onClose, onSave = {
         val picked = style
         val shownDate = date.takeIf { showDate }
-        exporter.save("daymory_${date}_frame", date) {
+        exporter.save("daymory_${date}_frame") {
             renderFrame(loadFrameImage(ctx, picked, 1), picked, loadFull() ?: bitmap, shownDate, typeface)
         }
     }) {

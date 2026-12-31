@@ -57,7 +57,7 @@ internal class Exporter(private val ctx: Context, private val scope: CoroutineSc
     var saving by mutableStateOf(false)
         private set
 
-    fun save(name: String, date: String? = null, render: () -> Bitmap) {
+    fun save(name: String, render: () -> Bitmap) {
         if (saving) return
         saving = true
         scope.launch {
@@ -70,7 +70,7 @@ internal class Exporter(private val ctx: Context, private val scope: CoroutineSc
                 }.getOrElse { GallerySave(false, "저장 실패") to null }
             }
             saving = false
-            announceSave(ctx, photos, result, photo, date)
+            announceSave(ctx, photos, result, photo)
             if (result.ok) onSaved()
         }
     }
