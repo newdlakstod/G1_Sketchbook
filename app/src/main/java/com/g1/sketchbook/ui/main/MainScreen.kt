@@ -6,7 +6,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -72,7 +72,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -94,7 +105,10 @@ import com.g1.sketchbook.sketchbook.SketchbookCoverShape
 import com.g1.sketchbook.sketchbook.SketchbookRepository
 import com.g1.sketchbook.sketchbook.decodeCoverBitmap
 import com.g1.sketchbook.readmode.ReadingPane
+import com.g1.sketchbook.ui.LocalBookOpening
+import com.g1.sketchbook.ui.OpenedBook
 import com.g1.sketchbook.ui.bounceClick
+import com.g1.sketchbook.ui.renderBookPage
 import com.g1.sketchbook.ui.theme.Dimens
 import com.g1.sketchbook.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
@@ -182,7 +196,9 @@ private fun HomeTab(
     val allBooks = previewBooks ?: remember(repo, refresh) { repo!!.list() }
     // 우상단 개인/공유 아이콘 버튼으로 노트를 전환해서 봄 — 스케치북 리스트 탭의 개인/공유받음
     // 필터와 같은 개념, 홈 캐러셀에도 적용.
-    var showShared by remember { mutableStateOf(false) }
+    // 책을 덮으며 돌아온 길이면 그 책이 있던 쪽(개인/공유)을 그대로 보여 준다.
+    val opening = LocalBookOpening.current
+    var showShared by remember { mutableStateOf(opening?.opened?.book?.shared ?: false) }
     val books = remember(allBooks, showShared) { allBooks.filter { it.shared == showShared } }
     // 표지 길게 눌러 수정 — 목록탭(SketchbookListScreen)의 CoverCard와 같은 다이얼로그를 재사용.
     var editing by remember { mutableStateOf<Sketchbook?>(null) }
@@ -269,7 +285,16 @@ private fun HomeTab(
                     }
                 }
             } else {
-                HomeCarousel(books, repo, onOpenBook, onLongPress = { editing = it })
+                HomeCarousel(
+                    books, repo, firstBookId = opening?.opened?.book?.id,
+                    onOpen = { book, cover, color, photo ->
+                        if (opening == null || repo == null) onOpenBook(book.id)
+                        else opening.open(
+                            OpenedBook(book, cover, color, photo) { wide -> renderBookPage(context.applicationContext, repo, book, wide) },
+                        ) { onOpenBook(book.id) }
+                    },
+                    onLongPress = { editing = it },
+                )
             }
         }
     }
@@ -366,19 +391,20 @@ private fun CoverListPanel(
     }
 }
 
-/** Swipeable carousel of sketchbook covers — the focused (centred) one is largest, neighbours peek
- *  in smaller and dimmer on either side. Tapping any cover opens it, long-pressing edits it (same
- *  affordance as the list tab's CoverCard). Below the covers, a single title block always describes
- *  whichever book is currently centred (2026-08-20, 시안 참고: G1_BOOKLOG_rev1의 HomeScreen.kt
- *  ReadingPagerCarousel — LazyRow+snap fling으로 손을 떼기 전까지 관성이 끊기지 않게 하고, 가운데
- *  인덱스 하나만 계산해서 그 아래 타이틀·점 인디케이터를 그리는 구조를 그대로 가져왔다). */
-@OptIn(ExperimentalFoundationApi::class)
+/** 표지를 옆으로 넘기는 입체 책장 — 가운데 책은 정면을 보고, 옆 책은 비스듬히 돌아 뒤로 물러난다.
+ *  가운데 표지를 누르면 [onOpen](책, 표지 자리, 표지색, 표지 사진)으로 열고, 옆 표지를 누르면 가운데로 온다.
+ *  길게 누르면 수정 창. 아래 제목은 항상 가운데 책 하나만 설명한다. */
 @Composable
-private fun HomeCarousel(books: List<Sketchbook>, repo: SketchbookRepository?, onOpen: (String) -> Unit, onLongPress: (Sketchbook) -> Unit) {
-    val listState = rememberLazyListState()
-    // HorizontalPager는 한 장을 넘기고 나면 관성이 그 장에서 뚝 끊기는 느낌이 있었다(손을 떼기 전까지
-    // 부드럽게 이어지지 않음) — LazyRow + snap fling behavior는 손을 뗄 때까지 관성 스크롤이 자연스럽게
-    // 이어지다가, 멈추는 순간에만 가장 가까운 표지로 스냅한다(참고 프로젝트와 동일 조합).
+private fun HomeCarousel(
+    books: List<Sketchbook>, repo: SketchbookRepository?,
+    /** 처음에 가운데 둘 책. 없으면 맨 앞. */
+    firstBookId: String?,
+    onOpen: (Sketchbook, Rect, Color, ImageBitmap?) -> Unit, onLongPress: (Sketchbook) -> Unit,
+) {
+    val listState = rememberLazyListState(books.indexOfFirst { it.id == firstBookId }.coerceAtLeast(0))
+    val scope = rememberCoroutineScope()
+    // LazyRow + snap fling은 손을 떼도 관성이 이어지다가 멈추는 순간에만 가까운 표지로 맞춰진다
+    // (HorizontalPager는 한 장마다 관성이 끊겼다).
     val snapFling = rememberSnapFlingBehavior(listState)
     // 지금 화면 가운데에 가장 가까운 표지의 인덱스 — 아래 타이틀·점 인디케이터가 이 값 하나만 본다.
     val centeredIndex by remember {
@@ -389,114 +415,83 @@ private fun HomeCarousel(books: List<Sketchbook>, repo: SketchbookRepository?, o
         }
     }
     val centeredBook = books.getOrNull(centeredIndex)
+    val w = Dimens.Home.carouselCenterW
+    val h = Dimens.Home.carouselCenterH
+    val slot = w + 32.dp       // 표지 + 두께 + 그림자 자리
+    val step = slot + 16.dp    // 표지 하나를 넘길 때 스크롤되는 거리
 
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize()) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            // Side padding sized so the focused cover gets its full spec width, with whatever room is
-            // left over used to peek the neighbours (never negative, even on narrow phones).
-            val peek = ((maxWidth - Dimens.Home.carouselCenterW) / 2).coerceAtLeast(20.dp)
-            // 그림자가 위아래로 잘려 보인다는 재현 리포트(2026-08-29) — Row 자신의 높이를 아이템에게
-            // (fillMaxHeight 등으로) 기대게 하면 부모 weight(1f) 영역·스크롤 타이밍에 따라 값이 흔들려
-            // 잘렸다. wrapContentHeight로 Row가 아이템의 진짜 콘텐츠 높이만큼만 갖게 하고, 아이템 쪽도
-            // 고정 크기로 만들어(아래 itemsIndexed 블록 참고) 그 콘텐츠 높이 자체를 흔들리지 않게
-            // 고정했다. TopCenter로 붙여서 표지를 위로 올린다 — 남는 공간은 전부 아래(타이틀 쪽)로 간다.
+            // 옆 책은 원래 칸보다 가운데로 당겨 그린다. 화면 밖 칸의 책도 미리 그려져 있어야 갑자기
+            // 나타나지 않으므로 목록 자체를 화면보다 양쪽으로 두 칸씩 넓게 둔다.
+            val rowWidth = maxWidth + step * 4
             LazyRow(
                 state = listState,
                 flingBehavior = snapFling,
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().wrapContentHeight().align(Alignment.TopCenter),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = peek),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.requiredWidth(rowWidth).wrapContentHeight().align(Alignment.TopCenter),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = (rowWidth - slot) / 2),
+                horizontalArrangement = Arrangement.spacedBy(step - slot),
             ) {
                 itemsIndexed(books, key = { _, b -> b.id }) { index, book ->
-                    // 화면 중심에서 얼마나 떨어져 있는지(0=한가운데, 1=옆으로 완전히 밀려남) — 매
-                    // 프레임 레이아웃 정보에서 다시 계산해서 표지 크기·그림자·흐림 정도에 반영한다.
-                    val distance by remember(index) {
-                        derivedStateOf {
-                            val info = listState.layoutInfo
-                            val viewCenter = (info.viewportStartOffset + info.viewportEndOffset) / 2f
-                            val item = info.visibleItemsInfo.firstOrNull { it.index == index }
-                            if (item != null) {
-                                val itemCenter = item.offset + item.size / 2f
-                                val halfViewport = (info.viewportEndOffset - info.viewportStartOffset) / 2f
-                                (kotlin.math.abs(itemCenter - viewCenter) / halfViewport).coerceIn(0f, 1f)
-                            } else 1f
-                        }
+                    // 가운데에서 몇 칸 떨어졌는지(왼쪽은 음수). 스크롤하는 동안 매 프레임 바뀌므로
+                    // graphicsLayer 안에서만 읽어 화면을 다시 구성하지 않는다.
+                    fun away(stepPx: Float): Float {
+                        val info = listState.layoutInfo
+                        val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return 9f
+                        return (item.offset + item.size / 2f - (info.viewportStartOffset + info.viewportEndOffset) / 2f) / stepPx
                     }
-                    // 표지 레이아웃 크기는 항상 고정(기존 스펙 사이즈, Dimens.Home.carouselCenterW/H)
-                    // — distance에 따라 실제 레이아웃 폭까지 바뀌면 그 폭이 다시 LazyRow의 아이템
-                    // 위치(따라서 distance 자신)에 영향을 주는 자기참조 루프가 생겨 스크롤이 불안정해
-                    // 지고 가운데가 확실히 커 보이지도 않았다(2026-08-20). 대신 scale 변환으로만
-                    // 가운데를 키운다 — 레이아웃 크기는 그대로 두고 화면에 그려지는 크기만 바뀐다.
-                    val w = Dimens.Home.carouselCenterW
-                    val h = Dimens.Home.carouselCenterH
-                    val sideScale = Dimens.Home.carouselSideW / Dimens.Home.carouselCenterW
-                    val scale = androidx.compose.ui.util.lerp(1f, sideScale, distance)
-                    // 예전엔 elevation을 distance로 매 프레임 다시 계산했다(가까울수록 진하게) — 그런데
-                    // Android의 elevation 그림자는 RenderNode의 Z값이 바뀔 때마다 다시 그려지고, 스크롤 중
-                    // 매 프레임 값이 바뀌면 그 다시-그리기가 프레임마다 못 따라가면서 스크롤이 멈추고 나서야
-                    // (Z값이 더 이상 안 바뀌고 나서야) 그림자가 "뜨는" 것처럼 보이는 재현 리포트가 있었다
-                    // (2026-08-29). elevation을 고정값으로 둬서 Z값이 스크롤 내내 안 바뀌게 하면 그림자가
-                    // 처음부터 끝까지 계속 떠 있다 — 원근감(가까울수록 크게/진하게)은 scale·alpha만으로도
-                    // 충분히 표현된다.
-                    val elevation = 12.dp
-                    val coverShape = SketchbookCoverShape
                     // 갤러리에서 고른 표지 이미지가 있으면 그걸, 없으면 (커스텀 지정 시) coverColor, 그것도
                     // 없으면 기본색을 보여준다(목록탭 CoverCard와 동일). coverVersion을 키에 넣어야 같은 id라도
                     // 표지 사진이 바뀌면 다시 읽어온다.
-                    var cover by remember(book.id) { mutableStateOf<android.graphics.Bitmap?>(null) }
+                    var cover by remember(book.id) { mutableStateOf<ImageBitmap?>(null) }
                     LaunchedEffect(book.id, book.coverVersion, repo) {
-                        cover = withContext(Dispatchers.IO) {
-                            repo?.loadCoverThumb(book.id)
-                        }
+                        cover = withContext(Dispatchers.IO) { repo?.loadCoverThumb(book.id)?.asImageBitmap() }
                     }
-                    // 표지가 사진이면 두께 스택은 검정으로 고정 — book.coverColor는 사진 적용 전에
-                    // 마지막으로 골랐던(또는 기본) 색이 그대로 남아있는 필드라, 사진 표지에 그 색을
-                    // 그대로 쓰면 "직전 표지 색"이 두께 부분에서만 새어나오는 것처럼 보였다.
+                    // 표지가 사진이면 두께는 검정으로 고정 — book.coverColor에는 사진 적용 전 색이 남아 있다.
                     val stackColor = if (cover != null) Color.Black else (book.coverColor?.let { Color(it) } ?: DefaultSketchbookCoverColor)
-                    // 옆(비-중심) 표지는 그림자가 잘려 보이다가 가운데로 오면 안 잘린 표지로
-                    // "바뀌는" 것처럼 보인다는 재현 리포트(2026-08-29) — 원인은 scale()이 만드는
-                    // graphicsLayer 안에 elevation 그림자(RenderNode 기반)가 들어있던 구조였다.
-                    // scale이 1이 아닌 동안은 그 축소 레이어 안의 그림자가 온전히 다시 그려지지
-                    // 않고, scale이 정확히 1로 돌아오는 가운데 위치에서만 제대로 그려졌다. scale()
-                    // 대신 표지·그림자 크기 자체를 scaledW/scaledH로 직접 계산해서 그림자를 그리는
-                    // Box가 항상 "지금 실제 보여야 할 크기"이게 만든다 — 별도 축소 레이어를 더 거치지
-                    // 않으니 이 상호작용 자체가 사라진다. 바깥 아이템 슬롯 크기(w+4dp+shadowSlack)는
-                    // scale과 무관하게 이미 고정값이라(아래) LazyRow 자기참조 루프 걱정도 없다.
-                    val scaledW = w * scale
-                    val scaledH = h * scale
-                    // 예전엔 이 Box를 fillMaxHeight()짜리 바깥 Box로 한 번 더 감쌌었는데, 그 바깥 Box의
-                    // 실제 높이는 LazyRow가 그 순간에 스스로에게 부여한 높이를 그대로 물려받는 값이라
-                    // (wrapContentHeight를 걸어도 Row 안 아이템이 fillMaxHeight를 쓰는 한 완전히
-                    // 고정되지 않는다) 스크롤 중 레이아웃이 다시 계산되는 타이밍에 따라 그 값이 흔들려서,
-                    // 처음 진입했을 때나 스크롤 도중엔 잘리다가 스크롤이 멈추고 나서야(재측정 후) 안
-                    // 잘린 것처럼 보이는 재발 리포트가 있었다(2026-08-29). 아이템 크기를 아예 w/h/
-                    // shadowSlack만으로 정해지는 고정값으로 만들어(부모 높이에 전혀 기대지 않음) 이
-                    // 흔들림 자체를 없앤다 — 세로 정렬은 LazyRow의 verticalAlignment가 맡는다.
-                    val shadowSlack = 28.dp
+                    // 표지가 놓인 자리 — 누를 때 한 번 읽으면 되므로 상태로 두지 않는다.
+                    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
+                    val depth by remember(index) { derivedStateOf { kotlin.math.abs(index - centeredIndex) } }
                     Box(
-                        Modifier.width(w + 4.dp + shadowSlack).height(h + 4.dp + shadowSlack)
-                            .bounceClick(onLongClick = { onLongPress(book) }) { onOpen(book.id) },
+                        Modifier.zIndex(-depth.toFloat()).width(slot).height(h + 32.dp)
+                            .graphicsLayer {
+                                val d = away(step.toPx())
+                                val far = kotlin.math.abs(d)
+                                val near = d.coerceIn(-1f, 1f)
+                                val rest = d - near
+                                // 멀어질수록 뒤로 물러나 작아 보인다(보는 거리 900dp 기준).
+                                val size = 900f / (900f + 150f * kotlin.math.abs(near) + 60f * kotlin.math.abs(rest))
+                                scaleX = size
+                                scaleY = size
+                                rotationY = -52f * near
+                                cameraDistance = 12.5f * density
+                                translationX = ((near * 122f + rest * 62f) * size).dp.toPx() - d * step.toPx()
+                                alpha = (3.5f - far).coerceIn(0f, 1f)
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
+                            }
+                            .bounceClick(onLongClick = { onLongPress(book) }) {
+                                val at = placed[0]?.takeIf { it.isAttached }
+                                if (index != centeredIndex || at == null) scope.launch { listState.animateScrollToItem(index) }
+                                else {
+                                    // 누르는 순간의 살짝 줄어든 크기 대신 원래 크기를 쓴다.
+                                    val center = at.findRootCoordinates().localBoundingBoxOf(at, clipBounds = false).center
+                                    val half = Offset(at.size.width / 2f, at.size.height / 2f)
+                                    onOpen(book, Rect(center - half, center + half), stackColor, cover)
+                                }
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
-                        // 그림자 전용 레이어 — 항상 100% 밝기로 그린다(2026-08-29, 예전엔 표지 그림과
-                        // 같은 alpha(fade) 안에 있어서 옆 표지로 갈수록 그림자도 같이 옅어져 안 보였던
-                        // 문제의 근본 수정).
-                        Box(Modifier.width(scaledW).height(scaledH)
-                            .shadow(elevation, coverShape, clip = false, ambientColor = Color.Black, spotColor = Color.Black))
-                        Box(Modifier.width(scaledW + 4.dp).height(scaledH + 4.dp)) {
+                        Box(Modifier.width(w + 4.dp).height(h + 4.dp).coverShadow()) {
                             // 책처럼 두께감 있게 — 표지 뒤로 살짝 어긋난 종이 스택 2겹.
-                            Box(Modifier.width(scaledW).height(scaledH).offset(x = 4.dp, y = 4.dp).clip(coverShape)
+                            Box(Modifier.width(w).height(h).offset(x = 4.dp, y = 4.dp).clip(SketchbookCoverShape)
                                 .background(stackColor.copy(alpha = 0.5f)))
-                            Box(Modifier.width(scaledW).height(scaledH).offset(x = 2.dp, y = 2.dp).clip(coverShape)
+                            Box(Modifier.width(w).height(h).offset(x = 2.dp, y = 2.dp).clip(SketchbookCoverShape)
                                 .background(stackColor.copy(alpha = 0.75f)))
-                            // 실제 앞표지는 공용 컴포넌트가 기본색과 어두운 책등을 함께 그립니다.
-                            // 옆 표지로 갈수록 표지 자체가 어두워지며 fade-out되던 것도 없앴다(2026-08-30
-                            // 요청) — 이제 표지·두께 스택·그림자 모두 옆이든 가운데든 항상 같은 밝기다.
                             SketchbookCover(
-                                modifier = Modifier.width(scaledW).height(scaledH),
+                                modifier = Modifier.width(w).height(h).onGloballyPositioned { placed[0] = it },
                                 coverColor = stackColor,
-                                coverImage = cover?.let { androidx.compose.ui.graphics.painter.BitmapPainter(it.asImageBitmap()) },
+                                coverImage = cover?.let { androidx.compose.ui.graphics.painter.BitmapPainter(it) },
                             ) {
                                 if (book.shared) {
                                     Text("🤝", fontSize = 15.sp, modifier = Modifier.align(Alignment.TopEnd)
@@ -542,6 +537,19 @@ private fun HomeCarousel(books: List<Sketchbook>, repo: SketchbookRepository?, o
             }
             Spacer(Modifier.height(4.dp))
         }
+    }
+}
+
+/** 표지 그림자 — Modifier.shadow의 그림자는 돌리거나 줄인 레이어 안에서 잘려 보여서(2026-08-29 리포트)
+ *  옅은 사각형을 겹쳐 직접 그린다. 표지와 함께 돌아간다. */
+private fun Modifier.coverShadow() = drawBehind {
+    val u = 1.dp.toPx()
+    for (i in 1..7) {
+        val spread = i * 1.6f * u
+        drawRoundRect(
+            Color.Black, Offset(-spread, 4 * u - spread), Size(size.width + 2 * spread, size.height + 2 * spread),
+            CornerRadius(10 * u + spread), alpha = 0.035f,
+        )
     }
 }
 

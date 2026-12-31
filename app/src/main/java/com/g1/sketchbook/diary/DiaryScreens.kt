@@ -133,7 +133,7 @@ import com.g1.sketchbook.ui.bounceClick
 import com.g1.sketchbook.ui.excludeSystemGestureEdges
 import com.g1.sketchbook.ui.onCheckerboard
 import com.g1.sketchbook.ui.previewSized
-import com.g1.sketchbook.ui.saveToGallery
+import com.g1.sketchbook.ui.saveAndAnnounce
 import com.g1.sketchbook.ui.theme.BodoniMTBlack
 import com.g1.sketchbook.ui.theme.Cavorting
 import com.g1.sketchbook.ui.theme.Dimens
@@ -782,6 +782,7 @@ private fun CleanDetailBody(
     val displayBitmap = bmp
     val parts = date.split("-")
     val ctx = LocalContext.current
+    val savedPhotos = com.g1.sketchbook.ui.LocalSavedPhotos.current
     var showDownloadSheet by remember { mutableStateOf(false) }
     var showOverlayPlacement by remember(date) { mutableStateOf(false) }
     // 보기 전용 확대/축소 — 그림 자체는 수정하지 않으므로 BrushView의 캔버스가 아니라 표준 Compose
@@ -850,20 +851,17 @@ private fun CleanDetailBody(
                         onDismiss = { showDownloadSheet = false },
                         onPlain = {
                             showDownloadSheet = false
-                            val status = saveToGallery(ctx, displayBitmap, "daymory_$date")
-                            Toast.makeText(ctx, status, Toast.LENGTH_SHORT).show()
+                            saveAndAnnounce(ctx, savedPhotos, displayBitmap, "daymory_$date", date)
                         },
                         onTransparent = {
                             showDownloadSheet = false
                             val content = repo?.loadContent(date)
-                            val status = if (content == null) {
-                                "기존 일기는 투명 배경 저장을 지원하지 않아요"
+                            if (content == null) {
+                                Toast.makeText(ctx, "기존 일기는 투명 배경 저장을 지원하지 않아요", Toast.LENGTH_SHORT).show()
                             } else {
-                                saveToGallery(ctx, content, "daymory_${date}_transparent").also {
-                                    content.recycle()
-                                }
+                                saveAndAnnounce(ctx, savedPhotos, content, "daymory_${date}_transparent", date)
+                                content.recycle()
                             }
-                            Toast.makeText(ctx, status, Toast.LENGTH_SHORT).show()
                         },
                         onPolaroid = {
                             showDownloadSheet = false
@@ -921,8 +919,7 @@ private fun CleanDetailBody(
                 onSave = { placement ->
                     showOverlayPlacement = false
                     val composited = renderCalendarOverlayDiaryBitmap(ctx, displayBitmap, date, placement)
-                    val status = saveToGallery(ctx, composited, "daymory_${date}_calendar")
-                    Toast.makeText(ctx, status, Toast.LENGTH_SHORT).show()
+                    saveAndAnnounce(ctx, savedPhotos, composited, "daymory_${date}_calendar", date)
                 },
             )
         }

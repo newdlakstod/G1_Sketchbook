@@ -4,21 +4,33 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.g1.sketchbook.ui.BookOpening
+import com.g1.sketchbook.ui.BookOpeningOverlay
+import com.g1.sketchbook.ui.LocalBookOpening
+import com.g1.sketchbook.ui.LocalSavedPhotos
 import com.g1.sketchbook.ui.LoginScreen
 import com.g1.sketchbook.ui.NicknameDialog
 import com.g1.sketchbook.ui.RootViewModel
+import com.g1.sketchbook.ui.SavedPhotoOverlay
+import com.g1.sketchbook.ui.SavedPhotos
 import com.g1.sketchbook.ui.SplashScreen
 import com.g1.sketchbook.ui.main.MainScreen
 import com.g1.sketchbook.ui.theme.DaymoryTheme
@@ -50,7 +62,12 @@ private fun AppRoot(vm: RootViewModel = viewModel()) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    val scope = rememberCoroutineScope()
+    val opening = remember { BookOpening(scope) }
+    val savedPhotos = remember { SavedPhotos() }
     DaymoryTheme(mode = state.theme) {
+      CompositionLocalProvider(LocalBookOpening provides opening, LocalSavedPhotos provides savedPhotos) {
+       Box(Modifier.fillMaxSize().onSizeChanged { opening.screen = it }) {
         var splash by remember { mutableStateOf(true) }
         when {
             splash -> SplashScreen(onEnter = { splash = false })
@@ -61,7 +78,7 @@ private fun AppRoot(vm: RootViewModel = viewModel()) {
             }
             state.openBookId != null -> com.g1.sketchbook.sketchbook.SketchbookCanvasScreen(
                 bookId = state.openBookId!!, startPage = state.openBookPage, myUid = state.uid ?: "", myName = state.nickname ?: "나",
-                onBack = vm::closeBook,
+                onBack = { opening.close(vm::closeBook) },
             )
             state.readingBookId != null -> com.g1.sketchbook.readmode.ReadBookScreen(
                 bookId = state.readingBookId!!, onBack = vm::closeReader,
@@ -94,5 +111,9 @@ private fun AppRoot(vm: RootViewModel = viewModel()) {
                 onOpenCalendar = vm::openCleanCalendar,
             )
         }
+        BookOpeningOverlay(opening)
+        SavedPhotoOverlay(savedPhotos)
+       }
+      }
     }
 }

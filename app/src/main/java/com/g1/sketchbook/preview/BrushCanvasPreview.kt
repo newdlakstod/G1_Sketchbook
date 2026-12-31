@@ -148,7 +148,7 @@ private fun BrushCanvasPreview() {
             )
             eyedropPreview?.let { (c, x, y) -> com.g1.sketchbook.brush.EyedropFloatingPreview(c, x, y) }
             lassoDeleteAt?.let { p -> com.g1.sketchbook.brush.LassoDeleteButton(p.x, p.y, onDelete = { view?.deleteLassoSelection() }) }
-            // 실제 저장(saveToGallery)은 로컬 저장소를 건드리는 부작용이라 미리보기 규칙상 안 함 —
+            // 실제 저장(saveImage)은 로컬 저장소를 건드리는 부작용이라 미리보기 규칙상 안 함 —
             // 버튼이 뜨고 눌리는지만 확인하는 자리(MockPagePanel/MockReadModeOverlay와 같은 이유).
             lassoDeleteAt?.let { p -> com.g1.sketchbook.brush.LassoSaveButton(p.x, p.y, onSave = {}) }
             fun barModifier(barDock: ToolbarDock, barCollapsed: Boolean, barDragPx: Offset) = Modifier

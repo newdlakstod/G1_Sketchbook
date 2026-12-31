@@ -116,7 +116,7 @@ internal fun PolaroidScreen(date: String, bitmap: Bitmap, loadFull: () -> Bitmap
         onSave = {
             val ink = view?.exportContent()
             val shownDate = date.takeIf { showDate }
-            exporter.save("daymory_${date}_polaroid") { renderPolaroid(loadFull() ?: bitmap, ink, shownDate, typeface) }
+            exporter.save("daymory_${date}_polaroid", date) { renderPolaroid(loadFull() ?: bitmap, ink, shownDate, typeface) }
         },
     ) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {

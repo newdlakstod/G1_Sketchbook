@@ -136,7 +136,7 @@ import com.g1.sketchbook.brush.IconNewNoteLine
 import com.g1.sketchbook.brush.alignment
 import com.g1.sketchbook.ui.bounceClick
 import com.g1.sketchbook.ui.excludeSystemGestureEdges
-import com.g1.sketchbook.ui.saveToGallery
+import com.g1.sketchbook.ui.saveAndAnnounce
 import com.g1.sketchbook.ui.theme.Dimens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -1093,6 +1093,7 @@ fun SketchbookCanvasScreen(
     // 꺼진다(아래 onBrush/onToggleErase/onToggleLasso/onToggleFill이 서로를 끈다).
     var lassoActive by remember { mutableStateOf(false) }
     var fillActive by remember { mutableStateOf(false) }
+    val savedPhotos = com.g1.sketchbook.ui.LocalSavedPhotos.current
     var lassoDeleteAt by remember { mutableStateOf<Offset?>(null) }
     // 페이지를 이미지로 내보내기(2026-08-30 요청, 일기의 다운로드와 같은 개념을 스케치북 페이지
     // 편집화면에도) — ScreenControls의 "이미지로 저장" 항목이 이 다이얼로그를 연다.
@@ -1205,8 +1206,8 @@ fun SketchbookCanvasScreen(
             lassoDeleteAt?.let { p ->
                 com.g1.sketchbook.brush.LassoSaveButton(p.x, p.y, onSave = {
                     val sel = view?.exportSelection()
-                    val status = if (sel != null) saveToGallery(context, sel, "sketchbook_${book.id}_p${page}_selection") else "선택 영역이 없어요"
-                    Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
+                    if (sel != null) saveAndAnnounce(context, savedPhotos, sel, "sketchbook_${book.id}_p${page}_selection")
+                    else Toast.makeText(context, "선택 영역이 없어요", Toast.LENGTH_SHORT).show()
                 })
             }
             // 현재 페이지 표기 — 페이지 우측 하단에 작게 떠 있는 배지(다른 화면들의 반투명 라벨과
@@ -1297,14 +1298,14 @@ fun SketchbookCanvasScreen(
             onPlain = {
                 showDownloadSheet = false
                 val bmp = view?.exportBitmap()
-                val status = if (bmp != null) saveToGallery(context, bmp, "sketchbook_${book.id}_p${page}") else "저장 실패"
-                Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
+                if (bmp != null) saveAndAnnounce(context, savedPhotos, bmp, "sketchbook_${book.id}_p${page}")
+                else Toast.makeText(context, "저장 실패", Toast.LENGTH_SHORT).show()
             },
             onTransparent = {
                 showDownloadSheet = false
                 val content = view?.exportContent()
-                val status = if (content != null) saveToGallery(context, content, "sketchbook_${book.id}_p${page}_transparent") else "저장 실패"
-                Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
+                if (content != null) saveAndAnnounce(context, savedPhotos, content, "sketchbook_${book.id}_p${page}_transparent")
+                else Toast.makeText(context, "저장 실패", Toast.LENGTH_SHORT).show()
             },
         )
     }

@@ -10,11 +10,13 @@ import android.provider.MediaStore
 /** 갤러리 저장 결과. [message]는 그대로 Toast에 띄우는 사용자용 문구다. */
 class GallerySave(val ok: Boolean, val message: String)
 
-/** PNG 한 장을 기기 갤러리(Pictures/G1Sketchbook)에 저장 — 다이어리 다운로드, 스케치북 올가미 선택
- *  영역 저장 등 여러 화면이 공유해서 쓴다. 반환값은 그대로 Toast에 띄우는 사용자용 결과 문구. */
-fun saveToGallery(ctx: Context, bmp: Bitmap, name: String): String = saveImage(ctx, bmp, name).message
+/** 저장하고 결과까지 알린다. [image]는 이 함수가 끝나면 버려도 된다. */
+fun saveAndAnnounce(ctx: Context, photos: SavedPhotos?, image: Bitmap, name: String, date: String? = null) {
+    val result = saveImage(ctx, image, name)
+    announceSave(ctx, photos, result, if (result.ok) savedPhotoImage(image) else null, date)
+}
 
-/** [saveToGallery]와 같지만 성공했는지도 알려 준다(실패하면 화면을 닫지 않아야 하는 내보내기 화면용). */
+/** PNG 한 장을 기기 갤러리(Pictures/G1Sketchbook)에 저장한다. 결과 문구와 성공했는지를 돌려준다. */
 fun saveImage(ctx: Context, bmp: Bitmap, name: String): GallerySave = try {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         val values = ContentValues().apply {

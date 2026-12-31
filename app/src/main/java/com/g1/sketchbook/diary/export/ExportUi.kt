@@ -2,7 +2,6 @@ package com.g1.sketchbook.diary.export
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,7 +41,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.g1.sketchbook.diary.CalendarBackButton
 import com.g1.sketchbook.ui.GallerySave
+import com.g1.sketchbook.ui.LocalSavedPhotos
+import com.g1.sketchbook.ui.SavedPhotos
+import com.g1.sketchbook.ui.announceSave
 import com.g1.sketchbook.ui.saveImage
+import com.g1.sketchbook.ui.savedPhotoImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -50,20 +53,24 @@ import kotlinx.coroutines.withContext
 
 /** 내보내기 저장 처리: 백그라운드에서 만들어 저장하고, 성공했을 때만 화면을 닫는다. 실패하면 그대로 남아
  *  다시 시도할 수 있다. */
-internal class Exporter(private val ctx: Context, private val scope: CoroutineScope, private val onSaved: () -> Unit) {
+internal class Exporter(private val ctx: Context, private val scope: CoroutineScope, private val photos: SavedPhotos?, private val onSaved: () -> Unit) {
     var saving by mutableStateOf(false)
         private set
 
-    fun save(name: String, render: () -> Bitmap) {
+    fun save(name: String, date: String? = null, render: () -> Bitmap) {
         if (saving) return
         saving = true
         scope.launch {
             // runCatching은 메모리 부족(OutOfMemoryError)도 잡는다.
-            val result = withContext(Dispatchers.IO) {
-                runCatching { saveImage(ctx, render(), name) }.getOrElse { GallerySave(false, "저장 실패") }
+            val (result, photo) = withContext(Dispatchers.IO) {
+                runCatching {
+                    val image = render()
+                    val saved = saveImage(ctx, image, name)
+                    saved to (if (saved.ok) savedPhotoImage(image) else null)
+                }.getOrElse { GallerySave(false, "저장 실패") to null }
             }
             saving = false
-            Toast.makeText(ctx, result.message, Toast.LENGTH_SHORT).show()
+            announceSave(ctx, photos, result, photo, date)
             if (result.ok) onSaved()
         }
     }
@@ -74,7 +81,8 @@ internal fun rememberExporter(onSaved: () -> Unit): Exporter {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val done by rememberUpdatedState(onSaved)
-    return remember(ctx, scope) { Exporter(ctx, scope) { done() } }
+    val photos = LocalSavedPhotos.current
+    return remember(ctx, scope, photos) { Exporter(ctx, scope, photos) { done() } }
 }
 
 /** 내보내기 화면 공통 틀: 뒤로, 제목, 저장. 저장하는 동안에는 뒤로와 저장을 막는다. */
