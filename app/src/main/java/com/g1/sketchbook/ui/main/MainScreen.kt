@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
@@ -93,6 +92,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.g1.sketchbook.brush.GestureAction
@@ -417,7 +417,7 @@ private fun HomeCarousel(
     val centeredBook = books.getOrNull(centeredIndex)
     val w = Dimens.Home.carouselCenterW
     val h = Dimens.Home.carouselCenterH
-    val slot = w + 32.dp       // 표지 + 두께 + 그림자 자리
+    val slot = w + 32.dp       // 표지 + 그림자 자리
     val step = slot + 16.dp    // 표지 하나를 넘길 때 스크롤되는 거리
 
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize()) {
@@ -448,7 +448,7 @@ private fun HomeCarousel(
                     LaunchedEffect(book.id, book.coverVersion, repo) {
                         cover = withContext(Dispatchers.IO) { repo?.loadCoverThumb(book.id)?.asImageBitmap() }
                     }
-                    // 표지가 사진이면 두께는 검정으로 고정 — book.coverColor에는 사진 적용 전 색이 남아 있다.
+                    // 표지가 사진이면 책을 펼칠 때 보이는 안쪽 색은 검정으로 고정 — book.coverColor에는 사진 적용 전 색이 남아 있다.
                     val stackColor = if (cover != null) Color.Black else (book.coverColor?.let { Color(it) } ?: DefaultSketchbookCoverColor)
                     // 표지가 놓인 자리 — 누를 때 한 번 읽으면 되므로 상태로 두지 않는다.
                     val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -482,12 +482,9 @@ private fun HomeCarousel(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Box(Modifier.width(w + 4.dp).height(h + 4.dp).coverShadow()) {
-                            // 책처럼 두께감 있게 — 표지 뒤로 살짝 어긋난 종이 스택 2겹.
-                            Box(Modifier.width(w).height(h).offset(x = 4.dp, y = 4.dp).clip(SketchbookCoverShape)
-                                .background(stackColor.copy(alpha = 0.5f)))
-                            Box(Modifier.width(w).height(h).offset(x = 2.dp, y = 2.dp).clip(SketchbookCoverShape)
-                                .background(stackColor.copy(alpha = 0.75f)))
+                        // 그림자는 하나만 — 예전의 두께 표현(어긋난 색 두 겹)은 책이 돌아가면 겹겹이 보여 뺐다.
+                        // 옆 책의 그림자는 가운데 책보다 옅게 해서 책끼리 겹치는 자리가 지저분하지 않게 한다.
+                        Box(Modifier.width(w).height(h).coverShadow { 1f - 0.65f * kotlin.math.abs(away(step.toPx())).coerceAtMost(1f) }) {
                             SketchbookCover(
                                 modifier = Modifier.width(w).height(h).onGloballyPositioned { placed[0] = it },
                                 coverColor = stackColor,
@@ -542,13 +539,14 @@ private fun HomeCarousel(
 
 /** 표지 그림자 — Modifier.shadow의 그림자는 돌리거나 줄인 레이어 안에서 잘려 보여서(2026-08-29 리포트)
  *  옅은 사각형을 겹쳐 직접 그린다. 표지와 함께 돌아간다. */
-private fun Modifier.coverShadow() = drawBehind {
+private fun Modifier.coverShadow(strength: Density.() -> Float) = drawBehind {
     val u = 1.dp.toPx()
-    for (i in 1..7) {
-        val spread = i * 1.6f * u
+    val alpha = 0.02f * strength()
+    for (i in 1..9) {
+        val spread = i * 1.5f * u
         drawRoundRect(
-            Color.Black, Offset(-spread, 4 * u - spread), Size(size.width + 2 * spread, size.height + 2 * spread),
-            CornerRadius(10 * u + spread), alpha = 0.035f,
+            Color.Black, Offset(-spread, 6 * u - spread), Size(size.width + 2 * spread, size.height + 2 * spread),
+            CornerRadius(10 * u + spread), alpha = alpha,
         )
     }
 }
