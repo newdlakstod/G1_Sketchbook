@@ -139,6 +139,8 @@ class SessionStore(context: Context, uid: String? = null) {
         BrushType.WATER -> Dimens.Brush.waterWidth
         BrushType.LITHO_ROUGH -> Dimens.Brush.lithoRoughWidth
         BrushType.LITHO_WET -> Dimens.Brush.lithoWetWidth
+        BrushType.GOUACHE -> Dimens.Brush.gouacheWidth
+        BrushType.OIL -> Dimens.Brush.oilWidth
     }
 
     companion object {

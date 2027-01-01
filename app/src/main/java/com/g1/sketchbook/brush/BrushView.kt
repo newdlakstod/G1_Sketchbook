@@ -33,7 +33,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 import java.nio.ByteBuffer
 
-enum class BrushType { PEN, PENCIL, CRAYON, WATER, LITHO_ROUGH, LITHO_WET }
+enum class BrushType { PEN, PENCIL, CRAYON, WATER, LITHO_ROUGH, LITHO_WET, GOUACHE, OIL }
 
 /** Action a gesture can trigger — mapped per-gesture in Settings, off (NONE) by default. */
 enum class GestureAction { NONE, UNDO, REDO, EYEDROP, TOGGLE_TOOLBARS }
@@ -49,6 +49,11 @@ enum class GestureAction { NONE, UNDO, REDO, EYEDROP, TOGGLE_TOOLBARS }
 class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
 
     var brush = BrushType.PEN
+        set(value) {
+            // 종이 결은 처음 한 번만 만든다 — 첫 선이 멈칫하지 않게 붓을 고를 때 뒤에서 미리 해 둔다.
+            if (value != field && (value == BrushType.GOUACHE || value == BrushType.OIL)) kotlin.concurrent.thread { PaintNoise.prepare() }
+            field = value
+        }
     var color = 0xFF1E2D4C.toInt()
     // 캔버스 픽셀 기준 고정 지름 — 화면 밀도/줌(fitScale)과 무관하게 항상 같은 실제(종이 기준 mm) 굵기로
     // 찍힌다. 그래서 같은 단계라도 큰 캔버스(A3 등)에서는 화면에 맞춰 더 축소해서 보여주는 만큼
@@ -302,6 +307,16 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
             style = Paint.Style.FILL
             shader = BitmapShader(colored, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
         }
+    }
+
+    // 물감 붓(과슈, 유화)으로 긋고 있는 선. 선은 strokeBmp에 쌓고, 새로 칠한 범위([paintFresh])만 화면 그림에 합친다.
+    private var paintStroke: PaintStroke? = null
+    private val paintFresh = Rect()
+    private val paintBoard = object : PixelBoard {
+        override val width get() = cw
+        override val height get() = ch
+        override fun read(into: IntArray, left: Int, top: Int, w: Int, h: Int) { strokeBmp?.getPixels(into, 0, w, left, top, w, h) }
+        override fun write(from: IntArray, left: Int, top: Int, w: Int, h: Int) { strokeBmp?.setPixels(from, 0, w, left, top, w, h) }
     }
 
     private var strokeStarted = false
@@ -760,6 +775,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
                     // 끝난 뒤 딱 한 번만 부른다 — 최종적으로 그려지는 픽셀은 동일하고, 중간 프레임을
                     // 안 보여주는 것뿐이라 시각적 차이는 없다.
                     if (strokeStarted && (brush == BrushType.PEN || brush == BrushType.WATER) && !effectiveErasing) composite()
+                    compositePaint()
                     invalidate()
                     if (longPressPending && hypot(e.x - downX, e.y - downY) > tapSlopPx) {
                         longPressPending = false; removeCallbacks(longPressRunnable)
@@ -1018,6 +1034,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     private fun endStroke() {
         strokeStarted = false
         if (fillMode) { base = null; floodFillAt(downX, downY); return }   // floodFillAt이 자체적으로 pushUndo/redo.clear/invalidate/onStrokeEnd 처리
+        paintStroke?.let { it.finish(); compositePaint(); paintStroke = null }
         commitStrokeUndo(); base = null
         redo.clear(); onStrokeEnd?.invoke(); invalidate()
     }
@@ -1025,6 +1042,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         strokeLayer?.drawColor(0, PorterDuff.Mode.CLEAR)
         base = contentBmp?.copy(Bitmap.Config.ARGB_8888, false)
         dirtyRect = null
+        paintStroke = null; paintFresh.setEmpty()
     }
     /** 수채화는 밑그림을 덮어 가리는 게 아니라 포토샵 Multiply처럼 아래 색을 어둡게 물들여야 한다는
      *  피드백(2026-09-09) — [content]는 투명 배경 잉크 레이어라(paper는 [onDraw]에서 따로 밑에
@@ -1041,6 +1059,23 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
             compositeP.blendMode = if (brush == BrushType.WATER) BlendMode.MULTIPLY else BlendMode.SRC_OVER
         }
         c.drawBitmap(sb, 0f, 0f, compositeP)
+    }
+
+    private fun startPaint(x: Float, y: Float) {
+        val look = if (brush == BrushType.OIL) PaintLook.OIL else PaintLook.GOUACHE
+        paintStroke = PaintStroke(look, strokeSize * scaleFor(), color, rnd.nextInt(), paintBoard) { l, t, r, b ->
+            paintFresh.union(l, t, r, b)
+            val area = dirtyRect
+            if (area == null) dirtyRect = RectF(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat())
+            else area.union(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat())
+        }.apply { moveTo(x, y) }
+    }
+
+    /** [composite]와 같지만 물감 붓이 새로 칠한 범위만 다시 합친다. */
+    private fun compositePaint() {
+        if (paintFresh.isEmpty) return
+        content?.let { it.save(); it.clipRect(paintFresh); composite(); it.restore() }
+        paintFresh.setEmpty()
     }
 
     private fun r0() = strokeSize / 2f   // base radius in canvas px — already canvas-px, no fitScale
@@ -1079,6 +1114,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
             }
             brush == BrushType.PEN -> { penDot(x, y); composite() }
             brush == BrushType.WATER -> { stampWater(x, y, r0() * scaleFor()); composite() }
+            brush == BrushType.GOUACHE || brush == BrushType.OIL -> startPaint(x, y)
             else -> stampDispatch(x, y, r0() * scaleFor())
         }
     }
@@ -1093,6 +1129,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
             }
             brush == BrushType.PEN -> penSeg(x0, y0, x1, y1, speed)
             brush == BrushType.WATER -> seg(x0, y0, x1, y1, speed)
+            brush == BrushType.GOUACHE || brush == BrushType.OIL -> paintStroke?.lineTo(x1, y1)
             else -> seg(x0, y0, x1, y1, speed)
         }
     }
@@ -1112,6 +1149,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     private fun scaleFor(): Float = when (brush) {
         BrushType.PEN -> 1f; BrushType.PENCIL -> 1f; BrushType.CRAYON -> 2f; BrushType.WATER -> 6f
         BrushType.LITHO_ROUGH -> 2f; BrushType.LITHO_WET -> 2f
+        BrushType.GOUACHE -> 2f; BrushType.OIL -> 2f
     }
     private val EraserScale = 2f
 

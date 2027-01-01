@@ -864,6 +864,8 @@ private fun currentToolIcon(brush: BrushType, erasing: Boolean): Int = when {
     brush == BrushType.CRAYON -> R.drawable.brush_crayon
     brush == BrushType.LITHO_ROUGH -> R.drawable.brush_litho_rough
     brush == BrushType.LITHO_WET -> R.drawable.brush_litho_wet
+    brush == BrushType.GOUACHE -> R.drawable.brush_gouache
+    brush == BrushType.OIL -> R.drawable.brush_oil
     else -> R.drawable.brush_water
 }
 
@@ -871,6 +873,7 @@ private val BrushKinds = listOf(
     Triple(BrushType.PEN, R.drawable.brush_pen, "볼펜"), Triple(BrushType.PENCIL, R.drawable.brush_pencil, "연필"),
     Triple(BrushType.CRAYON, R.drawable.brush_crayon, "크레파스"), Triple(BrushType.WATER, R.drawable.brush_water, "수채화"),
     Triple(BrushType.LITHO_ROUGH, R.drawable.brush_litho_rough, "리소 거친"), Triple(BrushType.LITHO_WET, R.drawable.brush_litho_wet, "리소 젖은"),
+    Triple(BrushType.GOUACHE, R.drawable.brush_gouache, "과슈"), Triple(BrushType.OIL, R.drawable.brush_oil, "유화"),
 )
 
 /** 붓 종류를 고르는 한 줄. 버튼바가 접혀 있을 때만 [onEraser]로 지우개도 함께 보여 준다. */
@@ -1003,6 +1006,8 @@ internal fun brushSizeRange(brush: BrushType): ClosedFloatingPointRange<Float> =
     BrushType.WATER -> Dimens.Brush.waterMinWidth..Dimens.Brush.waterMaxWidth
     BrushType.LITHO_ROUGH -> Dimens.Brush.lithoRoughMinWidth..Dimens.Brush.lithoRoughMaxWidth
     BrushType.LITHO_WET -> Dimens.Brush.lithoWetMinWidth..Dimens.Brush.lithoWetMaxWidth
+    BrushType.GOUACHE -> Dimens.Brush.gouacheMinWidth..Dimens.Brush.gouacheMaxWidth
+    BrushType.OIL -> Dimens.Brush.oilMinWidth..Dimens.Brush.oilMaxWidth
 }
 internal val EraserSizeRange = Dimens.Brush.eraserMinWidth..Dimens.Brush.eraserMaxWidth
 

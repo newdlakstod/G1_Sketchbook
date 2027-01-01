@@ -134,6 +134,12 @@ object Dimens {
         val lithoWetWidth = 8f
         val lithoWetMinWidth = 1.5f
         val lithoWetMaxWidth = 60f
+        val gouacheWidth = 20f
+        val gouacheMinWidth = 3f
+        val gouacheMaxWidth = 60f
+        val oilWidth = 24f
+        val oilMinWidth = 4f
+        val oilMaxWidth = 60f
         val waterWidth = 5f
         val waterMinWidth = 1f
         val waterMaxWidth = 95f
