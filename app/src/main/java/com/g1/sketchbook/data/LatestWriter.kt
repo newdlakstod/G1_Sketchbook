@@ -15,6 +15,9 @@ internal class LatestWriter {
 
     fun ticket(key: String): Long = counter.incrementAndGet().also { latest[key] = it }
 
+    /** 진행 중인 저장이 끝나기를 기다렸다가 [block]을 하고, 그동안 다른 저장을 막는다. */
+    fun <T> exclusive(block: () -> T): T = synchronized(lock) { block() }
+
     /** 실제로 썼으면 true, 더 새로운 요청이 있어 건너뛰었으면 false. */
     fun write(key: String, ticket: Long, block: () -> Unit): Boolean = synchronized(lock) {
         if (latest[key] != ticket) return@synchronized false

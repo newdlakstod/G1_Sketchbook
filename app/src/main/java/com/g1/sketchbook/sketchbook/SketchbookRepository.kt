@@ -166,7 +166,13 @@ class SketchbookRepository(context: Context, uid: String? = null) {
     }
 
     fun savePage(id: String, index: Int, bmp: Bitmap) {
-        FileOutputStream(pageFile(id, index)).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        // 다 쓴 다음에 이름을 바꿔 끼운다. 저장하는 도중에 읽거나 앱이 꺼져도 반쯤 쓰인 그림이 남지 않는다.
+        val file = pageFile(id, index)
+        val tmp = File.createTempFile("page_", ".tmp", file.parentFile)
+        try {
+            val done = FileOutputStream(tmp).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            if (done && !tmp.renameTo(file)) tmp.copyTo(file, overwrite = true)
+        } finally { tmp.delete() }
     }
 
     /** 페이지 파일이 마지막으로 저장된 시각 — 파일시스템 mtime을 그대로 씀(별도 타임스탐프 저장 불

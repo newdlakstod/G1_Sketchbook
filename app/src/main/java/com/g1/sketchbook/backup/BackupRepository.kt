@@ -120,7 +120,7 @@ class BackupRepository {
         val payload = mutableMapOf<String, Any?>(
             "themeMode" to record.themeMode,
             "activeLibraryIds" to record.activeLibraryIds, "quickFavorites" to record.quickFavorites, "gesture2Tap" to record.gesture2Tap,
-            "gesture3Tap" to record.gesture3Tap, "gestureLongPress" to record.gestureLongPress,
+            "gesture3Tap" to record.gesture3Tap, "gestures" to record.gestures,
             "largeCovers" to record.largeCovers, "brushColor" to record.brushColor,
             "brushSizes" to record.brushSizes, "brushOpacities" to record.brushOpacities,
             "eraserSize" to record.eraserSize, "eraserOpacity" to record.eraserOpacity,
@@ -194,7 +194,9 @@ class BackupRepository {
             quickFavorites = s.child("quickFavorites").children.mapNotNull { it.getValue(Long::class.java) },
             gesture2Tap = s.child("gesture2Tap").getValue(String::class.java) ?: "NONE",
             gesture3Tap = s.child("gesture3Tap").getValue(String::class.java) ?: "NONE",
-            gestureLongPress = s.child("gestureLongPress").getValue(String::class.java) ?: "NONE",
+            gestures = s.child("gestures").children.mapNotNull { c ->
+                c.key?.let { k -> c.getValue(String::class.java)?.let { k to it } }
+            }.toMap(),
             largeCovers = s.child("largeCovers").getValue(Boolean::class.java) ?: true,
             brushColor = s.child("brushColor").getValue(Long::class.java) ?: 0xFF1E2D4CL,
             brushSizes = s.child("brushSizes").children.associate {

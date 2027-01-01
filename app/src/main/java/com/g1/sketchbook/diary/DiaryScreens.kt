@@ -110,6 +110,9 @@ import com.g1.sketchbook.R
 import com.g1.sketchbook.brush.BrushControls
 import com.g1.sketchbook.brush.BrushType
 import com.g1.sketchbook.brush.BrushView
+import com.g1.sketchbook.brush.connectGestures
+import com.g1.sketchbook.brush.defaultGesture
+import com.g1.sketchbook.brush.watchPen
 import com.g1.sketchbook.brush.ColorPickerCard
 import com.g1.sketchbook.brush.IconSliderRow
 import com.g1.sketchbook.brush.alignment
@@ -178,6 +181,9 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
     var eraserBlur by remember { mutableFloatStateOf(0f) }
     val sizeDp = if (erasing) eraserSize else sizeByBrush[brush] ?: 10f
     val opacity = if (erasing) eraserOpacity else opacityByBrush[brush] ?: 100f
+    fun setSize(s: Float) { if (erasing) eraserSize = s else sizeByBrush[brush] = s }
+    fun setOpacity(o: Float) { if (erasing) eraserOpacity = o else opacityByBrush[brush] = o }
+    val hud = remember { com.g1.sketchbook.brush.GestureHud() }
     val session = if (previewMode) null else remember(ctx) { com.g1.sketchbook.data.SessionStore(ctx) }
     var quickFavorites by remember(session) {
         mutableStateOf(session?.quickFavorites ?: com.g1.sketchbook.data.SessionStore.DefaultFavorites.take(com.g1.sketchbook.data.SessionStore.QuickFavoritesCount))
@@ -298,7 +304,7 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
                 val h = w / ratio
                 Box(Modifier.width(w).height(h)) {
                     AndroidView(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().watchPen { view },
                         factory = { c ->
                             BrushView(c).also { v ->
                                 // "투명 저장" 이전(구형)에 쓰인 일기는 종이+붓질이 이미 한 장으로
@@ -324,14 +330,17 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
                             v.erasing = erasing; v.locked = locked; v.eraserBlur = eraserBlur
                             v.lassoMode = lassoActive; v.fillMode = fillActive
                             v.onLassoSelectionChanged = { has, x, y -> lassoDeleteAt = if (has) Offset(x, y) else null }
-                            v.twoFingerTapAction = session?.twoFingerTapAction ?: com.g1.sketchbook.brush.GestureAction.NONE
-                            v.threeFingerTapAction = session?.threeFingerTapAction ?: com.g1.sketchbook.brush.GestureAction.NONE
-                            v.longPressAction = session?.longPressAction ?: com.g1.sketchbook.brush.GestureAction.NONE
                             v.eyedropArmed = eyedropArmed
                             v.onEyedropPreview = { c, x, y -> eyedropPreview = Triple(c, x, y) }
                             v.onEyedrop = { c -> color = (c.toLong() and 0xFFFFFFFFL); erasing = false; eyedropArmed = false; eyedropPreview = null }
                             v.onEyedropCancel = { eyedropArmed = false; eyedropPreview = null }
-                            v.onToggleToolbars = { toolbarCollapsed = !toolbarCollapsed }
+                            v.connectGestures(hud, session?.let { it::gesture } ?: ::defaultGesture, brush, erasing, sizeDp, opacity, { setSize(it) }, { setOpacity(it) }) { action ->
+                                when (action) {
+                                    com.g1.sketchbook.brush.GestureAction.EYEDROP -> eyedropArmed = true
+                                    com.g1.sketchbook.brush.GestureAction.TOGGLE_TOOLBARS -> toolbarCollapsed = !toolbarCollapsed
+                                    else -> {}
+                                }
+                            }
                             v.onLassoTapOutside = { lassoActive = false; erasing = preLassoErasing; fillActive = preLassoFillActive }
                             v.onStylusButtonChanged = { pressed ->
                                 if (pressed) {
@@ -356,11 +365,14 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
                 if (!collapsed && horizontal) it.fillMaxWidth() else it
             }
             .offset { androidx.compose.ui.unit.IntOffset(dragPx.x.roundToInt(), dragPx.y.roundToInt()) }
+        com.g1.sketchbook.brush.GestureOverlay(hud, brush, androidx.compose.ui.graphics.Color(color), erasing, sizeDp, opacity, { s -> view?.onScreen(s) ?: s }) {
+            brush = it; erasing = false; lassoActive = false; fillActive = false
+        }
         BrushControls(brush, color, sizeDp, opacity, erasing,
             onBrush = { brush = it; erasing = false; lassoActive = false; fillActive = false },
             onColor = { color = it; erasing = false },
-            onSize = { if (erasing) eraserSize = it else sizeByBrush[brush] = it },
-            onOpacity = { if (erasing) eraserOpacity = it else opacityByBrush[brush] = it },
+            onSize = { setSize(it) },
+            onOpacity = { setOpacity(it) },
             onToggleErase = { erasing = !erasing; if (erasing) { lassoActive = false; fillActive = false } },
             eraserBlur = eraserBlur, onEraserBlur = { eraserBlur = it },
             onUndo = { view?.undo() }, onRedo = { view?.redo() },

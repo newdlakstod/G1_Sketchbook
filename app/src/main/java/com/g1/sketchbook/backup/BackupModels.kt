@@ -54,7 +54,10 @@ data class RemoteSettings(
     val activeLibraryIds: List<String>,
     /** 즐겨찾기 3색 — [activeLibraryIds]와 독립. */
     val quickFavorites: List<Long>,
-    val gesture2Tap: String, val gesture3Tap: String, val gestureLongPress: String,
+    /** 예전 버전과 주고받는 두 칸. 이 버전부터는 [gestures]에 전부 있다. */
+    val gesture2Tap: String, val gesture3Tap: String,
+    /** "손가락수_동작" → 기능 이름. 예전 버전이 올린 기록이면 비어 있다. */
+    val gestures: Map<String, String>,
     val largeCovers: Boolean, val brushColor: Long,
     val brushSizes: Map<String, Float>, val brushOpacities: Map<String, Float>,
     val eraserSize: Float, val eraserOpacity: Float, val eraserBlur: Float,

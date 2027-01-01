@@ -35,8 +35,10 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -153,6 +155,22 @@ internal fun BrushRoll(
     }
 }
 
+internal fun ToolArt.paths(): List<Pair<ToolTone, Path>> = parts.map { it.tone to PathParser().parsePathString(it.path).toPath() }
+
+/** 도구 그림을 44×110 좌표로 그린다. */
+internal fun DrawScope.drawTool(parts: List<Pair<ToolTone, Path>>, ink: Color) {
+    // 흰색처럼 밝은 색은 바탕에 묻히므로 가는 테두리를 둘러 준다.
+    val rim = if (ink.luminance() > 0.6f) Color.Black.copy(alpha = 0.22f) else Color.Transparent
+    parts.forEach { (tone, path) ->
+        if (tone == ToolTone.INK_PALE) {
+            drawPath(path, Color.White)
+            drawPath(path, ink.copy(alpha = 0.5f))
+            drawPath(path, Color.Black.copy(alpha = 0.16f), style = Stroke(0.9f, cap = StrokeCap.Round))
+        } else drawPath(path, tone.argb?.let { Color(it) } ?: ink)
+        if (tone == ToolTone.INK && rim != Color.Transparent) drawPath(path, rim, style = Stroke(0.9f, cap = StrokeCap.Round))
+    }
+}
+
 @Composable
 private fun RollTool(art: ToolArt, ink: Color, selected: Boolean, up: () -> Float, slot: Dp, onClick: () -> Unit) {
     val rise by animateFloatAsState(if (selected) 1f else 0f, spring(0.5f, Spring.StiffnessMediumLow), label = "올라옴")
@@ -160,9 +178,7 @@ private fun RollTool(art: ToolArt, ink: Color, selected: Boolean, up: () -> Floa
     LaunchedEffect(selected) {
         if (selected) sway.animateTo(0f, keyframes { durationMillis = 480; -5f at 140; 4f at 290; -1.5f at 400 })
     }
-    val parts = remember(art) { art.parts.map { it.tone to PathParser().parsePathString(it.path).toPath() } }
-    // 흰색처럼 밝은 색은 천에 묻히므로 가는 테두리를 둘러 준다.
-    val rim = if (ink.luminance() > 0.6f) Color.Black.copy(alpha = 0.22f) else Color.Transparent
+    val parts = remember(art) { art.paths() }
     Canvas(
         Modifier.width(slot).fillMaxHeight()
             .selectable(selected, remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton, onClick = onClick)
@@ -176,14 +192,7 @@ private fun RollTool(art: ToolArt, ink: Color, selected: Boolean, up: () -> Floa
             scale(scale, scale, Offset.Zero)
             rotate(sway.value, Offset(22f, 110f))
         }) {
-            parts.forEach { (tone, path) ->
-                if (tone == ToolTone.INK_PALE) {
-                    drawPath(path, Color.White)
-                    drawPath(path, ink.copy(alpha = 0.5f))
-                    drawPath(path, Color.Black.copy(alpha = 0.16f), style = Stroke(0.9f, cap = StrokeCap.Round))
-                } else drawPath(path, tone.argb?.let { Color(it) } ?: ink)
-                if (tone == ToolTone.INK && rim != Color.Transparent) drawPath(path, rim, style = Stroke(0.9f, cap = StrokeCap.Round))
-            }
+            drawTool(parts, ink)
         }
     }
 }

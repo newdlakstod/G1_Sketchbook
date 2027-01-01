@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -92,6 +93,8 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import com.g1.sketchbook.brush.BrushControls
 import com.g1.sketchbook.brush.BrushType
 import com.g1.sketchbook.brush.BrushView
+import com.g1.sketchbook.brush.connectGestures
+import com.g1.sketchbook.brush.watchPen
 import com.g1.sketchbook.brush.IconBigViewLine
 import com.g1.sketchbook.brush.IconGridViewLine
 import com.g1.sketchbook.brush.IconOverlayLine
@@ -145,7 +148,6 @@ fun SharedBookScreen(
     val backup = remember { com.g1.sketchbook.backup.BackupRepository() }
 
     // 되돌리기를 연달아 누를 때 옛 그림이 최신 그림보다 늦게 저장·전송되지 않게 한다.
-    val localWriter = remember { com.g1.sketchbook.data.LatestWriter() }
     val snapshotWriter = remember { com.g1.sketchbook.data.LatestWriter() }
 
     var view by remember { mutableStateOf<BrushView?>(null) }
@@ -169,14 +171,21 @@ fun SharedBookScreen(
     var eraserBlur by remember { mutableFloatStateOf(session.eraserBlur) }
     val sizeDp = if (erasing) eraserSize else sizeByBrush[brush] ?: 10f
     val opacity = if (erasing) eraserOpacity else opacityByBrush[brush] ?: 100f
+    fun setSize(s: Float) { if (erasing) { eraserSize = s; session.eraserSize = s } else { sizeByBrush[brush] = s; session.setBrushSize(brush, s) } }
+    fun setOpacity(o: Float) { if (erasing) { eraserOpacity = o; session.eraserOpacity = o } else { opacityByBrush[brush] = o; session.setBrushOpacity(brush, o) } }
+    val hud = remember { com.g1.sketchbook.brush.GestureHud() }
     var quickFavorites by remember { mutableStateOf(session.quickFavorites) }
     var libraries by remember { mutableStateOf(session.libraries) }
     var activeLibraryIds by remember { mutableStateOf(session.activeLibraryIds) }
     var eyedropArmed by remember { mutableStateOf(false) }
     var eyedropPreview by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
-    var page by remember { mutableIntStateOf((startPage ?: sbRepo.lastPage(book.id)).coerceIn(0, book.pageCount - 1)) }
+    val onPageShown = remember { mutableStateOf({}) }
+    val deck = remember {
+        com.g1.sketchbook.sketchbook.PageDeck(sbRepo, book.id, startPage ?: sbRepo.lastPage(book.id), book.pageCount, scope, { view },
+            onShown = { onPageShown.value() })
+    }
+    val page = deck.page
     LaunchedEffect(page) { sbRepo.setLastPage(book.id, page) }
-    var pageTurns by remember { mutableIntStateOf(0) }
     val pageCount = book.pageCount   // fixed at MAX_PAGES from creation — no add/remove anymore
     var pagesOpen by remember { mutableStateOf(false) }
     // 공유모드는 항상 전체화면 — 여러 명이 같이 보는 캔버스라 상태/내비게이션 바 자리까지 그림 영역으로 쓴다.
@@ -242,20 +251,14 @@ fun SharedBookScreen(
     }
 
     fun pushMine() {
-        val b = view?.exportBitmap() ?: return
-        val pg = page
+        val v = view ?: return
+        if (v.pageLoading) return   // 넘긴 페이지가 펼쳐지면 그때 보낸다
+        val b = v.exportBitmap() ?: return
+        val pg = deck.page
         val ticket = snapshotWriter.ticket("$pg")
         scope.launch(Dispatchers.Default) { snapshotWriter.write("$pg", ticket) { share.pushSnapshot(code, myUid, pg, encodeSnapshot(b)) } }
     }
-    // Sync save of the current page (strokes only) before any page load — avoids the switch race.
-    fun saveLocal() {
-        val v = view ?: return; val pg = page; val b = v.exportContent() ?: return
-        sbRepo.savePage(book.id, pg, b)
-    }
-    fun goTo(p: Int) {
-        if (p == page || p !in 0 until pageCount) return
-        saveLocal(); page = p; view?.loadContent(sbRepo.loadPage(book.id, p)); pushMine()
-    }
+    SideEffect { onPageShown.value = { pushMine() } }
 
     // 선생님모드가 켜져 있는 동안엔 host가 페이지를 넘기면 참가자도 자동으로 같은 페이지를 따라간다 —
     // 안 그러면 host가 이미 다른 페이지에서 그리고 있는 도중 참가자가 들어오거나(항상 0페이지부터
@@ -264,7 +267,7 @@ fun SharedBookScreen(
     // (2026-08-29).
     LaunchedEffect(teacherMode, hostSlot?.currentPage) {
         val hp = hostSlot?.currentPage
-        if (!isHost && teacherMode && hp != null) goTo(hp)
+        if (!isHost && teacherMode && hp != null) deck.go(hp)
     }
 
     // Share my current page as soon as the canvas is ready.
@@ -287,9 +290,6 @@ fun SharedBookScreen(
                 erasing = preStylusErasing; lassoActive = preStylusLasso; fillActive = preStylusFill
             }
         }
-        v.twoFingerTapAction = session.twoFingerTapAction
-        v.threeFingerTapAction = session.threeFingerTapAction
-        v.longPressAction = session.longPressAction
         v.eyedropArmed = eyedropArmed
         v.onEyedropPreview = { c, x, y -> eyedropPreview = Triple(c, x, y) }
         v.onEyedrop = { c ->
@@ -297,19 +297,19 @@ fun SharedBookScreen(
             color = col; session.brushColor = col; erasing = false; eyedropArmed = false; eyedropPreview = null
         }
         v.onEyedropCancel = { eyedropArmed = false; eyedropPreview = null }
-        v.onToggleToolbars = { toolbarCollapsed = !toolbarCollapsed }
-        v.onThreeFingerSwipe = if (session.swipePages) { dir -> goTo(page + dir); pageTurns++ } else null
-        v.onStrokeEnd = {
-            val pg = page
-            v.exportContent()?.let { c ->   // local page: strokes only
-                val ticket = localWriter.ticket("$pg")
-                scope.launch(Dispatchers.IO) { localWriter.write("$pg", ticket) { sbRepo.savePage(book.id, pg, c) } }
+        v.connectGestures(hud, session::gesture, brush, erasing, sizeDp, opacity, { setSize(it) }, { setOpacity(it) }) { action ->
+            when (action) {
+                com.g1.sketchbook.brush.GestureAction.EYEDROP -> eyedropArmed = true
+                com.g1.sketchbook.brush.GestureAction.TOGGLE_TOOLBARS -> toolbarCollapsed = !toolbarCollapsed
+                com.g1.sketchbook.brush.GestureAction.PAGE_NEXT -> deck.turn(1)
+                com.g1.sketchbook.brush.GestureAction.PAGE_PREV -> deck.turn(-1)
+                else -> {}
             }
-            pushMine()   // partner: with paper
         }
+        v.onStrokeEnd = { deck.keep(); pushMine() }   // 내 파일에는 필기만, 상대에게는 종이까지
     }
     com.g1.sketchbook.ui.ImmersiveModeEffect(hidden = fullscreen)
-    val exit = { saveLocal(); onBack() }
+    val exit = { deck.flush(); onBack() }
     BackHandler { exit() }
 
     // 뒤로가기 버튼·상단 헤더 바를 없애고 캔버스에 화면을 최대한 내줬다(2026-08-20) — 나가기는
@@ -338,18 +338,18 @@ fun SharedBookScreen(
                     LaunchedEffect(view, coveredPx) { view?.topInset = coveredPx }
                     PaneFrame(m, "나 · $myName", accent = true, isHost = host == myUid, nameTop = covered, nameStart = nameStart) {
                         AndroidView(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().watchPen { view },
                             factory = { ctx ->
                                 BrushView(ctx).also { v ->
                                     v.paper = BitmapFactory.decodeResource(ctx.resources, bgDrawable(book.bgKey))
                                     v.initCanvas(cw, ch)
-                                    v.loadContent(sbRepo.loadPage(book.id, page))
+                                    v.loadContent(sbRepo.loadPage(book.id, deck.page))
                                     view = v
                                 }
                             },
                             update = { /* brush state is applied via LaunchedEffect (movableContent-safe) */ },
                         )
-                        com.g1.sketchbook.ui.PageTurnNotice(pageTurns, page, pageCount)
+                        com.g1.sketchbook.ui.PageTurnNotice(deck.turns, page, pageCount)
                         eyedropPreview?.let { (c, x, y) -> com.g1.sketchbook.brush.EyedropFloatingPreview(c, x, y) }
                         lassoDeleteAt?.let { p -> com.g1.sketchbook.brush.LassoDeleteButton(p.x, p.y, onDelete = { view?.deleteLassoSelection() }) }
                     }
@@ -459,16 +459,19 @@ fun SharedBookScreen(
                     if (!collapsed && horizontal) it.fillMaxWidth() else it
                 }
                 .offset { IntOffset(dragPx.x.roundToInt(), dragPx.y.roundToInt()) }
+            com.g1.sketchbook.brush.GestureOverlay(hud, brush, androidx.compose.ui.graphics.Color(color), erasing, sizeDp, opacity, { s -> view?.onScreen(s) ?: s }) {
+                brush = it; erasing = false; lassoActive = false; fillActive = false
+            }
             BrushControls(
                 brush, color, sizeDp, opacity, erasing,
                 onBrush = { brush = it; erasing = false; lassoActive = false; fillActive = false },
                 onColor = { color = it; erasing = false; session.brushColor = it },
-                onSize = { if (erasing) { eraserSize = it; session.eraserSize = it } else { sizeByBrush[brush] = it; session.setBrushSize(brush, it) } },
-                onOpacity = { if (erasing) { eraserOpacity = it; session.eraserOpacity = it } else { opacityByBrush[brush] = it; session.setBrushOpacity(brush, it) } },
+                onSize = { setSize(it) },
+                onOpacity = { setOpacity(it) },
                 onToggleErase = { erasing = !erasing; if (erasing) { lassoActive = false; fillActive = false } },
                 eraserBlur = eraserBlur, onEraserBlur = { eraserBlur = it; session.eraserBlur = it },
                 onUndo = { view?.undo() }, onRedo = { view?.redo() },
-                onClear = { view?.clearCanvas(); saveLocal(); pushMine() },
+                onClear = { view?.clearCanvas(); deck.keep(); pushMine() },
                 quickFavorites = quickFavorites,
                 onEditQuickFavorite = { i, c -> val nf = quickFavorites.toMutableList(); nf[i] = c; quickFavorites = nf; session.quickFavorites = nf },
                 libraries = libraries,
@@ -508,7 +511,7 @@ fun SharedBookScreen(
                     }
                     ModeToggleButton(mode == ViewMode.GRID) { mode = if (mode == ViewMode.GRID) ViewMode.MAXIMIZE else ViewMode.GRID }
                     com.g1.sketchbook.brush.ScreenControls(
-                        onOpenPages = { pagesOpen = true },
+                        onOpenPages = { deck.flush(); pagesOpen = true },
                         onRotate = { view?.rotate() },
                         locked = locked, onToggleLock = { locked = !locked },
                         onDownload = { showDownloadSheet = true },
@@ -539,12 +542,9 @@ fun SharedBookScreen(
     if (pagesOpen) {
         com.g1.sketchbook.sketchbook.PagePanel(
             sbRepo, book.id, page, pageCount,
-            onSelect = { p -> goTo(p) },
+            onSelect = { p -> deck.go(p) },
             onReorder = { order ->
-                saveLocal()
-                sbRepo.applyPageOrder(book.id, order)
-                val newPage = order.indexOf(page)
-                if (newPage != -1 && newPage != page) { page = newPage; view?.loadContent(sbRepo.loadPage(book.id, newPage)) }
+                deck.reorder(order) { sbRepo.applyPageOrder(book.id, order) }
                 // 상대에게 보이는 순서도 같이 옮긴다. 옛 번호로 전송을 기다리던 그림은 무효로 하고, 지금
                 // 페이지는 아래 pushMine이 최신 그림으로 다시 올린다.
                 order.indices.forEach { snapshotWriter.ticket("$it") }
@@ -552,7 +552,7 @@ fun SharedBookScreen(
                 if (mySnapshots.isNotEmpty()) {
                     val moved = movedPages(mySnapshots, order)
                     mySnapshots = moved
-                    snapshotWriter.write("order", snapshotWriter.ticket("order")) { share.reorderSnapshots(code, myUid, moved, pageCount, page) }
+                    snapshotWriter.write("order", snapshotWriter.ticket("order")) { share.reorderSnapshots(code, myUid, moved, pageCount, deck.page) }
                 }
                 pushMine()
             },

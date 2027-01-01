@@ -82,21 +82,6 @@ fun deleteSynced(scope: CoroutineScope, repo: SketchbookRepository, backup: Back
     }
 }
 
-/** repo.savePage는 PNG 인코딩+디스크 쓰기라 매 붓질(onStrokeEnd)마다 호출되면 메인 스레드에서
- *  체감될 만큼 느리다 — 반드시 백그라운드 스레드에서 돌려야 한다(동기화 붙이기 전엔 항상 그랬음). */
-fun savePageSynced(scope: CoroutineScope, repo: SketchbookRepository, backup: BackupRepository, uid: String, bookId: String, index: Int, bmp: Bitmap) {
-    val key = "$bookId/$index"
-    val ticket = pageWriter.ticket(key)
-    scope.launch(Dispatchers.IO) {
-        pageWriter.write(key, ticket) {
-            repo.savePage(bookId, index, bmp)
-            if (uid.isNotBlank()) backup.pushSketchbookPage(uid, bookId, index, bmp, repo.pageUpdatedAt(bookId, index))
-        }
-    }
-}
-
-private val pageWriter = com.g1.sketchbook.data.LatestWriter()
-
 private fun pushMetaIfSignedIn(scope: CoroutineScope, repo: SketchbookRepository, backup: BackupRepository, uid: String, id: String) {
     if (uid.isBlank()) return
     scope.launch(Dispatchers.IO) { repo.get(id)?.let { backup.pushSketchbookMeta(uid, it) } }

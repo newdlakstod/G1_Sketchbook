@@ -131,6 +131,8 @@ import com.g1.sketchbook.R
 import com.g1.sketchbook.brush.BrushControls
 import com.g1.sketchbook.brush.BrushType
 import com.g1.sketchbook.brush.BrushView
+import com.g1.sketchbook.brush.connectGestures
+import com.g1.sketchbook.brush.watchPen
 import com.g1.sketchbook.brush.IconKeyLine
 import com.g1.sketchbook.brush.IconNewNoteLine
 import com.g1.sketchbook.brush.alignment
@@ -1112,14 +1114,21 @@ fun SketchbookCanvasScreen(
     var eraserBlur by remember { mutableFloatStateOf(session.eraserBlur) }
     val sizeDp = if (erasing) eraserSize else sizeByBrush[brush] ?: 10f
     val opacity = if (erasing) eraserOpacity else opacityByBrush[brush] ?: 100f
+    fun setSize(s: Float) { if (erasing) { eraserSize = s; session.eraserSize = s } else { sizeByBrush[brush] = s; session.setBrushSize(brush, s) } }
+    fun setOpacity(o: Float) { if (erasing) { eraserOpacity = o; session.eraserOpacity = o } else { opacityByBrush[brush] = o; session.setBrushOpacity(brush, o) } }
+    val hud = remember { com.g1.sketchbook.brush.GestureHud() }
     var quickFavorites by remember { mutableStateOf(session.quickFavorites) }
     var libraries by remember { mutableStateOf(session.libraries) }
     var activeLibraryIds by remember { mutableStateOf(session.activeLibraryIds) }
     var eyedropArmed by remember { mutableStateOf(false) }
     var eyedropPreview by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
-    var page by remember { mutableIntStateOf((startPage ?: repo.lastPage(book.id)).coerceIn(0, book.pageCount - 1)) }
+    val deck = remember {
+        PageDeck(repo, book.id, startPage ?: repo.lastPage(book.id), book.pageCount, scope, { view }, afterSave = { p, bmp ->
+            if (myUid.isNotBlank()) backup.pushSketchbookPage(myUid, book.id, p, bmp, repo.pageUpdatedAt(book.id, p))
+        })
+    }
+    val page = deck.page
     LaunchedEffect(page) { repo.setLastPage(book.id, page) }
-    var pageTurns by remember { mutableIntStateOf(0) }
     val pageCount = book.pageCount   // fixed at MAX_PAGES from creation — no add/remove anymore
     var pagesOpen by remember { mutableStateOf(false) }
     var readModeOpen by remember { mutableStateOf(false) }
@@ -1136,16 +1145,8 @@ fun SketchbookCanvasScreen(
     var toolbarContainerRootPos by remember { mutableStateOf(Offset.Zero) }
     val cw = book.size.pxW(); val ch = book.size.pxH()
 
-    // Save the current page SYNCHRONOUSLY (strokes only, no paper) before any page load, so a page
-    // switch can't read the file before an async write finishes (that race dropped recent strokes).
-    fun saveCurrent() { val v = view ?: return; val pg = page; val b = v.exportContent() ?: return; repo.savePage(book.id, pg, b) }
-    fun goTo(p: Int) {
-        if (p == page || p !in 0 until pageCount) return
-        saveCurrent(); page = p; view?.loadContent(repo.loadPage(book.id, p))
-    }
-
     com.g1.sketchbook.ui.ImmersiveModeEffect(hidden = fullscreen)
-    BackHandler { saveCurrent(); onBack() }
+    BackHandler { deck.flush(); onBack() }
     androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .let { if (fullscreen) it else it.systemBarsPadding() }
@@ -1161,7 +1162,7 @@ fun SketchbookCanvasScreen(
         Box(Modifier.fillMaxSize()) {
             // BrushView fills the whole area and fits/auto-rotates the fixed-size page inside it.
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().watchPen { view },
                 factory = { ctx ->
                     BrushView(ctx).also { v ->
                         v.paper = BitmapFactory.decodeResource(ctx.resources, bgDrawable(book.bgKey))
@@ -1177,9 +1178,6 @@ fun SketchbookCanvasScreen(
                     v.erasing = erasing; v.locked = locked; v.eraserBlur = eraserBlur
                     v.lassoMode = lassoActive; v.fillMode = fillActive
                     v.onLassoSelectionChanged = { has, x, y -> lassoDeleteAt = if (has) Offset(x, y) else null }
-                    v.twoFingerTapAction = session.twoFingerTapAction
-                    v.threeFingerTapAction = session.threeFingerTapAction
-                    v.longPressAction = session.longPressAction
                     v.eyedropArmed = eyedropArmed
                     v.onEyedropPreview = { c, x, y -> eyedropPreview = Triple(c, x, y) }
                     v.onEyedrop = { c ->
@@ -1187,8 +1185,15 @@ fun SketchbookCanvasScreen(
                         color = col; session.brushColor = col; erasing = false; eyedropArmed = false; eyedropPreview = null
                     }
                     v.onEyedropCancel = { eyedropArmed = false; eyedropPreview = null }
-                    v.onToggleToolbars = { toolbarCollapsed = !toolbarCollapsed }
-                    v.onThreeFingerSwipe = if (session.swipePages) { dir -> goTo(page + dir); pageTurns++ } else null
+                    v.connectGestures(hud, session::gesture, brush, erasing, sizeDp, opacity, { setSize(it) }, { setOpacity(it) }) { action ->
+                        when (action) {
+                            com.g1.sketchbook.brush.GestureAction.EYEDROP -> eyedropArmed = true
+                            com.g1.sketchbook.brush.GestureAction.TOGGLE_TOOLBARS -> toolbarCollapsed = !toolbarCollapsed
+                            com.g1.sketchbook.brush.GestureAction.PAGE_NEXT -> deck.turn(1)
+                            com.g1.sketchbook.brush.GestureAction.PAGE_PREV -> deck.turn(-1)
+                            else -> {}
+                        }
+                    }
                     v.onLassoTapOutside = { lassoActive = false; erasing = preLassoErasing; fillActive = preLassoFillActive }
                     v.onStylusButtonChanged = { pressed ->
                         if (pressed) {
@@ -1198,10 +1203,10 @@ fun SketchbookCanvasScreen(
                             erasing = preStylusErasing; lassoActive = preStylusLasso; fillActive = preStylusFill
                         }
                     }
-                    v.onStrokeEnd = { val pg = page; v.exportContent()?.let { b -> savePageSynced(scope, repo, backup, myUid, book.id, pg, b) } }
+                    v.onStrokeEnd = { deck.keep() }
                 },
             )
-            com.g1.sketchbook.ui.PageTurnNotice(pageTurns, page, pageCount)
+            com.g1.sketchbook.ui.PageTurnNotice(deck.turns, page, pageCount)
             eyedropPreview?.let { (c, x, y) -> com.g1.sketchbook.brush.EyedropFloatingPreview(c, x, y) }
             lassoDeleteAt?.let { p -> com.g1.sketchbook.brush.LassoDeleteButton(p.x, p.y, onDelete = { view?.deleteLassoSelection() }) }
             // 올가미로 선택한 영역만 투명 배경 PNG로 갤러리에 저장(2026-08-30 요청) — 원본 캔버스는
@@ -1224,15 +1229,18 @@ fun SketchbookCanvasScreen(
                 if (!collapsed && horizontal) it.fillMaxWidth() else it
             }
             .offset { IntOffset(dragPx.x.roundToInt(), dragPx.y.roundToInt()) }
+        com.g1.sketchbook.brush.GestureOverlay(hud, brush, androidx.compose.ui.graphics.Color(color), erasing, sizeDp, opacity, { s -> view?.onScreen(s) ?: s }) {
+            brush = it; erasing = false; lassoActive = false; fillActive = false
+        }
         BrushControls(
             brush, color, sizeDp, opacity, erasing,
             onBrush = { brush = it; erasing = false; lassoActive = false; fillActive = false },
             onColor = { color = it; erasing = false; session.brushColor = it },
-            onSize = { if (erasing) { eraserSize = it; session.eraserSize = it } else { sizeByBrush[brush] = it; session.setBrushSize(brush, it) } },
-            onOpacity = { if (erasing) { eraserOpacity = it; session.eraserOpacity = it } else { opacityByBrush[brush] = it; session.setBrushOpacity(brush, it) } },
+            onSize = { setSize(it) },
+            onOpacity = { setOpacity(it) },
             onToggleErase = { erasing = !erasing; if (erasing) { lassoActive = false; fillActive = false } },
             eraserBlur = eraserBlur, onEraserBlur = { eraserBlur = it; session.eraserBlur = it },
-            onUndo = { view?.undo() }, onRedo = { view?.redo() }, onClear = { view?.clearCanvas(); saveCurrent() },
+            onUndo = { view?.undo() }, onRedo = { view?.redo() }, onClear = { view?.clearCanvas(); deck.keep() },
             quickFavorites = quickFavorites,
             onEditQuickFavorite = { i, c -> val nf = quickFavorites.toMutableList(); nf[i] = c; quickFavorites = nf; session.quickFavorites = nf },
             libraries = libraries,
@@ -1271,14 +1279,14 @@ fun SketchbookCanvasScreen(
             trailing = {
                 Text("${page + 1}/$pageCount", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 com.g1.sketchbook.brush.ScreenControls(
-                    onOpenPages = { pagesOpen = true },
-                    onReadMode = { saveCurrent(); readModeOpen = true },
+                    onOpenPages = { deck.flush(); pagesOpen = true },
+                    onReadMode = { deck.flush(); readModeOpen = true },
                     onRotate = { view?.rotate() },
                     locked = locked, onToggleLock = { locked = !locked },
                     fullscreen = fullscreen, onToggleFullscreen = { fullscreen = !fullscreen },
                     onDownload = { showDownloadSheet = true },
                     onCollapseBar = if (toolbarCollapsed) null else { { brushPanelOpen = false; toolbarCollapsed = true } },
-                    onExit = { saveCurrent(); onBack() },
+                    onExit = { deck.flush(); onBack() },
                     dock = toolbarDock,
                 )
             },
@@ -1306,12 +1314,9 @@ fun SketchbookCanvasScreen(
     if (pagesOpen) {
         PagePanel(
             repo, book.id, page, pageCount,
-            onSelect = { p -> goTo(p) },
+            onSelect = { p -> deck.go(p) },
             onReorder = { order ->
-                saveCurrent()
-                reorderPagesSynced(scope, repo, backup, myUid, book.id, order, pageCount)
-                val newPage = order.indexOf(page)
-                if (newPage != -1 && newPage != page) { page = newPage; view?.loadContent(repo.loadPage(book.id, newPage)) }
+                deck.reorder(order) { reorderPagesSynced(scope, repo, backup, myUid, book.id, order, pageCount) }
             },
             onDismiss = { pagesOpen = false },
         )
@@ -1319,7 +1324,7 @@ fun SketchbookCanvasScreen(
     if (readModeOpen) {
         com.g1.sketchbook.readmode.ReadModeScreen(
             repo = repo, book = book, startPage = page,
-            onClose = { lastPage -> readModeOpen = false; goTo(lastPage) },
+            onClose = { lastPage -> readModeOpen = false; deck.go(lastPage) },
         )
     }
 }

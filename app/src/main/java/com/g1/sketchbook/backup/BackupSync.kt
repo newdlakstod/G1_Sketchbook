@@ -3,6 +3,8 @@ package com.g1.sketchbook.backup
 import android.content.Context
 import com.g1.sketchbook.brush.BrushType
 import com.g1.sketchbook.brush.GestureAction
+import com.g1.sketchbook.brush.GestureFingers
+import com.g1.sketchbook.brush.GestureMotion
 import com.g1.sketchbook.data.ColorLibrary
 import com.g1.sketchbook.data.SessionStore
 import com.g1.sketchbook.diary.DiaryRepository
@@ -190,8 +192,9 @@ fun syncSettingsUp(session: SessionStore, backup: BackupRepository, uid: String)
     val record = RemoteSettings(
         nickname = session.nickname, themeMode = session.themeMode,
         activeLibraryIds = session.activeLibraryIds, quickFavorites = session.quickFavorites,
-        gesture2Tap = session.twoFingerTapAction.name, gesture3Tap = session.threeFingerTapAction.name,
-        gestureLongPress = session.longPressAction.name, largeCovers = session.largeCovers,
+        gesture2Tap = session.gesture(2, GestureMotion.TAP).name, gesture3Tap = session.gesture(3, GestureMotion.TAP).name,
+        gestures = GestureFingers.flatMap { n -> GestureMotion.entries.map { m -> "${n}_${m.name}" to session.gesture(n, m).name } }.toMap(),
+        largeCovers = session.largeCovers,
         brushColor = session.brushColor,
         brushSizes = BrushType.entries.associate { it.name to session.brushSize(it) },
         brushOpacities = BrushType.entries.associate { it.name to session.brushOpacity(it) },
@@ -211,9 +214,10 @@ private fun applyRemoteSettings(session: SessionStore, backup: BackupRepository,
     // size 체크하는 것과 동일한 방어). 빈 값은 무시하고 로컬 기본값을 유지한다.
     if (r.activeLibraryIds.isNotEmpty()) session.activeLibraryIds = r.activeLibraryIds
     if (r.quickFavorites.size == SessionStore.QuickFavoritesCount) session.quickFavorites = r.quickFavorites
-    session.twoFingerTapAction = runCatching { GestureAction.valueOf(r.gesture2Tap) }.getOrDefault(GestureAction.NONE)
-    session.threeFingerTapAction = runCatching { GestureAction.valueOf(r.gesture3Tap) }.getOrDefault(GestureAction.NONE)
-    session.longPressAction = runCatching { GestureAction.valueOf(r.gestureLongPress) }.getOrDefault(GestureAction.NONE)
+    val gestures = r.gestures.ifEmpty { mapOf("2_TAP" to r.gesture2Tap, "3_TAP" to r.gesture3Tap) }
+    for (n in GestureFingers) for (m in GestureMotion.entries) {
+        gestures["${n}_${m.name}"]?.let { name -> runCatching { GestureAction.valueOf(name) }.getOrNull() }?.let { session.setGesture(n, m, it) }
+    }
     session.largeCovers = r.largeCovers
     session.brushColor = r.brushColor
     BrushType.entries.forEach { t ->

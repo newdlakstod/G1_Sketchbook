@@ -55,6 +55,12 @@ import com.g1.sketchbook.brush.BrushControls
 import com.g1.sketchbook.brush.BrushPalette
 import com.g1.sketchbook.brush.BrushType
 import com.g1.sketchbook.brush.BrushView
+import com.g1.sketchbook.brush.GestureAction
+import com.g1.sketchbook.brush.GestureHud
+import com.g1.sketchbook.brush.GestureOverlay
+import com.g1.sketchbook.brush.connectGestures
+import com.g1.sketchbook.brush.defaultGesture
+import com.g1.sketchbook.brush.watchPen
 import com.g1.sketchbook.brush.ScreenControls
 import com.g1.sketchbook.brush.ToolbarDock
 import com.g1.sketchbook.brush.alignment
@@ -87,6 +93,7 @@ private fun BrushCanvasPreview() {
     var eraserOpacity by remember { mutableFloatStateOf(100f) }
     var eraserBlur by remember { mutableFloatStateOf(0f) }
     val effectiveOpacity = if (erasing) eraserOpacity else opacity
+    val hud = remember { GestureHud() }
     var eyedropArmed by remember { mutableStateOf(false) }
     var eyedropPreview by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
     var locked by remember { mutableStateOf(false) }
@@ -116,7 +123,7 @@ private fun BrushCanvasPreview() {
             val toolbarContainerHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxHeight.toPx() }
             val topInset = com.g1.sketchbook.brush.topBarInsetPx(dock, fullscreen)
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().watchPen { view },
                 factory = { context ->
                     BrushView(context).apply {
                         initCanvas(390, 600)
@@ -148,7 +155,14 @@ private fun BrushCanvasPreview() {
                     v.onEyedropPreview = { c, x, y -> eyedropPreview = Triple(c, x, y) }
                     v.onEyedrop = { c -> color = (c.toLong() and 0xFFFFFFFFL); erasing = false; eyedropArmed = false; eyedropPreview = null }
                     v.onEyedropCancel = { eyedropArmed = false; eyedropPreview = null }
-                    v.onToggleToolbars = { collapsed = !collapsed }
+                    v.connectGestures(hud, ::defaultGesture, brush, erasing, sizeDp, effectiveOpacity, { sizeDp = it },
+                        { if (erasing) eraserOpacity = it else opacity = it }) { action ->
+                        when (action) {
+                            GestureAction.EYEDROP -> eyedropArmed = true
+                            GestureAction.TOGGLE_TOOLBARS -> collapsed = !collapsed
+                            else -> {}
+                        }
+                    }
                 },
             )
             eyedropPreview?.let { (c, x, y) -> com.g1.sketchbook.brush.EyedropFloatingPreview(c, x, y) }
@@ -163,6 +177,9 @@ private fun BrushCanvasPreview() {
                     if (!barCollapsed && horizontal) it.fillMaxWidth() else it
                 }
                 .offset { IntOffset(barDragPx.x.roundToInt(), barDragPx.y.roundToInt()) }
+            GestureOverlay(hud, brush, Color(color), erasing, sizeDp, effectiveOpacity, { s -> view?.onScreen(s) ?: s }) {
+                brush = it; erasing = false; lassoActive = false; fillActive = false
+            }
             BrushControls(
                 brush = brush,
                 color = color,

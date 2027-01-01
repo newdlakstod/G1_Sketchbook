@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.g1.sketchbook.brush.BrushType
 import com.g1.sketchbook.brush.GestureAction
+import com.g1.sketchbook.brush.GestureFingers
+import com.g1.sketchbook.brush.GestureMotion
+import com.g1.sketchbook.brush.defaultGesture
 import com.g1.sketchbook.ui.theme.Dimens
 import java.io.File
 import java.io.FileOutputStream
@@ -79,25 +82,18 @@ class SessionStore(context: Context, uid: String? = null) {
             ColorLibrary(id = "default-${i + 1}", name = "라이브러리 ${i + 1}", colors = colors)
         }
 
-    /** Gesture shortcuts — two/three-finger tap and long-press, each mapped to an action. 두 손가락 탭만
-     *  기본값이 되돌리기이고(2026-12-31) 나머지는 꺼짐 — 사용자가 직접 고른 값이 있으면 그대로 따른다. */
-    var twoFingerTapAction: GestureAction
-        get() = readGesture(KEY_GESTURE_2TAP, GestureAction.UNDO)
-        set(value) = prefs.edit().putString(KEY_GESTURE_2TAP, value.name).apply()
-    var threeFingerTapAction: GestureAction
-        get() = readGesture(KEY_GESTURE_3TAP)
-        set(value) = prefs.edit().putString(KEY_GESTURE_3TAP, value.name).apply()
-    var longPressAction: GestureAction
-        get() = readGesture(KEY_GESTURE_LONGPRESS)
-        set(value) = prefs.edit().putString(KEY_GESTURE_LONGPRESS, value.name).apply()
+    /** 손가락 수([GestureFingers])와 동작마다 고른 기능. 고른 적이 없으면 [defaultGesture]. */
+    fun gesture(fingers: Int, motion: GestureMotion): GestureAction =
+        prefs.getString(gestureKey(fingers, motion), null)?.let { runCatching { GestureAction.valueOf(it) }.getOrNull() } ?: defaultGesture(fingers, motion)
+    fun setGesture(fingers: Int, motion: GestureMotion, action: GestureAction) =
+        prefs.edit().putString(gestureKey(fingers, motion), action.name).apply()
 
-    /** 세 손가락으로 밀어 스케치북 페이지를 넘길지. 처음에는 켜져 있고, 이 기기에만 저장한다. */
-    var swipePages: Boolean
-        get() = prefs.getBoolean("gesture_swipe_pages", true)
-        set(value) = prefs.edit().putBoolean("gesture_swipe_pages", value).apply()
-
-    private fun readGesture(key: String, default: GestureAction = GestureAction.NONE): GestureAction =
-        prefs.getString(key, null)?.let { runCatching { GestureAction.valueOf(it) }.getOrNull() } ?: default
+    // 한 번 터치는 예전 버전에서 고른 값을 그대로 이어 쓴다.
+    private fun gestureKey(fingers: Int, motion: GestureMotion) = when {
+        motion == GestureMotion.TAP && fingers == 2 -> KEY_GESTURE_2TAP
+        motion == GestureMotion.TAP && fingers == 3 -> KEY_GESTURE_3TAP
+        else -> "gesture_${fingers}_${motion.name}"
+    }
 
     /** 스케치북 목록 표지 크기 — 크게/작게 중 사용자가 고르면, 실제 한 줄에 몇 개가 들어가는지는 화면
      *  폭에 맞춰 자동으로 계산된다(GridCells.Adaptive, 2026-08-27). 예전엔 3/4/5열을 직접 골랐었다 —
@@ -153,7 +149,6 @@ class SessionStore(context: Context, uid: String? = null) {
         private const val KEY_QUICK_FAVS = "quick_fav_colors"
         private const val KEY_GESTURE_2TAP = "gesture_2tap"
         private const val KEY_GESTURE_3TAP = "gesture_3tap"
-        private const val KEY_GESTURE_LONGPRESS = "gesture_longpress"
         private const val KEY_GRID_COLUMNS = "grid_columns" // 더 안 씀(옛 3/4/5열 값, Int) — largeCovers가 새 키를 씀
         private const val KEY_COVER_SIZE_LARGE = "cover_size_large"
         private const val KEY_BRUSH_COLOR = "brush_color"

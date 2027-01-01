@@ -15,6 +15,7 @@ import android.graphics.RectF
 import android.os.Build
 import android.os.SystemClock
 import android.util.AttributeSet
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import com.g1.sketchbook.ui.theme.Dimens
@@ -31,16 +32,13 @@ import kotlin.random.Random
 /** [BALL]은 굵기가 일정한 볼펜, [PEN]은 빠르게 그으면 가늘어지는 만년필. 이름은 설정에 저장되므로 바꾸지 않는다. */
 enum class BrushType { BALL, PEN, CRAYON, WATER, WATER_DRY, INK, GOUACHE, OIL }
 
-/** Action a gesture can trigger — mapped per-gesture in Settings, off (NONE) by default. */
-enum class GestureAction { NONE, UNDO, REDO, EYEDROP, TOGGLE_TOOLBARS }
-
 /**
  * Fixed-resolution canvas: strokes are drawn into bitmaps sized to the sketchbook's own pixel
  * dimensions (independent of screen). The content is then fit into the view (with an optional 90°
  * rotation) via a display matrix, and touches are mapped back through its inverse — so every visible
  * part of the paper is drawable, at any screen size, and saves come out at full resolution.
  *
- * One finger draws; two fingers pinch to zoom and pan. (Multi-finger undo/redo was removed.)
+ * One finger (or the S Pen) draws; two fingers pinch to zoom and pan. 2~4손가락 동작은 [FingerGestures]가 가려낸다.
  */
 class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
 
@@ -78,10 +76,13 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     var topInset = 0f
         set(value) { if (field != value) { field = value; resetZoom(); computeDisplay(); invalidate() } }
 
-    // Gesture shortcuts (configured in Settings; NONE = off, so behaviour is unchanged until opted in).
-    var twoFingerTapAction = GestureAction.NONE
-    var threeFingerTapAction = GestureAction.NONE
-    var longPressAction = GestureAction.NONE
+    /** 손가락 수와 동작에 연결된 기능(설정에서 고른다). */
+    var gestureFor: (Int, GestureMotion) -> GestureAction = { _, _ -> GestureAction.NONE }
+    /** 되돌리기와 다시 실행을 뺀 나머지 기능은 화면 쪽에서 처리한다. */
+    var onGesture: ((GestureAction) -> Unit)? = null
+    /** 굵기·불투명도 조절. 두 번째 값은 시작한 뒤 움직인 양(오른쪽·위가 +, 1이면 전체 범위), 세 번째는 방금 시작했는지. */
+    var onAdjust: ((GestureAction, Float, Boolean) -> Unit)? = null
+    var onAdjustEnd: (() -> Unit)? = null
     /** Fires continuously while an armed eyedropper drag is in progress: sampled colour + screen pos,
      *  for a floating preview bubble the caller can render (no colour change until release). */
     var onEyedropPreview: ((Int, Float, Float) -> Unit)? = null
@@ -89,14 +90,6 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     var onEyedrop: ((Int) -> Unit)? = null
     /** Armed drag was released outside the canvas / cancelled — caller should hide its preview bubble. */
     var onEyedropCancel: (() -> Unit)? = null
-    /** GestureAction.TOGGLE_TOOLBARS fired — caller toggles its own floating toolbars' collapsed
-     *  state (BrushView has no notion of them, just relays the gesture). */
-    var onToggleToolbars: (() -> Unit)? = null
-    /** Fires once per three-finger horizontal swipe past the threshold: +1 = next page, -1 = previous.
-     *  Purely a signal (no built-in animation) — the caller just calls goTo(page±dir) instantly. Two
-     *  fingers still pinch-zoom/pan as before; a third finger switches that gesture to page-turning
-     *  instead, so the two never fight over the same drag. */
-    var onThreeFingerSwipe: ((Int) -> Unit)? = null
     /** Set true to make the next touch sample a colour instead of drawing (toolbar eyedropper). Stays
      *  armed for the whole press-drag-release; disarmed automatically on release. */
     var eyedropArmed = false
@@ -200,54 +193,33 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     private val MIN_SCALE = Dimens.Canvas.minZoom   // zoom OUT past fit (PPT-style); see ui.theme.Dimens
     private val MAX_SCALE = Dimens.Canvas.maxZoom
     private val MAX_UNDO = 19          // kept snapshots; +1 (the live state) = 20 undoable steps
-    private val LONG_PRESS_MS = 500L
-    private val TAP_WINDOW_MS = 300L
 
     private val userM = Matrix()              // view-space pinch zoom/pan on top of the fit
     private var userScale = 1f                // total user zoom (1 = fit, capped at 5)
-    private var pinching = false
+    /** 두 손가락 확대·이동의 직전 상태. 0이면 다음 움직임에서 다시 잡는다(손가락이 바뀌면 튀지 않게). */
     private var prevDist = 0f
     private var prevMidX = 0f; private var prevMidY = 0f
-    // When a finger lifts but 2+ remain (e.g. releasing the 3rd finger after a page-turn swipe),
-    // Android reassigns pointer indices 0/1 to whichever fingers are left — spacing()/midX()/midY()
-    // always read those indices, so prevDist/prevMidX/prevMidY (last computed against the *old*
-    // index assignment) no longer describe the same two fingers. Left as-is, the next MOVE event
-    // diffs against that stale point and applies a sudden, spurious pan/zoom jump. This flag tells
-    // the next MOVE to just re-baseline instead of diffing.
-    private var resyncPinchBaseline = false
 
-    // Multi-finger tap detection (2/3-finger tap gestures) — tracked alongside the pinch above,
-    // but harmless no-ops while both tap actions are GestureAction.NONE (the default).
-    private val tapSlopPx = 24f * resources.displayMetrics.density
-    private var multiDownTime = 0L
-    private var multiDownCount = 0
-    private var multiStartMidX = 0f; private var multiStartMidY = 0f
-    private var multiStartDist = 0f
-    private var multiMoved = false
-    private var multiTapFired = false
-    private var threeFingerSwipeFired = false
-    private val pageSwipeThresholdPx = 72f * resources.displayMetrics.density
+    private val density = resources.displayMetrics.density
+    private val fingers = FingerGestures(16f * density, 44f * density) { n, motion -> gestureFor(n, motion) != GestureAction.NONE }
+    private val startM = Matrix(); private var startScale = 1f
+    private val holdCheck = Runnable { fingers.hold()?.let { performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); fire(it) } }
+    private var midAllX = 0f; private var midAllY = 0f; private var spreadAll = 0f
+    /** 지금 손을 움직여 조절하고 있는 기능. */
+    private var adjusting: GestureAction? = null
+    private var adjustX = 0f; private var adjustY = 0f
 
-    // Long-press detection — a stroke always starts on ACTION_DOWN (so a plain tap still draws a
-    // dot); if the finger sits still past LONG_PRESS_MS without lifting, we undo that tentative dot
-    // and fire the mapped gesture instead. Also a no-op while longPressAction is NONE.
-    private var longPressPending = false
+    /** 다음 페이지 그림을 기다리는 동안 true. 그리기와 저장을 막아 두 페이지가 섞이지 않게 한다. */
+    var pageLoading = false; private set
+
+    // S펜을 쓰는 동안 화면에 닿은 손바닥은 그리기에도 제스처에도 쓰지 않는다.
+    private var penSeen = -10_000L
+    private var penDown = false
+    private var palmMuted = false
+    /** 지금 선을 긋는 S펜의 힘. 손가락이면 -1. */
+    private var penPress = -1f
+    private var strokeAt = 0L
     private var downX = 0f; private var downY = 0f
-    private val longPressRunnable = Runnable {
-        if (longPressPending && strokeStarted && !pinching) {
-            longPressPending = false
-            discardStroke()
-            if (longPressAction == GestureAction.EYEDROP) {
-                // Hand off to the same press-drag-release flow the toolbar eyedropper uses, instead
-                // of firing blind — the finger is still down, so this shows the floating colour
-                // preview immediately and only commits when the finger lifts.
-                eyedropDragging = true
-                pickColorAt(downX, downY)?.let { c -> onEyedropPreview?.invoke(c, downX, downY) }
-            } else {
-                runGesture(longPressAction, downX, downY)
-            }
-        }
-    }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -305,7 +277,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         resetZoom(); computeDisplay(); invalidate()
     }
 
-    private fun resetZoom() { userM.reset(); userScale = 1f; pinching = false; prevDist = 0f }
+    private fun resetZoom() { userM.reset(); userScale = 1f; prevDist = 0f }
 
     fun rotate() { if (locked) return; rotationQ = (rotationQ + 1) % 4; resetZoom(); computeDisplay(); invalidate() }
 
@@ -346,6 +318,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         val ax = axisAdjust(r.left, r.right, width.toFloat())
         val ay = axisAdjust(r.top, r.bottom, height.toFloat())
         if (ax != 0f || ay != 0f) { userM.postTranslate(ax, ay); computeDisplay() }
+        selectionScreenAnchor()?.let { a -> onLassoSelectionChanged?.invoke(true, a[0], a[1]) }
         invalidate()
     }
 
@@ -421,7 +394,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         }
     }
 
-    fun clearCanvas() { pushUndo(); redo.clear(); clearSelection(); content?.drawColor(0, PorterDuff.Mode.CLEAR); invalidate() }
+    fun clearCanvas() { if (pageLoading) return; pushUndo(); redo.clear(); clearSelection(); content?.drawColor(0, PorterDuff.Mode.CLEAR); invalidate() }
 
     /** 라소로 선택된 영역의 내용만 지운다(툴바 "선택 지우기" 버튼) — 선택이 없으면 아무 것도 안 한다. */
     fun deleteLassoSelection() {
@@ -502,7 +475,25 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         pushTo(undo, UndoEntry(Bitmap.createBitmap(b, r.left, r.top, r.width(), r.height()), r))
     }
 
+    /** 페이지를 넘기기 직전에 부른다. 긋던 선을 지금 페이지에 마무리하고 [loadContent]까지 그리기를 멈춘다. */
+    fun holdPage() {
+        if (strokeStarted) { if (fillMode) discardStroke() else endStroke() }
+        undo.clear(); redo.clear()
+        pageLoading = true
+    }
+
+    /** 새 페이지가 넘긴 방향에서 살짝 밀려 들어온다. */
+    fun slideIn(step: Int) {
+        animate().cancel()
+        translationX = step.coerceIn(-1, 1) * 56f * density; alpha = 0.35f
+        animate().translationX(0f).alpha(1f).setDuration(190L).start()
+    }
+
+    /** 굵기 [size]가 지금 화면에서 보이는 지름(px). */
+    fun onScreen(size: Float) = size * (if (erasing) EraserScale else scaleFor()) * fitScale * userScale
+
     fun loadContent(saved: Bitmap?) {
+        pageLoading = false
         undo.clear(); redo.clear()
         clearSelection()
         baseStale = true
@@ -534,8 +525,61 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     fun exportContent(): Bitmap? = contentBmp?.copy(Bitmap.Config.ARGB_8888, false)
 
     // ---- touch (one finger draws, two fingers pinch-zoom/pan) ----
+    /** S펜이 가까이 떠 있거나 닿았다. 직전에 손바닥이 그은 점이 있으면 지운다. */
+    fun penNear() {
+        val now = SystemClock.uptimeMillis()
+        penSeen = now
+        if (strokeStarted && penPress < 0f && now - strokeAt < 500) { discardStroke(); palmMuted = true }
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (!drawEnabled) return false
+        val now = SystemClock.uptimeMillis()
+        val pen = (0 until e.pointerCount).firstOrNull { isPen(e, it) }
+        if (pen == null) {
+            if (e.actionMasked == MotionEvent.ACTION_DOWN)
+                palmMuted = now - penSeen < (if (penDown) 2000 else 700)
+            return if (palmMuted) true else handleTouch(e)
+        }
+        penSeen = now
+        palmMuted = true   // 펜과 함께 닿은 손은 모두 뗄 때까지 무시한다
+        val action = when (e.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN -> if (e.actionIndex == pen) MotionEvent.ACTION_DOWN else return true
+            MotionEvent.ACTION_POINTER_UP -> if (e.actionIndex == pen) MotionEvent.ACTION_UP else return true
+            else -> e.actionMasked
+        }
+        if (action == MotionEvent.ACTION_DOWN) penDown = true
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) penDown = false
+        if (e.pointerCount == 1) return handleTouch(e)
+        val only = onlyPointer(e, pen, action)
+        handleTouch(only)
+        only.recycle()
+        return true
+    }
+
+    private fun isPen(e: MotionEvent, i: Int) =
+        e.getToolType(i) == MotionEvent.TOOL_TYPE_STYLUS || e.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER
+
+    /** 손바닥이 섞인 터치에서 펜만 남긴다. 묶여 온 중간 점도 그대로 옮긴다. */
+    private fun onlyPointer(e: MotionEvent, i: Int, action: Int): MotionEvent {
+        val props = arrayOf(MotionEvent.PointerProperties().also { e.getPointerProperties(i, it) })
+        val coords = arrayOf(MotionEvent.PointerCoords())
+        val past = if (action == MotionEvent.ACTION_MOVE) e.historySize else 0
+        fun read(h: Int) = if (h < past) e.getHistoricalPointerCoords(i, h, coords[0]) else e.getPointerCoords(i, coords[0])
+        fun time(h: Int) = if (h < past) e.getHistoricalEventTime(h) else e.eventTime
+        read(0)
+        val out = MotionEvent.obtain(e.downTime, time(0), action, 1, props, coords, e.metaState, e.buttonState,
+            e.xPrecision, e.yPrecision, e.deviceId, e.edgeFlags, e.source, e.flags)
+        for (h in 1..past) { read(h); out.addBatch(time(h), coords, e.metaState) }
+        return out
+    }
+
+    private fun handleTouch(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (strokeStarted) discardStroke()   // 손바닥이 긋던 선 위로 펜이 닿은 경우
+            lassoDrawing = false
+            stopAdjust(); removeCallbacks(holdCheck); fingers.reset()
+        }
         if (e.actionMasked == MotionEvent.ACTION_DOWN) onTouchDown?.invoke()
         // 지금 어떤 모드(브러시/올가미/채우기/스포이드)든 상관없이 버튼 눌림/뗌 변화만 먼저 감지 —
         // 아래 모드별 분기와 완전히 독립적이라 어느 도구를 쓰던 중이었어도 정확히 반영된다.
@@ -583,7 +627,8 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         // 하나 더 닿으면 두 손가락 사이 거리·각도 변화로 크기·회전을 함께 조작한다(사진 앱들의 표준
         // 두 손가락 트랜스폼 제스처와 같은 방식 — 손가락 중점을 축으로 매 프레임 회전→확대→이동을
         // 누적 적용).
-        if (lassoMode) {
+        // 선택을 옮기는 중이 아닐 때 손가락이 더 닿으면 그리던 올가미를 접고 아래의 확대·제스처로 넘긴다.
+        if (lassoMode && (movingSelection || (e.pointerCount < 2 && fingers.phase == FingerGestures.Phase.IDLE))) {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     val p = mapPoint(e.x, e.y)
@@ -655,114 +700,107 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         // 무조건 true를 반환해 다른 제스처를 전부 막고 있었음, 2026-08-20).
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                pinching = false
                 val p = mapPoint(e.x, e.y); lx = p[0]; ly = p[1]; lt = now; smoothedSpeed = 0f
-                downX = e.x; downY = e.y
-                beginStroke(lx, ly)
-                if (longPressAction != GestureAction.NONE) {
-                    longPressPending = true
-                    postDelayed(longPressRunnable, LONG_PRESS_MS)
-                }
+                downX = e.x; downY = e.y; strokeAt = now
+                penPress = if (isPen(e, 0)) e.pressure else -1f
+                if (!pageLoading) beginStroke(lx, ly)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                if (longPressPending) { longPressPending = false; removeCallbacks(longPressRunnable) }
-                if (e.pointerCount == 2) {
-                    if (strokeStarted) discardStroke()   // don't leave a stray dot when zoom begins
-                    pinching = true
-                    prevDist = spacing(e); prevMidX = midX(e); prevMidY = midY(e)
-                    multiStartDist = prevDist; multiStartMidX = prevMidX; multiStartMidY = prevMidY
-                    multiDownTime = now; multiDownCount = 2; multiMoved = false; multiTapFired = false
-                } else if (e.pointerCount == 3) {
-                    // 3번째 손가락이 닿은 시점을 스와이프 기준점으로 다시 잡는다 — 2손가락 핀치 중
-                    // 3번째가 얹히는 경우에도 페이지 넘기기 판정이 그 순간부터 새로 시작되도록.
-                    multiStartMidX = midX(e); multiStartMidY = midY(e)
-                    multiDownTime = now; multiDownCount = 3; multiMoved = false; multiTapFired = false
-                    threeFingerSwipeFired = false
+                if (strokeStarted) discardStroke()   // 여러 손가락 동작이 시작되면 첫 손가락이 찍은 점을 지운다
+                if (lassoDrawing) { lassoDrawing = false; lassoPath.reset(); invalidate() }
+                if (fingers.phase == FingerGestures.Phase.IDLE) { startM.set(userM); startScale = userScale }
+                measure(e)
+                if (fingers.down(e.pointerCount, midAllX, midAllY, spreadAll, now)) {
+                    userM.set(startM); userScale = startScale; clampAndRefresh()
                 }
+                prevDist = 0f
+                removeCallbacks(holdCheck)
+                if (fingers.phase == FingerGestures.Phase.WAIT) postDelayed(holdCheck, FingerGestures.HOLD_MS)
             }
             MotionEvent.ACTION_MOVE -> {
-                if (pinching) {
-                    // Pinch/pan math always reads the first two pointers (spacing/midX/midY use
-                    // index 0/1), regardless of whether a 3rd finger is also down.
-                    val d = spacing(e); val mx = midX(e); val my = midY(e)
-                    if (resyncPinchBaseline) {
-                        resyncPinchBaseline = false
-                        prevDist = d; prevMidX = mx; prevMidY = my
-                        multiMoved = false
-                    }
-                    if (!multiMoved && (hypot(mx - multiStartMidX, my - multiStartMidY) > tapSlopPx ||
-                            kotlin.math.abs(d - multiStartDist) > tapSlopPx)) multiMoved = true
-                    if (e.pointerCount == 3) {
-                        // 3손가락 스와이프 = 페이지 넘기기. 핀치/팬과는 완전히 분리된 제스처라, 3번째
-                        // 손가락이 있는 동안은 확대/이동을 전혀 적용하지 않고 스와이프 판정만 한다
-                        // (같은 드래그가 캔버스도 밀고 페이지도 넘기면 둘 다 어색해짐).
-                        if (!threeFingerSwipeFired) {
-                            val dx = mx - multiStartMidX; val dy = my - multiStartMidY
-                            if (kotlin.math.abs(dx) > pageSwipeThresholdPx && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f) {
-                                threeFingerSwipeFired = true
-                                onThreeFingerSwipe?.invoke(if (dx < 0f) 1 else -1)
-                            }
-                        }
-                    } else if (e.pointerCount == 2) {
-                        // Only apply the pinch/pan transform once we're sure this isn't a tap (past
-                        // slop) — otherwise the tiny natural hand tremor of placing/lifting fingers for
-                        // a tap gesture (e.g. redo) nudges the canvas by a stray pixel or two every time.
-                        if (multiMoved && prevDist > 0f) {
-                            // 화면 잠금: 확대·축소는 막되 두 손가락 이동(팬)은 그대로 허용한다.
-                            if (!locked) {
-                                var ds = d / prevDist
-                                val ns = (userScale * ds).coerceIn(MIN_SCALE, MAX_SCALE); ds = ns / userScale; userScale = ns
-                                userM.postScale(ds, ds, mx, my)
-                            }
-                            userM.postTranslate(mx - prevMidX, my - prevMidY)
-                            clampAndRefresh()
-                        }
-                    }
-                    prevDist = d; prevMidX = mx; prevMidY = my
-                } else if (strokeStarted && !pinching) {
+                val adjust = adjusting
+                if (adjust != null) {
+                    measure(e)
+                    onAdjust?.invoke(adjust, ((midAllX - adjustX) - (midAllY - adjustY)) / (260f * density), false)
+                } else if (fingers.phase != FingerGestures.Phase.IDLE && e.pointerCount >= 2) {
+                    measure(e)
+                    fingers.move(midAllX, midAllY, spreadAll, userScale > 1.02f)?.let { fire(it) }
+                    pinch(e)
+                } else if (strokeStarted) {
                     // 화면 터치 샘플링 주파수(보통 120Hz+)가 프레임 콜백 주기(보통 60Hz)보다 높으면
                     // 한 ACTION_MOVE에 여러 실제 터치 샘플이 배치로 묶여 도착한다 — e.x/e.y만 읽으면
                     // 중간 샘플들이 통째로 버려져서, 한 스텝에 더 큰 거리를 "뭉텅이"로 이동한 것처럼
                     // 찍힌다. historical point를 먼저 다 처리하고 마지막에 최신 좌표를 처리하면 실제
                     // 손가락 궤적에 더 가깝게 찍힌다(2026-08-28).
                     for (i in 0 until e.historySize) {
-                        processMovePoint(e.getHistoricalX(i), e.getHistoricalY(i), e.getHistoricalEventTime(i))
+                        processMovePoint(e.getHistoricalX(i), e.getHistoricalY(i), e.getHistoricalEventTime(i), e.getHistoricalPressure(i))
                     }
-                    processMovePoint(e.x, e.y, now)
+                    processMovePoint(e.x, e.y, now, e.pressure)
                     // 묶여 온 점을 모두 그린 뒤 화면에는 한 번만 합친다.
                     compositePaint()
                     invalidate()
-                    if (longPressPending && hypot(e.x - downX, e.y - downY) > tapSlopPx) {
-                        longPressPending = false; removeCallbacks(longPressRunnable)
-                    }
                 }
             }
             MotionEvent.ACTION_POINTER_UP -> {
-                if (!multiMoved && !multiTapFired && multiDownCount > 0 && multiDownCount == e.pointerCount &&
-                    (now - multiDownTime) < TAP_WINDOW_MS) {
-                    val action = when (multiDownCount) { 2 -> twoFingerTapAction; 3 -> threeFingerTapAction; else -> GestureAction.NONE }
-                    if (action != GestureAction.NONE) { runGesture(action, multiStartMidX, multiStartMidY); multiTapFired = true }
-                }
-                // Dropping back to one finger ends the pinch; the leftover finger must not start
-                // a stray stroke, so we just clear pinch state (a fresh DOWN will draw next).
-                if (e.pointerCount <= 2) {
-                    pinching = false; prevDist = 0f
-                } else {
-                    // Still 2+ fingers left (e.g. 3 -> 2 after a page-turn swipe) — the survivors'
-                    // pointer indices are about to be reassigned, so force the next MOVE to
-                    // re-baseline instead of jumping (see resyncPinchBaseline's doc comment).
-                    resyncPinchBaseline = true
-                }
+                removeCallbacks(holdCheck)
+                stopAdjust()
+                fingers.up(e.pointerCount, now)?.let { fire(it) }
+                prevDist = 0f
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (longPressPending) { longPressPending = false; removeCallbacks(longPressRunnable) }
-                if (strokeStarted) endStroke()
-                pinching = false; prevDist = 0f; multiDownCount = 0
+                removeCallbacks(holdCheck)
+                stopAdjust(); fingers.reset(); prevDist = 0f
+                // 시스템이 터치를 가져가면(CANCEL) 손바닥이나 채우기처럼 뜻하지 않은 자국은 남기지 않는다.
+                val stray = e.actionMasked == MotionEvent.ACTION_CANCEL &&
+                    (fillMode || (penPress < 0f && (now - strokeAt < 600 || now - penSeen < 700)))
+                if (strokeStarted) { if (stray) discardStroke() else endStroke() }
                 if (e.actionMasked == MotionEvent.ACTION_UP) performClick()
             }
         }
         return true
     }
+
+    /** 닿은 손가락 전체의 가운데와 벌어진 정도. */
+    private fun measure(e: MotionEvent) {
+        val n = e.pointerCount
+        var x = 0f; var y = 0f
+        for (i in 0 until n) { x += e.getX(i); y += e.getY(i) }
+        midAllX = x / n; midAllY = y / n
+        var away = 0f
+        for (i in 0 until n) away += hypot(e.getX(i) - midAllX, e.getY(i) - midAllY)
+        spreadAll = away * 2f / n
+    }
+
+    /** 두 손가락 확대·이동. 제스처인지 정해지기 전에는 기준점만 따라간다. */
+    private fun pinch(e: MotionEvent) {
+        val d = spacing(e); val mx = midX(e); val my = midY(e)
+        if (fingers.phase == FingerGestures.Phase.CANVAS && prevDist > 0f) {
+            // 화면 잠금: 확대·축소는 막되 두 손가락 이동(팬)은 그대로 허용한다.
+            if (!locked) {
+                var ds = d / prevDist
+                val ns = (userScale * ds).coerceIn(MIN_SCALE, MAX_SCALE); ds = ns / userScale; userScale = ns
+                userM.postScale(ds, ds, mx, my)
+            }
+            userM.postTranslate(mx - prevMidX, my - prevMidY)
+            clampAndRefresh()
+        }
+        prevDist = d; prevMidX = mx; prevMidY = my
+    }
+
+    private fun fire(motion: GestureMotion) {
+        when (val action = gestureFor(fingers.fingers, motion)) {
+            GestureAction.NONE -> {}
+            GestureAction.UNDO -> undo()
+            GestureAction.REDO -> redo()
+            GestureAction.SIZE, GestureAction.OPACITY -> if (action.fits(motion)) {
+                adjusting = action; adjustX = midAllX; adjustY = midAllY
+                onAdjust?.invoke(action, 0f, true)
+            }
+            else -> onGesture?.invoke(action)
+        }
+    }
+
+    private fun stopAdjust() { if (adjusting != null) { adjusting = null; onAdjustEnd?.invoke() } }
 
     override fun performClick(): Boolean {
         super.performClick()
@@ -782,18 +820,6 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         if (fillMode) { strokeStarted = false; invalidate(); return }
         dirtyBounds()?.let { r -> base?.let { content?.drawBitmap(it, r, r, copyP) }; wipeStroke(r) }
         liveStroke = null; strokeStarted = false; dirtyRect = null; invalidate()
-    }
-
-    /** [dir] is only meaningful for PAGE_TURN (a tap gesture has no direction, so it defaults to
-     *  advancing forward); other actions ignore it. */
-    private fun runGesture(action: GestureAction, sx: Float, sy: Float) {
-        when (action) {
-            GestureAction.UNDO -> undo()
-            GestureAction.REDO -> redo()
-            GestureAction.EYEDROP -> pickColorAt(sx, sy)?.let { c -> color = c; onEyedrop?.invoke(c) }
-            GestureAction.TOGGLE_TOOLBARS -> onToggleToolbars?.invoke()
-            GestureAction.NONE -> {}
-        }
     }
 
     /** Samples the colour actually shown at a screen point: strokes first, then the paper texture underneath. */
@@ -1064,7 +1090,8 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
 
     /** ACTION_MOVE 한 번에 실린 실제 터치 샘플 하나(historical 포함)를 처리 — 화면 좌표를 캔버스
      *  좌표로 바꾸고, 속도 EMA를 갱신한 뒤 strokeMove로 찍는다. */
-    private fun processMovePoint(screenX: Float, screenY: Float, eventTimeMs: Long) {
+    private fun processMovePoint(screenX: Float, screenY: Float, eventTimeMs: Long, pressure: Float) {
+        if (penPress >= 0f) penPress += (pressure - penPress) * 0.5f
         val p = mapPoint(screenX, screenY); val rawX = p[0]; val rawY = p[1]
         val dd = hypot(rawX - lx, rawY - ly); val vRaw = dd / max(1L, eventTimeMs - lt)
         // 지수이동평균(EMA) — 0.35는 반응성:부드러움 비율. 올리면 순간속도에 더 민감하게
@@ -1097,6 +1124,9 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
                 content?.drawLine(x0, y0, x1, y1, eraseStroke)
                 markDirty(x1, y1, eraserDirtyRadius())
             }
+            brush == BrushType.BALL -> liveStroke?.lineTo(x1, y1)
+            // S펜은 누르는 힘이 굵기를 정한다.
+            penPress >= 0f -> liveStroke?.lineTo(x1, y1, pressWidth(penPress))
             // 만년필은 빠르게 그을수록 가늘어진다. speed는 캔버스 px/ms.
             brush == BrushType.PEN -> liveStroke?.lineTo(x1, y1, 1 - minOf(0.65f, speed * 0.2f))
             brush == BrushType.CRAYON -> liveStroke?.lineTo(x1, y1, 1 - minOf(0.3f, speed * 0.04f))
