@@ -55,7 +55,8 @@ internal enum class ToolTone(val argb: Long?) {
 
 internal class ToolPart(val tone: ToolTone, val path: String)
 
-/** 필통에 꽂히는 도구 하나. 그림은 44×110 칸에 그리고, 이름은 화면 읽기에서만 쓴다. */
+/** 필통에 꽂히는 도구 하나. 그림은 44×110 칸에 그리고, 이름은 화면 읽기에서만 쓴다.
+ *  모두 촉을 확대한 모양(촉, 목, 굵은 몸통)으로 맞춘다. 버튼바의 붓 아이콘(`brush_*`)도 같은 기준이다. */
 internal class ToolArt(val name: String, vararg val parts: ToolPart)
 
 internal val EraserArt = ToolArt("지우개",
@@ -77,25 +78,25 @@ internal val BrushArt: List<Pair<BrushType, ToolArt>> = listOf(
         ToolPart(ToolTone.PAPER, "M12 27h20v83H12z"),
         ToolPart(ToolTone.INK, "M12 36h20v5H12z")),
     BrushType.WATER to ToolArt("수채화",
-        ToolPart(ToolTone.INK, "M15 38Q8 24 22 3q14 21 7 35z"),
-        ToolPart(ToolTone.METAL, "M15 38h14l-2 16H17z"),
-        ToolPart(ToolTone.WOOD, "M17 54h10l1 56H16z")),
+        ToolPart(ToolTone.INK, "M14 36Q7 23 22 3q15 20 8 33z"),
+        ToolPart(ToolTone.METAL, "M14 36h16l1 13H13z"),
+        ToolPart(ToolTone.WOOD, "M13 49h18v61H13z")),
     BrushType.LITHO_ROUGH to ToolArt("리소 거친",
-        ToolPart(ToolTone.METAL, "M20 24h4v18h-4z"),
-        ToolPart(ToolTone.INK, "M6 9q0-4 4-4h24q4 0 4 4v15q0 4-4 4H10q-4 0-4-4z"),
-        ToolPart(ToolTone.WOOD, "M16 46q0-4 4-4h4q4 0 4 4v64H16z")),
+        ToolPart(ToolTone.INK, "M10 32L8.5 13l3.5 2 2.5-7 3.5 4L21.5 4l3.5 6.5 4-4.5 2 6.5 4.5-1.5L34 32z"),
+        ToolPart(ToolTone.METAL, "M10 32h24v11H10z"),
+        ToolPart(ToolTone.DARK, "M13 43h18v67H13z")),
     BrushType.LITHO_WET to ToolArt("리소 젖은",
-        ToolPart(ToolTone.INK, "M10 16.5q0-1.5 1.5-2.2L32 5.5q2-.8 2 1.5v25H10z"),
-        ToolPart(ToolTone.METAL, "M12 32h20v11H12z"),
-        ToolPart(ToolTone.WOOD, "M17 43h10l1 67H16z")),
+        ToolPart(ToolTone.INK, "M11 32V18L30.5 5.5q2.5-1.3 2.5 1.5v25z"),
+        ToolPart(ToolTone.METAL, "M11 32h22v11H11z"),
+        ToolPart(ToolTone.WOOD, "M13 43h18v67H13z")),
     BrushType.GOUACHE to ToolArt("과슈",
-        ToolPart(ToolTone.INK, "M9 34V10q0-5 5-5h16q5 0 5 5v24z"),
-        ToolPart(ToolTone.METAL, "M9 34h26v14H9z"),
-        ToolPart(ToolTone.WOOD, "M9 48h26l-7 16v46H16V64z")),
+        ToolPart(ToolTone.INK, "M10 32V9q0-4 4-4h16q4 0 4 4v23z"),
+        ToolPart(ToolTone.METAL, "M10 32h24v13H10z"),
+        ToolPart(ToolTone.WOOD, "M10 45h24l-3 9v56H13V54z")),
     BrushType.OIL to ToolArt("유화",
-        ToolPart(ToolTone.INK, "M16 45V8q0-5 4.5-4.5Q31 8 30 30q-.5 9-4 15z"),
-        ToolPart(ToolTone.METAL, "M20 44h4v12h-4z"),
-        ToolPart(ToolTone.WOOD, "M16 60q0-4 4-4h4q4 0 4 4v50H16z")),
+        ToolPart(ToolTone.INK, "M15 42V9q0-6.5 5-5.5Q33 8 31 29q-.5 8-4 13z"),
+        ToolPart(ToolTone.METAL, "M19 42h6v8h-6z"),
+        ToolPart(ToolTone.WOOD, "M13 54q0-4 4-4h10q4 0 4 4v56H13z")),
 )
 
 private val RollHeight = 100.dp

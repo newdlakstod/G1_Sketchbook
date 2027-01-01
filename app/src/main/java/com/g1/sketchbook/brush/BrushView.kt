@@ -1034,7 +1034,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     private fun endStroke() {
         strokeStarted = false
         if (fillMode) { base = null; floodFillAt(downX, downY); return }   // floodFillAt이 자체적으로 pushUndo/redo.clear/invalidate/onStrokeEnd 처리
-        paintStroke?.let { it.finish(); compositePaint(); paintStroke = null }
+        paintStroke?.let { it.finish(); if (brush == BrushType.OIL) dropPaintShadow(); compositePaint(); paintStroke = null }
         commitStrokeUndo(); base = null
         redo.clear(); onStrokeEnd?.invoke(); invalidate()
     }
@@ -1070,6 +1070,26 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
             else area.union(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat())
         }.apply { moveTo(x, y) }
     }
+
+    /** 방금 그은 유화 선 뒤에 그림자를 깐다. 긋는 동안이 아니라 손을 뗄 때 선이 지나간 범위에서만 한 번 한다. */
+    private fun dropPaintShadow() {
+        val sb = strokeBmp ?: return
+        val layer = strokeLayer ?: return
+        val area = dirtyRect ?: return
+        val reach = PaintShadow.reach(strokeSize * scaleFor())
+        area.right += reach + 1f; area.bottom += reach + 1f
+        val r = Rect(floor(area.left).toInt(), floor(area.top).toInt(), ceil(area.right).toInt(), ceil(area.bottom).toInt())
+        if (!r.intersect(0, 0, cw, ch)) return
+        val shape = Bitmap.createBitmap(r.width(), r.height(), Bitmap.Config.ALPHA_8)
+        Canvas(shape).drawBitmap(sb, -r.left.toFloat(), -r.top.toFloat(), null)
+        PaintShadow.steps.forEach { (far, alpha) ->
+            shadowP.color = (alpha shl 24) or PaintShadow.COLOR
+            layer.drawBitmap(shape, r.left + reach * far, r.top + reach * far, shadowP)
+        }
+        shape.recycle()
+        paintFresh.union(r)
+    }
+    private val shadowP = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER) }
 
     /** [composite]와 같지만 물감 붓이 새로 칠한 범위만 다시 합친다. */
     private fun compositePaint() {

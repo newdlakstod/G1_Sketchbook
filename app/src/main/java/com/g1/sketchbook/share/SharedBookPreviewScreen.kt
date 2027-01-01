@@ -141,7 +141,7 @@ internal fun SharedBookPreviewScreen(startMaximized: Boolean) {
                 containerWidthPx = toolbarContainerWidthPx,
                 containerHeightPx = toolbarContainerHeightPx,
                 dock = dock,
-                panelOpen = brushPanelOpen, onPanelOpen = { brushPanelOpen = it }, slidersLow = true,
+                panelOpen = brushPanelOpen, onPanelOpen = { brushPanelOpen = it },
                 trailing = {
                     ModeToggleButton(mode == PreviewViewMode.GRID) {
                         mode = if (mode == PreviewViewMode.GRID) PreviewViewMode.MAXIMIZE else PreviewViewMode.GRID

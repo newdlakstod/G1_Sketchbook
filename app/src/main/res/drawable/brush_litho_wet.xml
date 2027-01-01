@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 비스듬한 스펀지 촉. 볼펜·연필 아이콘처럼 촉을 비스듬히 확대한 모양: 촉이 위를 보게 그린 뒤 돌린다. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path android:fillColor="#FF000000" android:pathData="M12,3.5c2.8,0 5,2 6.2,4.6c1.1,2.4 1,5 -0.3,7.2c-1.3,2.3 -3.8,4.2 -6.4,4.2c-2.7,0 -5.3,-1.6 -6.7,-4c-1.3,-2.3 -1.3,-5.1 0,-7.4c1.3,-2.4 3.7,-4.6 7.2,-4.6z"/>
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <group android:pivotX="24" android:pivotY="24" android:rotation="225">
+        <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M13.5 17.5V7.5L32-2.2q2.5-1 2.5 1.7v18z M16.8 9.6v1.9L30.5 4.3V2.4z"/>
+        <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M13.5 19.3h21v5.2h-21z"/>
+        <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M15.5 26.3h17V48h-17z"/>
+    </group>
 </vector>

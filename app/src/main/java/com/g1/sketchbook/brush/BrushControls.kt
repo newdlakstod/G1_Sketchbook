@@ -107,7 +107,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.widthIn
@@ -134,6 +133,7 @@ import com.g1.sketchbook.ui.bounceClick
 import com.g1.sketchbook.ui.theme.Dimens
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -273,8 +273,8 @@ private val ButtonTapSize = 30.dp
 // 가로로 붙은 버튼바의 최대 폭 — 태블릿처럼 넓은 화면에서 버튼 사이가 벌어지지 않게 한다.
 private val ToolbarMaxWidth = 480.dp
 
-/** 위에 붙은 버튼바가 차지하는 높이(위 여백 8 + 막대 46 + 아래 틈 6). 종이를 이 아래로 내릴 때 쓴다. */
-val TopBarSpace = 60.dp
+/** 위에 붙은 버튼바가 차지하는 높이(위 여백 8 + 막대 46 + 굵기/불투명도 손잡이와 틈 12). 종이를 이 아래로 내릴 때 쓴다. */
+val TopBarSpace = 66.dp
 
 /** 종이가 비켜 줄 버튼바 자리(px). 버튼바가 위에 있을 때만 있고, 전체화면이면 카메라 구멍만큼 더 내려간다. */
 @Composable
@@ -373,12 +373,10 @@ fun BrushControls(
     /** 버튼바가 지금 어느 가장자리에 붙어있는지 — 좌/우면 세로로 눕고(내부 배치·스크롤 방향 전환),
      *  팝업(브러시 패널·색상휠·즐겨찾기 편집)도 화면 밖으로 안 나가는 쪽으로 열린다. */
     dock: ToolbarDock = ToolbarDock.TOP,
-    /** 선택된 붓·지우개를 한 번 더 누르면 열리는 붓 종류(지우개는 경계 블러) 창. 열려 있는 동안 옆의 굵기/불투명도
+    /** 선택된 붓·지우개를 한 번 더 누르면 열리는 붓 종류(지우개는 경계 블러) 창. 열려 있는 동안 버튼바에 붙은 굵기/불투명도
      *  손잡이도 자세한 막대로 바뀐다. 그리기 시작하면 닫아야 하므로 호출부가 상태를 갖고 [BrushView.onTouchDown]에서 끈다. */
     panelOpen: Boolean = false,
     onPanelOpen: (Boolean) -> Unit = {},
-    /** 굵기/불투명도 막대를 가운데 대신 아래쪽 절반에 둔다 — 위쪽에 친구 그림창이 있는 공유 화면용. */
-    slidersLow: Boolean = false,
     /** 버튼바 맨 끝에 들어가는 화면별 버튼(쪽 번호, [ScreenControls] 등). */
     trailing: @Composable () -> Unit = {},
     modifier: Modifier = Modifier.fillMaxWidth(),
@@ -480,25 +478,25 @@ fun BrushControls(
     }
     val toolSelected = !lassoActive && !fillActive
     // 붓·지우개: 다른 도구에서 누르면 그 도구를 고르고, 이미 고른 도구를 한 번 더 누르면 패널을 여닫는다.
-    val rollGap = with(density) { 12.dp.roundToPx() }
-    // 필통은 그림자 여백을 품고 있어 화면 끝까지 붙여도 버튼바와 폭이 맞는다.
-    val rollAnchor: PopupPositionProvider = when (dock) {
-        ToolbarDock.BOTTOM -> AboveAnchor(gap)
-        ToolbarDock.TOP -> BelowAnchor(rollGap)
-        ToolbarDock.LEFT -> SideAnchor(gap, toRight = true)
-        ToolbarDock.RIGHT -> SideAnchor(gap, toRight = false)
+    // 붓 창은 자세한 막대 건너편에 띄운다. 필통은 그림자 여백을 품고 있어 화면 끝까지 붙여도 버튼바와 폭이 맞는다.
+    val beyondLane = with(density) { 52.dp.roundToPx() }
+    fun toolAnchor(edge: Int): PopupPositionProvider = when (dock) {
+        ToolbarDock.BOTTOM -> AboveAnchor(beyondLane, edge)
+        ToolbarDock.TOP -> BelowAnchor(beyondLane, edge)
+        ToolbarDock.LEFT -> SideAnchor(beyondLane, toRight = true, edgeMarginPx = edge)
+        ToolbarDock.RIGHT -> SideAnchor(beyondLane, toRight = false, edgeMarginPx = edge)
     }
     val toolPanel: @Composable () -> Unit = {
         // 포커스를 갖지 않는 팝업이라 열어 둔 채로 캔버스에 바로 그릴 수 있다.
         val stay = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false)
         val blur = erasing && !collapsed
-        if (blur) { if (panelOpen) Popup(panelAnchor, null, stay) { BlurPanel(eraserBlur, onEraserBlur, onClear = { confirmClear = true }) } }
+        if (blur) { if (panelOpen) Popup(toolAnchor(screenEdgeMargin), null, stay) { BlurPanel(eraserBlur, onEraserBlur, onClear = { confirmClear = true }) } }
         else {
             // 지우개로 바꾸면 이 자리가 통째로 사라지므로 상태도 여기 둬서 함께 버린다.
             val rollShown = remember { MutableTransitionState(false) }
             rollShown.targetState = panelOpen
-            if (rollShown.currentState || rollShown.targetState) Popup(rollAnchor, null, stay) {
-                val room = if (containerWidthPx <= 0f) 340.dp else with(density) { containerWidthPx.toDp() } - (if (vertical) 140.dp else 20.dp)
+            if (rollShown.currentState || rollShown.targetState) Popup(toolAnchor(0), null, stay) {
+                val room = if (containerWidthPx <= 0f) 340.dp else with(density) { containerWidthPx.toDp() } - (if (vertical) 130.dp else 20.dp)
                 BrushRoll(rollShown, brush, erasing, Color(color), room, onPick = onBrush,
                     onEraser = if (collapsed) { { if (!erasing) onToggleErase() } } else null)
             }
@@ -607,33 +605,28 @@ fun BrushControls(
         trailing()
     }
 
-    // 굵기/불투명도는 붓이나 지우개를 쥐고 있는 동안 늘 옆에 떠 있다. 평소에는 얇은 손잡이, 붓을 한 번 더 누르면 자세한 막대.
-    // 버튼바를 접으면 화면을 비우려는 것이라 함께 숨는다.
-    // 팝업이 아니라 버튼바와 같은 바탕에 놓아야 저장 창이나 메뉴를 가리지 않는다.
-    if (toolSelected && !eyedropArmed && (!collapsed || panelOpen)) {
-        val full = if (containerHeightPx <= 0f) SliderPanelHeight + SliderBarRoom * 2 else with(density) { containerHeightPx.toDp() }
-        // 낮은 가로 화면에서는 아래쪽 절반도 친구 그림창과 겹치므로 반대편에 둔다.
-        val atEnd = dock == ToolbarDock.LEFT || (slidersLow && full < 600.dp && dock != ToolbarDock.RIGHT)
-        val room = if (slidersLow) full / 2 - 16.dp - (if (dock == ToolbarDock.BOTTOM) SliderBarRoom else 0.dp) else full - SliderBarRoom * 2
-        Box(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)
-                .padding(start = 6.dp, end = 6.dp, bottom = if (!slidersLow) 0.dp else if (dock == ToolbarDock.BOTTOM) SliderBarRoom else 16.dp),
-            contentAlignment = when {
-                slidersLow -> if (atEnd) Alignment.BottomEnd else Alignment.BottomStart
-                else -> if (atEnd) Alignment.CenterEnd else Alignment.CenterStart
-            },
-        ) {
-            BrushSliderPanel(
+    // 굵기/불투명도는 붓이나 지우개를 쥐고 있는 동안 버튼바의 캔버스 쪽에 늘 붙어 있다(화면 옆은 뒤로 가기 제스처와 겹친다).
+    // 평소에는 얇은 손잡이, 붓을 한 번 더 누르면 같은 자리에서 자세한 막대로 바뀐다. 버튼바를 접으면 화면을 비우려는
+    // 것이라 함께 숨는다.
+    val lane: @Composable () -> Unit = {
+        if (toolSelected && !eyedropArmed && (!collapsed || panelOpen)) {
+            val along = if (containerHeightPx <= 0f) 300.dp else (with(density) { containerHeightPx.toDp() } - 48.dp).coerceIn(160.dp, 340.dp)
+            BrushSliders(
                 sizeDp, sizeRange, opacity,
                 tint = if (erasing) MaterialTheme.colorScheme.onSurfaceVariant else Color(color),
-                onSize = onSize, onOpacity = onOpacity, height = room.coerceIn(150.dp, SliderPanelHeight), bubbleFirst = atEnd,
-                compact = !panelOpen,
+                onSize = onSize, onOpacity = onOpacity, compact = !panelOpen, dock = dock,
+                modifier = if (vertical) Modifier.height(along)
+                else Modifier.padding(horizontal = if (panelOpen) 10.dp else 30.dp).widthIn(max = ToolbarMaxWidth).fillMaxWidth(),
             )
         }
     }
 
-    val toolbarPadding = PaddingValues(start = 10.dp, end = 10.dp, top = if (dock == ToolbarDock.TOP) 8.dp else 10.dp, bottom = 10.dp)
-    Box(modifier, contentAlignment = Alignment.Center) {
+    val toolbarPadding = PaddingValues(
+        start = if (dock == ToolbarDock.RIGHT) LaneGap else 10.dp, end = if (dock == ToolbarDock.LEFT) LaneGap else 10.dp,
+        top = when (dock) { ToolbarDock.TOP -> 8.dp; ToolbarDock.BOTTOM -> LaneGap; else -> 10.dp },
+        bottom = if (dock == ToolbarDock.TOP) LaneGap else 10.dp,
+    )
+    val bar: @Composable () -> Unit = {
         Surface(
             shape = CircleShape, color = MaterialTheme.colorScheme.surface,
             shadowElevation = 8.dp, tonalElevation = 2.dp,
@@ -666,175 +659,199 @@ fun BrushControls(
             }
         }
     }
+
+    if (vertical) Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (dock == ToolbarDock.RIGHT) lane()
+        bar()
+        if (dock == ToolbarDock.LEFT) lane()
+    } else Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        if (dock == ToolbarDock.BOTTOM) lane()
+        bar()
+        if (dock == ToolbarDock.TOP) lane()
+    }
 }
 
-private val SliderPanelHeight = 300.dp
-/** 막대가 버튼바와 겹치지 않게 비워 두는 높이. */
-private val SliderBarRoom = 76.dp
+/** 버튼바와 굵기/불투명도 손잡이 사이의 틈. */
+private val LaneGap = 4.dp
+private val LaneOpenThickness = 40.dp
+private val GripLength = 44.dp
+private val GripThickness = 6.dp
+/** 보이는 손잡이보다 넓게 잡아야 손가락으로 잡기 쉽다. */
+private val GripTouchThickness = 32.dp
+private val SliderThumbPad = 18.dp
 
-/** 세로 슬라이더 두 개 — 위는 굵기(위로 갈수록 굵어지는 모양), 아래는 불투명도(위로 갈수록 진해지는 색).
- *  [compact]면 바탕 없이 얇은 손잡이 두 개만 보여 준다.
- *  움직이는 동안에만 옆에 지금 굵기와 진하기를 점으로 보여 준다. */
+/** 버튼바에 붙는 굵기/불투명도 막대 한 쌍. 가로면 오른쪽, 세로면 위쪽으로 갈수록 커진다. [compact]면 바탕 없이 얇은
+ *  손잡이만 보이고, 아니면 굵어지는 모양과 진해지는 색이 보이는 막대가 된다. 만지는 동안에만 값을 옆에 보여 준다. */
 @Composable
-private fun BrushSliderPanel(
+private fun BrushSliders(
     sizeDp: Float, sizeRange: ClosedFloatingPointRange<Float>, opacity: Float, tint: Color,
-    onSize: (Float) -> Unit, onOpacity: (Float) -> Unit, height: Dp, bubbleFirst: Boolean, compact: Boolean,
+    onSize: (Float) -> Unit, onOpacity: (Float) -> Unit, compact: Boolean, dock: ToolbarDock, modifier: Modifier,
 ) {
-    var active by remember { mutableIntStateOf(-1) } // -1 없음, 0 굵기, 1 불투명도
-    val sizeFraction = ((sizeDp - sizeRange.start) / (sizeRange.endInclusive - sizeRange.start)).coerceIn(0f, 1f)
+    val vertical = dock == ToolbarDock.LEFT || dock == ToolbarDock.RIGHT
+    val span = sizeRange.endInclusive - sizeRange.start
+    val sizeFraction = ((sizeDp - sizeRange.start) / span).coerceIn(0f, 1f)
     val opacityFraction = (opacity / 100f).coerceIn(0f, 1f)
     val idle = MaterialTheme.colorScheme.outlineVariant
-    val edge = MaterialTheme.colorScheme.outline
-    val bubble: @Composable () -> Unit = {
-        if (active >= 0) {
-            val lane = height / 2
-            val y = lane * active + lane * (1f - if (active == 0) sizeFraction else opacityFraction) - 38.dp
-            Surface(
-                Modifier.padding(horizontal = 10.dp).offset(y = y.coerceIn(0.dp, height - 76.dp)),
-                shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp, tonalElevation = 3.dp,
-            ) {
-                Column(Modifier.size(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.height(54.dp), contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(6.dp + 38.dp * sizeFraction).clip(CircleShape).background(tint.copy(alpha = opacityFraction))
-                            .border(1.dp, edge.copy(alpha = 0.4f), CircleShape))
-                    }
-                    Text(if (active == 0) "굵기 ${sizeLevel(sizeDp, sizeRange)}" else "불투명도 ${opacity.toInt()}", fontSize = 11.sp, maxLines = 1)
-                }
+    val edge = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+    val dot = @Composable {
+        Box(Modifier.size(6.dp + 38.dp * sizeFraction).clip(CircleShape).background(tint.copy(alpha = opacityFraction)).border(1.dp, edge, CircleShape))
+    }
+    val size: @Composable (Modifier) -> Unit = { m ->
+        BrushSlider(sizeFraction, "굵기", "굵기 ${sizeLevel(sizeDp, sizeRange)}", { onSize(sizeRange.start + it * span) }, compact, dock, dot, m) { at, from, to, thumb ->
+            val thin = 1.5.dp.toPx(); val wide = 8.dp.toPx()
+            val wedge = Path().apply {
+                listOf(at(from, -thin), at(to, -wide), at(to, wide), at(from, thin)).forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }
+                close()
             }
+            drawPath(wedge, idle)
+            val now = at(thumb, 0f)
+            if (vertical) clipRect(top = now.y) { drawPath(wedge, tint) } else clipRect(right = now.x) { drawPath(wedge, tint) }
+            drawPath(wedge, edge, style = Stroke(1.dp.toPx()))
         }
     }
-    Row(Modifier.height(height)) {
-        if (bubbleFirst) bubble()
-        if (compact) Column(Modifier.width(GripTouchWidth), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            GripSlider(sizeFraction, "굵기", { onSize(sizeRange.start + it * (sizeRange.endInclusive - sizeRange.start)) },
-                { active = if (it) 0 else -1 }, active == 0, bubbleFirst, Modifier.weight(1f))
-            GripSlider(opacityFraction, "불투명도", { onOpacity(it * 100f) },
-                { active = if (it) 1 else -1 }, active == 1, bubbleFirst, Modifier.weight(1f))
+    val fade: @Composable (Modifier) -> Unit = { m ->
+        BrushSlider(opacityFraction, "불투명도", "불투명도 ${opacity.toInt()}", { onOpacity(it * 100f) }, compact, dock, dot, m) { at, from, to, _ ->
+            val half = 8.dp.toPx()
+            val a = at(from, -half); val b = at(to, half)
+            val corner = Offset(min(a.x, b.x), min(a.y, b.y)); val box = Size(abs(b.x - a.x), abs(b.y - a.y))
+            drawRoundRect(Brush.linearGradient(listOf(tint.copy(alpha = 0.05f), tint), at(from, 0f), at(to, 0f)), corner, box, CornerRadius(half))
+            drawRoundRect(edge, corner, box, CornerRadius(half), Stroke(1.dp.toPx()))
         }
-        // 그림을 덜 가리게 가늘고 살짝 비치게, 그림자 대신 얇은 테두리로 그린다.
-        else Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))) {
-            Column(Modifier.width(38.dp).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                VerticalSlider(sizeFraction, "굵기", { onSize(sizeRange.start + it * (sizeRange.endInclusive - sizeRange.start)) },
-                    { active = if (it) 0 else -1 }, Modifier.weight(1f)) { top, bottom, thumbY ->
-                    val wedge = Path().apply {
-                        val wide = 8.dp.toPx(); val thin = 1.5.dp.toPx(); val c = size.width / 2
-                        moveTo(c - wide, top); lineTo(c + wide, top); lineTo(c + thin, bottom); lineTo(c - thin, bottom); close()
-                    }
-                    drawPath(wedge, idle)
-                    clipRect(top = thumbY) { drawPath(wedge, tint) }
-                    drawPath(wedge, edge.copy(alpha = 0.4f), style = Stroke(1.dp.toPx()))
-                }
-                ToolbarDivider(vertical = true)
-                VerticalSlider(opacityFraction, "불투명도", { onOpacity(it * 100f) },
-                    { active = if (it) 1 else -1 }, Modifier.weight(1f)) { top, bottom, _ ->
-                    val w = 16.dp.toPx(); val at = Offset((size.width - w) / 2, top); val box = Size(w, bottom - top)
-                    drawRoundRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.05f)), top, bottom), at, box, CornerRadius(w / 2))
-                    drawRoundRect(edge.copy(alpha = 0.4f), at, box, CornerRadius(w / 2), Stroke(1.dp.toPx()))
-                }
-            }
-        }
-        if (!bubbleFirst) bubble()
     }
+    // 가로는 굵기가 왼쪽, 세로는 위쪽.
+    val pair: @Composable () -> Unit = {
+        val thick = if (compact) GripTouchThickness else LaneOpenThickness
+        val gap = Arrangement.spacedBy(if (compact) 16.dp else 0.dp)
+        if (vertical) Column(Modifier.width(thick), verticalArrangement = gap, horizontalAlignment = Alignment.CenterHorizontally) {
+            size(Modifier.weight(1f).fillMaxWidth()); if (!compact) ToolbarDivider(vertical = true); fade(Modifier.weight(1f).fillMaxWidth())
+        } else Row(Modifier.height(thick), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
+            size(Modifier.weight(1f).fillMaxHeight()); if (!compact) ToolbarDivider(vertical = false); fade(Modifier.weight(1f).fillMaxHeight())
+        }
+    }
+    if (compact) Box(modifier) { pair() }
+    else Surface(modifier, shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))) { pair() }
 }
 
-/** 평소에 보이는 얇은 손잡이. 지금 값 높이에 떠 있고, 잡아서 위로 끌면 커진다. 터치는 손잡이에서만 받아
- *  나머지 자리에서는 그대로 그릴 수 있다. */
+/** [BrushSliders]의 한쪽. [track]은 막대 길이 방향 위치와 가운데에서 벗어난 정도를 화면 좌표로 바꿔 주는 `at`으로 그린다. */
 @Composable
-private fun GripSlider(
-    fraction: Float, label: String, onFraction: (Float) -> Unit, onActive: (Boolean) -> Unit,
-    held: Boolean, atEnd: Boolean, modifier: Modifier,
+private fun BrushSlider(
+    fraction: Float, label: String, valueText: String, onFraction: (Float) -> Unit, compact: Boolean, dock: ToolbarDock,
+    dot: @Composable () -> Unit, modifier: Modifier,
+    track: DrawScope.(at: (along: Float, across: Float) -> Offset, from: Float, to: Float, thumb: Float) -> Unit,
 ) {
+    val vertical = dock == ToolbarDock.LEFT || dock == ToolbarDock.RIGHT
     val value by rememberUpdatedState(fraction)
     val change by rememberUpdatedState(onFraction)
-    val active by rememberUpdatedState(onActive)
+    var held by remember { mutableStateOf(false) }
+    val accent = MaterialTheme.colorScheme.primary
     val idle = MaterialTheme.colorScheme.onSurfaceVariant
-    val placed = remember { IntArray(1) } // 손잡이가 실제로 놓인 높이(px)
-    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = if (atEnd) Alignment.TopEnd else Alignment.TopStart) {
-        val travel = with(LocalDensity.current) { (maxHeight - GripLength).toPx() }.coerceAtLeast(1f)
-        Box(Modifier.padding(horizontal = 2.dp).width(2.dp).fillMaxHeight().background(idle.copy(alpha = 0.22f), CircleShape))
-        Box(
-            Modifier.offset { IntOffset(0, ((1f - fraction) * travel).roundToInt().also { placed[0] = it }) }
-                .size(GripTouchWidth, GripLength).systemGestureExclusion()
-                .semantics {
-                    contentDescription = label
-                    progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-                    setProgress { change(it.coerceIn(0f, 1f)); true }
+    val spoken = Modifier.semantics {
+        contentDescription = label
+        progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+        setProgress { change(it.coerceIn(0f, 1f)); true }
+    }
+    // 손잡이는 버튼바에 가까운 쪽에 붙인다.
+    val nearBar = when (dock) {
+        ToolbarDock.TOP -> Alignment.TopStart
+        ToolbarDock.BOTTOM -> Alignment.BottomStart
+        ToolbarDock.LEFT -> Alignment.TopStart
+        ToolbarDock.RIGHT -> Alignment.TopEnd
+    }
+    BoxWithConstraints(modifier, contentAlignment = nearBar) {
+        if (compact) {
+            val travel = with(LocalDensity.current) { ((if (vertical) maxHeight else maxWidth) - GripLength).toPx() }.coerceAtLeast(1f)
+            val placed = remember { IntArray(1) } // 손잡이가 실제로 놓인 자리(px)
+            Box((if (vertical) Modifier.padding(horizontal = 2.dp).width(2.dp).fillMaxHeight() else Modifier.padding(vertical = 2.dp).height(2.dp).fillMaxWidth())
+                .background(idle.copy(alpha = 0.22f), CircleShape))
+            Box(
+                Modifier.offset {
+                    val at = ((if (vertical) 1f - fraction else fraction) * travel).roundToInt()
+                    placed[0] = at
+                    if (vertical) IntOffset(0, at) else IntOffset(at, 0)
                 }
-                .pointerInput(travel) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        down.consume()
-                        active(true)
-                        try {
-                            // 터치 좌표는 움직이는 손잡이 기준이라, 손잡이가 놓인 높이를 더해 제자리 기준으로 바꾼다.
-                            val from = value
-                            val startY = placed[0] + down.position.y
-                            while (true) {
-                                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                                if (!c.pressed) break
-                                change((from - (placed[0] + c.position.y - startY) / travel).coerceIn(0f, 1f))
-                                c.consume()
-                            }
-                        } finally { active(false) }
-                    }
-                },
-            contentAlignment = if (atEnd) Alignment.CenterEnd else Alignment.CenterStart,
+                    .then(if (vertical) Modifier.size(GripTouchThickness, GripLength) else Modifier.size(GripLength, GripTouchThickness))
+                    .then(spoken)
+                    .pointerInput(travel, vertical) {
+                        // 터치 좌표는 움직이는 손잡이 기준이라, 손잡이가 놓인 자리를 더해 제자리 기준으로 바꾼다.
+                        fun where(p: Offset) = if (vertical) -(placed[0] + p.y) else placed[0] + p.x
+                        var from = 0f
+                        var start = 0f
+                        holdAndDrag({ held = it }, onDown = { from = value; start = where(it) }) { change((from + (where(it) - start) / travel).coerceIn(0f, 1f)) }
+                    },
+                contentAlignment = nearBar,
+            ) {
+                Box((if (vertical) Modifier.size(GripThickness, GripLength) else Modifier.size(GripLength, GripThickness))
+                    .background(if (held) accent else idle.copy(alpha = 0.7f), CircleShape))
+            }
+        } else Canvas(
+            Modifier.fillMaxSize().then(spoken).pointerInput(vertical) {
+                val pad = SliderThumbPad.toPx()
+                fun move(p: Offset) {
+                    val length = (if (vertical) size.height else size.width).toFloat()
+                    change((((if (vertical) length - p.y else p.x) - pad) / (length - 2 * pad)).coerceIn(0f, 1f))
+                }
+                holdAndDrag({ held = it }, onDown = ::move, onDrag = ::move)
+            },
         ) {
-            Box(Modifier.size(6.dp, GripLength).background(if (held) MaterialTheme.colorScheme.primary else idle.copy(alpha = 0.7f), CircleShape))
+            val length = if (vertical) size.height else size.width
+            val middle = (if (vertical) size.width else size.height) / 2
+            val at = { along: Float, across: Float -> if (vertical) Offset(middle + across, length - along) else Offset(along, middle + across) }
+            val pad = SliderThumbPad.toPx()
+            val thumb = pad + fraction * (length - 2 * pad)
+            track(at, pad, length - pad, thumb)
+            drawCircle(Color.White, 11.dp.toPx(), at(thumb, 0f))
+            drawCircle(accent, 9.5.dp.toPx(), at(thumb, 0f), style = Stroke(3.dp.toPx()))
+        }
+        if (held) {
+            val gap = with(LocalDensity.current) { 10.dp.roundToPx() }
+            Popup(remember(fraction, dock) { ValueAnchor(dock, fraction, gap) }, null, PopupProperties(focusable = false)) {
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp, tonalElevation = 3.dp) {
+                    Column(Modifier.size(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.height(54.dp), contentAlignment = Alignment.Center) { dot() }
+                        Text(valueText, fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+            }
         }
     }
 }
 
-private val GripLength = 44.dp
-/** 보이는 손잡이(6dp)보다 넓게 잡아야 손가락으로 잡기 쉽다. */
-private val GripTouchWidth = 32.dp
-
-/** 위로 갈수록 커지는 세로 슬라이더. 누른 자리로 바로 옮겨 가고 끌면 따라온다. */
-@Composable
-private fun VerticalSlider(
-    fraction: Float, label: String, onFraction: (Float) -> Unit, onActive: (Boolean) -> Unit, modifier: Modifier,
-    track: DrawScope.(top: Float, bottom: Float, thumbY: Float) -> Unit,
-) {
-    val change by rememberUpdatedState(onFraction)
-    val active by rememberUpdatedState(onActive)
-    val ring = MaterialTheme.colorScheme.primary
-    Canvas(
-        modifier.fillMaxWidth().systemGestureExclusion()
-            .semantics {
-                contentDescription = label
-                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-                setProgress { change(it.coerceIn(0f, 1f)); true }
-            }
-            .pointerInput(Unit) {
-                val pad = SliderThumbPad.toPx()
-                fun move(y: Float) = change((1f - (y - pad) / (size.height - 2 * pad)).coerceIn(0f, 1f))
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    down.consume()
-                    active(true)
-                    try {
-                        move(down.position.y)
-                        while (true) {
-                            val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                            if (!c.pressed) break
-                            move(c.position.y)
-                            c.consume()
-                        }
-                    } finally { active(false) }
-                }
-            },
-    ) {
-        val pad = SliderThumbPad.toPx()
-        val thumbY = pad + (1f - fraction) * (size.height - 2 * pad)
-        track(pad, size.height - pad, thumbY)
-        val at = Offset(size.width / 2, thumbY)
-        drawCircle(Color.White, 11.dp.toPx(), at)
-        drawCircle(ring, 9.5.dp.toPx(), at, style = Stroke(3.dp.toPx()))
-    }
+/** 닿는 순간부터 뗄 때까지의 손가락 위치를 알려 준다. */
+private suspend fun PointerInputScope.holdAndDrag(onHeld: (Boolean) -> Unit, onDown: (Offset) -> Unit, onDrag: (Offset) -> Unit) = awaitEachGesture {
+    val down = awaitFirstDown()
+    down.consume()
+    onHeld(true)
+    try {
+        onDown(down.position)
+        while (true) {
+            val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+            if (!c.pressed) break
+            onDrag(c.position)
+            c.consume()
+        }
+    } finally { onHeld(false) }
 }
 
-private val SliderThumbPad = 16.dp
+/** 값 표시를 손잡이 옆, 버튼바 반대쪽에 띄운다. */
+private class ValueAnchor(private val dock: ToolbarDock, private val fraction: Float, private val gapPx: Int) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val x = when (dock) {
+            ToolbarDock.LEFT -> anchorBounds.right + gapPx
+            ToolbarDock.RIGHT -> anchorBounds.left - popupContentSize.width - gapPx
+            else -> anchorBounds.left + (anchorBounds.width * fraction).roundToInt() - popupContentSize.width / 2
+        }
+        val y = when (dock) {
+            ToolbarDock.TOP -> anchorBounds.bottom + gapPx
+            ToolbarDock.BOTTOM -> anchorBounds.top - popupContentSize.height - gapPx
+            else -> anchorBounds.top + (anchorBounds.height * (1f - fraction)).roundToInt() - popupContentSize.height / 2
+        }
+        return IntOffset(
+            x.coerceIn(gapPx, (windowSize.width - popupContentSize.width - gapPx).coerceAtLeast(gapPx)),
+            y.coerceIn(gapPx, (windowSize.height - popupContentSize.height - gapPx).coerceAtLeast(gapPx)),
+        )
+    }
+}
 
 /** 색 버튼을 누르면 열리는 한 줄 — 즐겨찾기 색(고른 색을 다시 누르면 편집), 색상환, 팔레트, 스포이드. */
 @Composable

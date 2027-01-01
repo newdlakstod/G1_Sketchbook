@@ -497,7 +497,7 @@ fun SharedBookScreen(
                 containerWidthPx = toolbarContainerWidthPx,
                 containerHeightPx = toolbarContainerHeightPx,
                 dock = toolbarDock,
-                panelOpen = brushPanelOpen, onPanelOpen = { brushPanelOpen = it }, slidersLow = true,
+                panelOpen = brushPanelOpen, onPanelOpen = { brushPanelOpen = it },
                 trailing = {
                     if (isHost) {
                         TeacherModeButton(teacherMode) { share.setTeacherMode(code, !teacherMode) }

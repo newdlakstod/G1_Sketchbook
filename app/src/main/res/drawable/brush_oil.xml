@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 유화 나이프 끝. 볼펜·연필 아이콘처럼 촉을 비스듬히 확대한 모양: 촉이 위를 보게 그린 뒤 돌린다. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path android:strokeColor="#FF000000" android:strokeWidth="3.4" android:strokeLineCap="round" android:pathData="M3,7.5c3,-3 6,-3 9,0s6,3 9,0"/>
-    <path android:strokeColor="#FF000000" android:strokeWidth="3.4" android:strokeLineCap="round" android:pathData="M3,13c3,-3 6,-3 9,0s6,3 9,0"/>
-    <path android:strokeColor="#FF000000" android:strokeWidth="3.4" android:strokeLineCap="round" android:pathData="M3,18.5c3,-3 6,-3 9,0s6,3 9,0"/>
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <group android:pivotX="24" android:pivotY="24" android:rotation="225">
+        <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M16 21V-1.5q0-6 5-5Q33.5-2 32 11.5q-.5 5.5-3.5 9.5z M19.2 1v14h1.7V1z"/>
+        <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M21 22.7h5.5v4.5H21z"/>
+        <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M15 32q0-3.2 3.2-3.2h11.6q3.2 0 3.2 3.2v16H15z"/>
+    </group>
 </vector>

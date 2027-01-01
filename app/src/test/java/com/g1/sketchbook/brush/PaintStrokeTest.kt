@@ -28,6 +28,25 @@ class PaintStrokeTest {
         s.finish()
     }
 
+    /** BrushView.dropPaintShadow와 같은 값으로 그림자를 흉내 낸다(시안 그림용). */
+    private fun Board.drawWithShadow(w: Float, color: Int, vararg p: Pair<Float, Float>, seed: Int) {
+        val layer = Board(width, height).apply { draw(PaintLook.OIL, w, color, *p, seed = seed) }
+        fun lay(at: Int, rgb: Int, alpha: Float) {
+            px[at] = (0xFF shl 24) or listOf(16, 8, 0).sumOf { n ->
+                val under = px[at] shr n and 255
+                (under + ((rgb shr n and 255) - under) * alpha).toInt() shl n
+            }
+        }
+        PaintShadow.steps.asReversed().forEach { (far, strength) ->
+            val d = (PaintShadow.reach(w) * far).toInt()
+            for (y in d until height) for (x in d until width) {
+                val a = layer.alpha(x - d, y - d)
+                if (a > 0) lay(y * width + x, PaintShadow.COLOR, a / 255f * strength / 255f)
+            }
+        }
+        layer.px.forEachIndexed { i, c -> if (c ushr 24 > 0) lay(i, c, (c ushr 24) / 255f) }
+    }
+
     private fun line(x0: Int, x1: Int, y: Float) = (x0..x1 step 9).map { it.toFloat() to y }.toTypedArray()
 
     @Test
@@ -103,7 +122,9 @@ class PaintStrokeTest {
         PaintLook.entries.forEachIndexed { row, look ->
             val y0 = row * 590f
             fun go(w: Float, c: Long, vararg p: Pair<Float, Float>, seed: Int) {
-                val t = System.nanoTime(); b.draw(look, w, c.toInt(), *p, seed = seed); ms += System.nanoTime() - t
+                val t = System.nanoTime()
+                if (look == PaintLook.OIL) b.drawWithShadow(w, c.toInt(), *p, seed = seed) else b.draw(look, w, c.toInt(), *p, seed = seed)
+                ms += System.nanoTime() - t
             }
             go(64f, 0xFF2F5D8C, *(0..75).map { 60f + it * 10f to y0 + 100f + 45f * sin(it / 9f) }.toTypedArray(), seed = 1)
             go(26f, 0xFFB5473C, *(0..75).map { 60f + it * 10f to y0 + 205f + 8f * sin(it / 12f) }.toTypedArray(), seed = 2)

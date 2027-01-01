@@ -388,6 +388,15 @@ internal class PaintStroke(
 }
 
 /** 종이 결과 얼룩. 모든 선이 같은 것을 쓰고, 256px마다 이음매 없이 반복된다. */
+/** 유화 선을 다 그은 뒤 오른쪽 아래로 한 번만 떨어뜨리는 그림자. 번짐 계산 대신 조금씩 더 민 모양을 겹쳐 끝을 부드럽게 한다. */
+internal object PaintShadow {
+    const val COLOR = 0x1D1408
+    /** 선 폭에 대한 그림자 길이(px). */
+    fun reach(width: Float): Float = (width * 0.085f).coerceIn(2f, 9f)
+    /** 길이에 대한 비율과 진하기(0~255). 가까운 것부터. */
+    val steps = listOf(0.4f to 66, 0.7f to 46, 1f to 30)
+}
+
 internal object PaintNoise {
     val grain: FloatArray by lazy { tile { x, y -> wrapped(x, y, 96, 91) * 0.6f + wrapped(x, y, 43, 92) * 0.4f } }
     val blotch: FloatArray by lazy { tile { x, y -> wrapped(x, y, 5, 5) } }
