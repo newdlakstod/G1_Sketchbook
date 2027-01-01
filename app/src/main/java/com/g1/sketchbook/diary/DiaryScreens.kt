@@ -225,7 +225,8 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
     fun scheduleCompositeSave(v: BrushView) {
         pendingCompositeJob?.cancel()
         pendingCompositeJob = scope.launch {
-            delay(800)
+            delay(1500)
+            while (v.drawing) delay(100)
             val composited = v.exportBitmap() ?: return@launch
             val content = if (layered) v.exportContent() else null
             val ticket = compositeWriter.ticket(date)
@@ -245,16 +246,24 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
         scope.launch(Dispatchers.IO + NonCancellable) { saveComposite(ticket, composited, content) }
     }
 
-    fun saveCurrent(v: BrushView) {
-        contentChanged = true
-        val content = if (layered) v.exportContent() else null
-        if (content != null) {
-            val ticket = contentWriter.ticket(date)
-            scope.launch(Dispatchers.IO) {
-                contentWriter.write(date, ticket) { repo?.saveContent(date, content) }
-                content.recycle()
+    // 선마다 15MB 사본을 만들면 저장보다 빨리 쌓이므로, 손이 잠깐 쉴 때 앞의 저장이 끝난 다음 한 번만 만든다.
+    val contentWriting = remember { java.util.concurrent.atomic.AtomicInteger() }
+    val contentSaver = remember {
+        com.g1.sketchbook.data.Coalescer(scope, 500, 4000, { contentWriting.get() > 0 || view?.drawing == true }) {
+            view?.takeIf { layered }?.exportContent()?.let { content ->
+                val ticket = contentWriter.ticket(date)
+                contentWriting.incrementAndGet()
+                scope.launch(Dispatchers.IO + NonCancellable) {
+                    try { contentWriter.write(date, ticket) { repo?.saveContent(date, content) } } finally { contentWriting.decrementAndGet(); content.recycle() }
+                }
             }
         }
+    }
+    androidx.lifecycle.compose.LifecycleStartEffect(contentSaver) { onStopOrDispose { contentSaver.now() } }
+
+    fun saveCurrent(v: BrushView) {
+        contentChanged = true
+        if (layered) contentSaver.request()
         scheduleCompositeSave(v)
     }
     // 스케치북/공유노트와 동일한 오버레이+dock+드래그+최소화+잠금+전체화면 구조로 통일(2026-08-20,
@@ -275,15 +284,21 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
     // 최대 800ms 늦게 반영되는 것조차 남지 않도록.
     // 필기 레이어도 여기서 한 번 더 바로 저장한다 — 되돌리기 직후 나가면 화면이 사라지면서 대기 중이던
     // 저장이 취소될 수 있다.
+    // 저장을 기다리는 동안 또 눌러도 한 번만 나간다.
+    val leaving = remember { java.util.concurrent.atomic.AtomicBoolean() }
     val flushAndBack: () -> Unit = {
-        view?.takeIf { contentChanged }?.let { v ->
-            if (layered) v.exportContent()?.let { content ->
-                contentWriter.write(date, contentWriter.ticket(date)) { repo?.saveContent(date, content) }
-                content.recycle()
+        if (!leaving.getAndSet(true)) scope.launch {
+            view?.drawEnabled = false
+            view?.takeIf { contentChanged }?.let { v ->
+                contentSaver.cancel()
+                if (layered) v.exportContent()?.let { content ->
+                    withContext(Dispatchers.IO) { contentWriter.write(date, contentWriter.ticket(date)) { repo?.saveContent(date, content) } }
+                    content.recycle()
+                }
+                flushCompositeSave(v)
             }
-            flushCompositeSave(v)
+            onBack()
         }
-        onBack()
     }
     com.g1.sketchbook.ui.ImmersiveModeEffect(hidden = fullscreen)
     BackHandler { flushAndBack() }

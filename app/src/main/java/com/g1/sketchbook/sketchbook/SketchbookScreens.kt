@@ -1114,8 +1114,14 @@ fun SketchbookCanvasScreen(
     var eraserBlur by remember { mutableFloatStateOf(session.eraserBlur) }
     val sizeDp = if (erasing) eraserSize else sizeByBrush[brush] ?: 10f
     val opacity = if (erasing) eraserOpacity else opacityByBrush[brush] ?: 100f
-    fun setSize(s: Float) { if (erasing) { eraserSize = s; session.eraserSize = s } else { sizeByBrush[brush] = s; session.setBrushSize(brush, s) } }
-    fun setOpacity(o: Float) { if (erasing) { eraserOpacity = o; session.eraserOpacity = o } else { opacityByBrush[brush] = o; session.setBrushOpacity(brush, o) } }
+    fun setSize(s: Float) { if (erasing) eraserSize = s else sizeByBrush[brush] = s }
+    fun setOpacity(o: Float) { if (erasing) eraserOpacity = o else opacityByBrush[brush] = o }
+    // 손을 움직이는 내내 설정 파일을 쓰지 않도록, 값이 멈춘 뒤에 한 번만 저장한다.
+    LaunchedEffect(brush, erasing, sizeDp, opacity) {
+        kotlinx.coroutines.delay(400)
+        if (erasing) { session.eraserSize = sizeDp; session.eraserOpacity = opacity }
+        else { session.setBrushSize(brush, sizeDp); session.setBrushOpacity(brush, opacity) }
+    }
     val hud = remember { com.g1.sketchbook.brush.GestureHud() }
     var quickFavorites by remember { mutableStateOf(session.quickFavorites) }
     var libraries by remember { mutableStateOf(session.libraries) }
@@ -1123,11 +1129,12 @@ fun SketchbookCanvasScreen(
     var eyedropArmed by remember { mutableStateOf(false) }
     var eyedropPreview by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
     val deck = remember {
-        PageDeck(repo, book.id, startPage ?: repo.lastPage(book.id), book.pageCount, scope, { view }, afterSave = { p, bmp ->
-            if (myUid.isNotBlank()) backup.pushSketchbookPage(myUid, book.id, p, bmp, repo.pageUpdatedAt(book.id, p))
+        PageDeck(repo, book.id, startPage ?: repo.lastPage(book.id), book.pageCount, scope, { view }, upload = if (myUid.isBlank()) null else { p, bmp ->
+            backup.pushSketchbookPage(myUid, book.id, p, bmp, repo.pageUpdatedAt(book.id, p))
         })
     }
     val page = deck.page
+    androidx.lifecycle.compose.LifecycleStartEffect(deck) { onStopOrDispose { deck.onStop() } }
     LaunchedEffect(page) { repo.setLastPage(book.id, page) }
     val pageCount = book.pageCount   // fixed at MAX_PAGES from creation — no add/remove anymore
     var pagesOpen by remember { mutableStateOf(false) }
@@ -1146,7 +1153,10 @@ fun SketchbookCanvasScreen(
     val cw = book.size.pxW(); val ch = book.size.pxH()
 
     com.g1.sketchbook.ui.ImmersiveModeEffect(hidden = fullscreen)
-    BackHandler { deck.flush(); onBack() }
+    // 저장을 기다리는 동안 또 눌러도 한 번만 나간다.
+    val leaving = remember { java.util.concurrent.atomic.AtomicBoolean() }
+    val exit: () -> Unit = { if (!leaving.getAndSet(true)) { view?.drawEnabled = false; scope.launch { deck.finish(); onBack() } } }
+    BackHandler { exit() }
     androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .let { if (fullscreen) it else it.systemBarsPadding() }
@@ -1279,14 +1289,14 @@ fun SketchbookCanvasScreen(
             trailing = {
                 Text("${page + 1}/$pageCount", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 com.g1.sketchbook.brush.ScreenControls(
-                    onOpenPages = { deck.flush(); pagesOpen = true },
-                    onReadMode = { deck.flush(); readModeOpen = true },
+                    onOpenPages = { scope.launch { deck.settle(); pagesOpen = true } },
+                    onReadMode = { scope.launch { deck.settle(); readModeOpen = true } },
                     onRotate = { view?.rotate() },
                     locked = locked, onToggleLock = { locked = !locked },
                     fullscreen = fullscreen, onToggleFullscreen = { fullscreen = !fullscreen },
                     onDownload = { showDownloadSheet = true },
                     onCollapseBar = if (toolbarCollapsed) null else { { brushPanelOpen = false; toolbarCollapsed = true } },
-                    onExit = { deck.flush(); onBack() },
+                    onExit = exit,
                     dock = toolbarDock,
                 )
             },

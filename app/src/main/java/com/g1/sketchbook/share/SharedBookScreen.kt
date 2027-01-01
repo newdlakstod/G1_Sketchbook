@@ -171,8 +171,14 @@ fun SharedBookScreen(
     var eraserBlur by remember { mutableFloatStateOf(session.eraserBlur) }
     val sizeDp = if (erasing) eraserSize else sizeByBrush[brush] ?: 10f
     val opacity = if (erasing) eraserOpacity else opacityByBrush[brush] ?: 100f
-    fun setSize(s: Float) { if (erasing) { eraserSize = s; session.eraserSize = s } else { sizeByBrush[brush] = s; session.setBrushSize(brush, s) } }
-    fun setOpacity(o: Float) { if (erasing) { eraserOpacity = o; session.eraserOpacity = o } else { opacityByBrush[brush] = o; session.setBrushOpacity(brush, o) } }
+    fun setSize(s: Float) { if (erasing) eraserSize = s else sizeByBrush[brush] = s }
+    fun setOpacity(o: Float) { if (erasing) eraserOpacity = o else opacityByBrush[brush] = o }
+    // 손을 움직이는 내내 설정 파일을 쓰지 않도록, 값이 멈춘 뒤에 한 번만 저장한다.
+    LaunchedEffect(brush, erasing, sizeDp, opacity) {
+        kotlinx.coroutines.delay(400)
+        if (erasing) { session.eraserSize = sizeDp; session.eraserOpacity = opacity }
+        else { session.setBrushSize(brush, sizeDp); session.setBrushOpacity(brush, opacity) }
+    }
     val hud = remember { com.g1.sketchbook.brush.GestureHud() }
     var quickFavorites by remember { mutableStateOf(session.quickFavorites) }
     var libraries by remember { mutableStateOf(session.libraries) }
@@ -180,11 +186,13 @@ fun SharedBookScreen(
     var eyedropArmed by remember { mutableStateOf(false) }
     var eyedropPreview by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
     val onPageShown = remember { mutableStateOf({}) }
+    val onPageLeave = remember { mutableStateOf({}) }
     val deck = remember {
         com.g1.sketchbook.sketchbook.PageDeck(sbRepo, book.id, startPage ?: sbRepo.lastPage(book.id), book.pageCount, scope, { view },
-            onShown = { onPageShown.value() })
+            onLeave = { onPageLeave.value() }, onShown = { onPageShown.value() })
     }
     val page = deck.page
+    androidx.lifecycle.compose.LifecycleStartEffect(deck) { onStopOrDispose { deck.onStop() } }
     LaunchedEffect(page) { sbRepo.setLastPage(book.id, page) }
     val pageCount = book.pageCount   // fixed at MAX_PAGES from creation — no add/remove anymore
     var pagesOpen by remember { mutableStateOf(false) }
@@ -250,15 +258,21 @@ fun SharedBookScreen(
         view?.teacherOverlayOpacity = teacherOverlayOpacity / 100f
     }
 
-    fun pushMine() {
-        val v = view ?: return
-        if (v.pageLoading) return   // 넘긴 페이지가 펼쳐지면 그때 보낸다
-        val b = v.exportBitmap() ?: return
+    val sending = remember { java.util.concurrent.atomic.AtomicInteger() }
+    fun sendMine() {
+        val b = view?.exportBitmap() ?: return
         val pg = deck.page
         val ticket = snapshotWriter.ticket("$pg")
-        scope.launch(Dispatchers.Default) { snapshotWriter.write("$pg", ticket) { share.pushSnapshot(code, myUid, pg, encodeSnapshot(b)) } }
+        sending.incrementAndGet()
+        scope.launch(Dispatchers.Default + kotlinx.coroutines.NonCancellable) {
+            try { snapshotWriter.write("$pg", ticket) { share.pushSnapshot(code, myUid, pg, encodeSnapshot(b)) } } finally { sending.decrementAndGet() }
+        }
     }
-    SideEffect { onPageShown.value = { pushMine() } }
+    // 선마다 보내면 그림 사본이 쌓이므로 손이 잠깐 쉴 때 한 번에 보낸다.
+    val currentSend = androidx.compose.runtime.rememberUpdatedState(::sendMine)
+    val sender = remember { com.g1.sketchbook.data.Coalescer(scope, 250, 1500, { sending.get() > 0 || view?.drawing == true }) { if (view?.pageLoading == false) currentSend.value() } }
+    fun pushMine() = sender.request()
+    SideEffect { onPageShown.value = { pushMine() }; onPageLeave.value = { if (sender.pending) { sender.cancel(); sendMine() } } }
 
     // 선생님모드가 켜져 있는 동안엔 host가 페이지를 넘기면 참가자도 자동으로 같은 페이지를 따라간다 —
     // 안 그러면 host가 이미 다른 페이지에서 그리고 있는 도중 참가자가 들어오거나(항상 0페이지부터
@@ -309,7 +323,9 @@ fun SharedBookScreen(
         v.onStrokeEnd = { deck.keep(); pushMine() }   // 내 파일에는 필기만, 상대에게는 종이까지
     }
     com.g1.sketchbook.ui.ImmersiveModeEffect(hidden = fullscreen)
-    val exit = { deck.flush(); onBack() }
+    // 저장을 기다리는 동안 또 눌러도 한 번만 나간다.
+    val leaving = remember { java.util.concurrent.atomic.AtomicBoolean() }
+    val exit: () -> Unit = { if (!leaving.getAndSet(true)) { view?.drawEnabled = false; scope.launch { sender.now(); deck.finish(); onBack() } } }
     BackHandler { exit() }
 
     // 뒤로가기 버튼·상단 헤더 바를 없애고 캔버스에 화면을 최대한 내줬다(2026-08-20) — 나가기는
@@ -511,7 +527,7 @@ fun SharedBookScreen(
                     }
                     ModeToggleButton(mode == ViewMode.GRID) { mode = if (mode == ViewMode.GRID) ViewMode.MAXIMIZE else ViewMode.GRID }
                     com.g1.sketchbook.brush.ScreenControls(
-                        onOpenPages = { deck.flush(); pagesOpen = true },
+                        onOpenPages = { scope.launch { deck.settle(); pagesOpen = true } },
                         onRotate = { view?.rotate() },
                         locked = locked, onToggleLock = { locked = !locked },
                         onDownload = { showDownloadSheet = true },

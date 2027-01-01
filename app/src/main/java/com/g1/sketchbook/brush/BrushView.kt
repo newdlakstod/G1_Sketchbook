@@ -192,6 +192,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     private var fitScale = 1f                 // screen px per canvas px
     private val MIN_SCALE = Dimens.Canvas.minZoom   // zoom OUT past fit (PPT-style); see ui.theme.Dimens
     private val MAX_SCALE = Dimens.Canvas.maxZoom
+    private val UNDO_BYTES = 96L * 1024 * 1024
     private val MAX_UNDO = 19          // kept snapshots; +1 (the live state) = 20 undoable steps
 
     private val userM = Matrix()              // view-space pinch zoom/pan on top of the fit
@@ -251,6 +252,8 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     }
 
     private var strokeStarted = false
+    /** 지금 선을 긋는 중인지. */
+    val drawing: Boolean get() = strokeStarted
     private var lx = 0f; private var ly = 0f; private var lt = 0L
     // 터치 이벤트 사이 순간속도(dd/dt)는 샘플링 간격이 들쭉날쭉해서 프레임마다 크게 튄다 — 그대로
     // 굵기에 매핑하면 세그먼트마다 굵기가 뚝뚝 끊겨 소세지처럼 보인다(캡슐 모양 선분이 이웃과
@@ -453,6 +456,9 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     }
     private fun pushTo(stack: ArrayDeque<UndoEntry>, entry: UndoEntry) {
         stack.addLast(entry); if (stack.size > MAX_UNDO) stack.removeFirst()
+        // 넓게 칠한 선은 한 번에 15MB까지 차지한다. 합이 [UNDO_BYTES]를 넘으면 오래된 것부터 버리되 몇 번은 남긴다.
+        var total = stack.sumOf { it.patch.allocationByteCount.toLong() }
+        while (total > UNDO_BYTES && stack.size > 4) total -= stack.removeFirst().patch.allocationByteCount
     }
     // NOTE: does NOT clear the redo stack — every touch-down provisionally calls this (via
     // beginStroke) before we know whether it'll become a real stroke or get discarded by a pinch/
