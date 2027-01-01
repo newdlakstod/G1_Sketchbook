@@ -13,6 +13,12 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.math.max
 
+/** 지난 날 일기도 그릴 수 있게 잠시 풀어 둔다(2027-01-01, 사용자 요청). false로 바꾸면 다시 오늘만 그릴 수 있다. */
+private const val PAST_DAYS_OPEN = true
+
+/** 날짜는 "yyyy-MM-dd". 앞날은 그릴 수 없다. */
+internal fun canDrawDiary(date: String, today: String): Boolean = date == today || (PAST_DAYS_OPEN && date < today)
+
 internal fun diaryContentFileName(date: String) = "${date}_content.png"
 
 internal fun diaryDateFromCompositeFile(name: String): String? =
@@ -102,7 +108,7 @@ internal fun buildLegacyDiaryPreviewPixels(
 
 /**
  * Personal picture-diary: one page per calendar day, stored locally as PNG
- * (filesDir/diary/yyyy-MM-dd.png). Today is editable; past days are locked (the "midnight archive").
+ * (filesDir/diary/yyyy-MM-dd.png). Which days can be drawn on: [canDrawDiary].
  */
 class DiaryRepository(context: Context, uid: String? = null) {
     private val appContext = context.applicationContext

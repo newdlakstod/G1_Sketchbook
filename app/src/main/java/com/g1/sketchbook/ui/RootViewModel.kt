@@ -12,6 +12,7 @@ import com.g1.sketchbook.backup.syncSettingsUp
 import com.g1.sketchbook.ui.theme.ThemeMode
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +48,9 @@ data class RootState(
 /** Top-level app state for Phase 1: auth, nickname onboarding, theme, and bottom-tab selection. */
 class RootViewModel(app: Application) : AndroidViewModel(app) {
     private val graph = (app as SketchApp).graph
+
+    private var syncing: Job? = null
+    private var syncingUid: String? = null
 
     private val _state = MutableStateFlow(
         RootState(
@@ -91,7 +95,9 @@ class RootViewModel(app: Application) : AndroidViewModel(app) {
         // The coroutine can outlive the Activity this was called from (fast rotation, or navigating
         // away right at ON_START); reconcileBackup only needs a Context for file access.
         val appContext = context.applicationContext
-        viewModelScope.launch(Dispatchers.IO) {
+        if (syncing?.isActive == true && syncingUid == uid) return   // 앞의 동기화가 아직 돌고 있다
+        syncingUid = uid
+        syncing = viewModelScope.launch(Dispatchers.IO) {
             runCatching { reconcileBackup(appContext, uid, graph.backupRepository) }
                 .onSuccess {
                     // reconcileSettings writes straight into SessionStore, which RootState was only

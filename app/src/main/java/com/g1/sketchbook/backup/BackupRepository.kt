@@ -6,11 +6,24 @@ import android.util.Base64
 import com.g1.sketchbook.data.await
 import com.g1.sketchbook.sketchbook.MAX_PAGES
 import com.g1.sketchbook.sketchbook.Sketchbook
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ServerValue
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import org.json.JSONObject
 
 /**
  * Google-account backup: personal sketchbooks, diary, and settings synced across a user's devices
@@ -34,6 +47,18 @@ class BackupRepository {
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
+    /** 그림은 앱 전체에서 한 장씩만 올리고 서버가 받을 때까지 기다린다. 한 장이 글자로 수 MB라서 기다리지 않고 이어 보내면 아직 못 보낸
+     *  것이 메모리에 쌓여 앱이 꺼진다. 연결이 끊겨 앞의 것이 아직 남아 있으면 이번 것은 건너뛴다. 이 기기의 저장 시각이 더 최신이므로
+     *  다음 동기화 때 올라간다. 화면 스레드에서 부르지 않는다. */
+    private fun sendImage(ref: DatabaseReference, payload: () -> Map<String, Any?>) {
+        synchronized(imageLine) {
+            if (unsent?.isComplete == false) return
+            val task = ref.setValue(payload())
+            unsent = task
+            runCatching { Tasks.await(task, 60, TimeUnit.SECONDS) }
+        }
+    }
+
     fun decodeImage(base64: String): Bitmap? = runCatching {
         val bytes = Base64.decode(base64, Base64.NO_WRAP)
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
@@ -51,7 +76,7 @@ class BackupRepository {
 
     fun pushSketchbookCover(uid: String, bookId: String, bmp: Bitmap, updatedAt: Long) {
         root.child(uid).child("sketchbooks").child(bookId).child("cover")
-            .setValue(mapOf("updatedAt" to updatedAt, "image" to encode(bmp)))
+            .let { sendImage(it) { mapOf("updatedAt" to updatedAt, "image" to encode(bmp)) } }
     }
 
     /** Marks the cover removed instead of deleting the node — same reason [deleteSketchbook] leaves a
@@ -64,7 +89,7 @@ class BackupRepository {
 
     fun pushSketchbookPage(uid: String, bookId: String, index: Int, bmp: Bitmap, updatedAt: Long) {
         root.child(uid).child("sketchbooks").child(bookId).child("pages").child(index.toString())
-            .setValue(mapOf("updatedAt" to updatedAt, "image" to encode(bmp, preserveAlpha = true)))
+            .let { sendImage(it) { mapOf("updatedAt" to updatedAt, "image" to encode(bmp, preserveAlpha = true)) } }
     }
 
     /** No tombstone needed here (unlike [deleteSketchbookCover]): the only caller is a page reorder,
@@ -109,13 +134,15 @@ class BackupRepository {
      *  possibly not existing. Pushed with [preserveAlpha]=true (like sketchbook pages) since it's a
      *  transparent PNG, not the opaque composite. */
     fun pushDiaryDay(uid: String, date: String, bmp: Bitmap, updatedAt: Long, contentBmp: Bitmap? = null) {
-        val payload = mutableMapOf<String, Any?>("updatedAt" to updatedAt, "image" to encode(bmp, preserveAlpha = true))
-        if (contentBmp != null) payload["content"] = encode(contentBmp, preserveAlpha = true)
-        root.child(uid).child("diary").child(date).setValue(payload)
+        sendImage(root.child(uid).child("diary").child(date)) {
+            val payload = mutableMapOf<String, Any?>("updatedAt" to updatedAt, "image" to encode(bmp, preserveAlpha = true))
+            if (contentBmp != null) payload["content"] = encode(contentBmp, preserveAlpha = true)
+            payload
+        }
     }
 
     /** [avatarBmp] is encoded here (mirrors the other pushX functions taking a raw Bitmap) —
-     *  [record].avatarBase64 is a read-direction-only field (populated by [pullAll]), ignored here. */
+     *  [record].avatarBase64 is a read-direction-only field (populated by [pullIndex]), ignored here. */
     fun pushSettings(uid: String, record: RemoteSettings, avatarBmp: Bitmap?) {
         val payload = mutableMapOf<String, Any?>(
             "themeMode" to record.themeMode,
@@ -133,60 +160,86 @@ class BackupRepository {
         root.child(uid).child("settings").updateChildren(payload)
     }
 
-    /** Permanently removes retired vector books and brush profiles for this authenticated owner. */
-    suspend fun removeLegacyVectorData(uid: String): Result<Unit> = runCatching {
-        val userRoot = root.child(uid)
-        val snapshot = userRoot.get().await()
-        val legacyBooks = snapshot.child("sketchbooks").children.mapNotNull { child ->
-            val id = child.key ?: return@mapNotNull null
-            if (child.child("meta").child("vector").getValue(Boolean::class.java) == true) id else null
-        }
-        val updates = linkedMapOf<String, Any?>()
-        legacyBooks.forEach { id -> updates["sketchbooks/$id"] = null }
-        if (snapshot.child("stampBrushes").exists()) updates["stampBrushes"] = null
-        if (updates.isNotEmpty()) userRoot.updateChildren(updates).await()
+    /** [ref] 바로 아래 이름만 읽는다. 앱용 SDK는 아래의 그림까지 통째로 받기 때문에 이것만 REST로 묻는다. */
+    private suspend fun childNames(ref: DatabaseReference): List<String> {
+        val token = FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token ?: throw IOException("not signed in")
+        val http = URL("$ref.json?shallow=true&auth=$token").openConnection() as HttpURLConnection
+        try {
+            http.connectTimeout = 15_000; http.readTimeout = 15_000
+            if (http.responseCode != 200) throw IOException("backup list failed: ${http.responseCode}")
+            val body = http.inputStream.bufferedReader().use { it.readText() }.trim()
+            return if (body == "null") emptyList() else JSONObject(body).keys().asSequence().toList()
+        } finally { http.disconnect() }
     }
 
-    suspend fun pullAll(uid: String): RemoteSnapshot {
-        val snap = root.child(uid).get().await()
+    private suspend fun DatabaseReference.read(path: String): DataSnapshot = child(path).get().await()
 
-        val sketchbooks = snap.child("sketchbooks").children.mapNotNull { c ->
-            val id = c.key ?: return@mapNotNull null
-            val meta = c.child("meta")
-            val pages = c.child("pages").children.mapNotNull { pc ->
-                val idx = pc.key?.toIntOrNull() ?: return@mapNotNull null
-                val updatedAt = pc.child("updatedAt").getValue(Long::class.java) ?: return@mapNotNull null
-                val image = pc.child("image").getValue(String::class.java) ?: return@mapNotNull null
-                idx to (updatedAt to image)
-            }.toMap()
-            RemoteSketchbook(
-                id = id,
-                name = meta.child("name").getValue(String::class.java) ?: "",
-                sizeKey = meta.child("sizeKey").getValue(String::class.java) ?: "a4",
-                bgKey = meta.child("bgKey").getValue(String::class.java) ?: "watercolor",
-                createdAt = meta.child("createdAt").getValue(Long::class.java) ?: 0L,
-                pageCount = meta.child("pageCount").getValue(Int::class.java) ?: MAX_PAGES,
-                fav = meta.child("fav").getValue(Boolean::class.java) ?: false,
-                coverColor = meta.child("coverColor").getValue(Long::class.java)?.takeIf { it != Long.MIN_VALUE },
-                updatedAt = meta.child("updatedAt").getValue(Long::class.java) ?: 0L,
-                deleted = c.child("deleted").getValue(Boolean::class.java) ?: false,
-                coverBase64 = c.child("cover").child("image").getValue(String::class.java),
-                coverUpdatedAt = c.child("cover").child("updatedAt").getValue(Long::class.java),
-                coverRemoved = c.child("cover").child("removed").getValue(Boolean::class.java) ?: false,
-                pages = pages,
-                legacyVector = meta.child("vector").getValue(Boolean::class.java) ?: false,
-            )
-        }
+    /** 그림 한 장과 그 저장 시각. 계정의 그림을 한꺼번에 들고 있지 않도록 필요한 것만 그때 읽는다. */
+    suspend fun pullPage(uid: String, bookId: String, index: Int): Pair<Long, Bitmap>? =
+        readImage(root.child(uid).read("sketchbooks/$bookId/pages/$index"))
 
-        val diary = snap.child("diary").children.mapNotNull { c ->
-            val date = c.key ?: return@mapNotNull null
-            val updatedAt = c.child("updatedAt").getValue(Long::class.java) ?: return@mapNotNull null
-            val image = c.child("image").getValue(String::class.java) ?: return@mapNotNull null
-            val content = c.child("content").getValue(String::class.java)
-            date to RemoteDiaryDay(updatedAt, image, content)
-        }.toMap()
+    suspend fun pullCover(uid: String, bookId: String): Pair<Long, Bitmap>? = readImage(root.child(uid).read("sketchbooks/$bookId/cover"))
 
-        val s = snap.child("settings")
+    private fun readImage(s: DataSnapshot): Pair<Long, Bitmap>? {
+        val at = s.child("updatedAt").getValue(Long::class.java) ?: return null
+        return s.child("image").getValue(String::class.java)?.let(::decodeImage)?.let { at to it }
+    }
+
+    suspend fun pullDiaryDay(uid: String, date: String): RemoteDiaryDay? {
+        val s = root.child(uid).read("diary/$date")
+        return RemoteDiaryDay(
+            updatedAt = s.child("updatedAt").getValue(Long::class.java) ?: return null,
+            image = s.child("image").getValue(String::class.java) ?: return null,
+            contentBase64 = s.child("content").getValue(String::class.java),
+        )
+    }
+
+    private suspend fun pullBook(user: DatabaseReference, id: String): RemoteSketchbook = coroutineScope {
+        val book = user.child("sketchbooks").child(id)
+        val metaRead = async { book.read("meta") }
+        val deletedRead = async { book.read("deleted") }
+        val deletedAtRead = async { book.read("updatedAt") }
+        val coverAtRead = async { book.read("cover/updatedAt") }
+        val coverRemovedRead = async { book.read("cover/removed") }
+        val meta = metaRead.await()
+        val deleted = deletedRead.await().getValue(Boolean::class.java) ?: false
+        val pageCount = meta.child("pageCount").getValue(Int::class.java) ?: MAX_PAGES
+        val pages = if (deleted) emptyMap() else (0 until pageCount).map { i ->
+            async { book.read("pages/$i/updatedAt").getValue(Long::class.java)?.let { i to it } }
+        }.awaitAll().filterNotNull().toMap()
+        RemoteSketchbook(
+            id = id,
+            name = meta.child("name").getValue(String::class.java) ?: "",
+            sizeKey = meta.child("sizeKey").getValue(String::class.java) ?: "a4",
+            bgKey = meta.child("bgKey").getValue(String::class.java) ?: "watercolor",
+            createdAt = meta.child("createdAt").getValue(Long::class.java) ?: 0L,
+            pageCount = pageCount,
+            fav = meta.child("fav").getValue(Boolean::class.java) ?: false,
+            coverColor = meta.child("coverColor").getValue(Long::class.java)?.takeIf { it != Long.MIN_VALUE },
+            updatedAt = meta.child("updatedAt").getValue(Long::class.java) ?: deletedAtRead.await().getValue(Long::class.java) ?: 0L,
+            deleted = deleted,
+            coverUpdatedAt = coverAtRead.await().getValue(Long::class.java),
+            coverRemoved = coverRemovedRead.await().getValue(Boolean::class.java) ?: false,
+            pages = pages,
+            legacyVector = meta.child("vector").getValue(Boolean::class.java) ?: false,
+        )
+    }
+
+    /** 계정에 있는 것들의 목록과 저장 시각, 설정. 그림은 들어 있지 않다([pullPage], [pullCover], [pullDiaryDay]). */
+    suspend fun pullIndex(uid: String): RemoteSnapshot = coroutineScope {
+        val user = root.child(uid)
+        val top = childNames(user)
+        val sketchbooks = if ("sketchbooks" in top) childNames(user.child("sketchbooks")).map { pullBook(user, it) } else emptyList()
+        val diary = if ("diary" in top) childNames(user.child("diary")).map { date ->
+            async { user.read("diary/$date/updatedAt").getValue(Long::class.java)?.let { date to it } }
+        }.awaitAll().filterNotNull().toMap() else emptyMap()
+
+        // 없앤 벡터 스케치북과 스탬프 붓의 흔적을 지운다.
+        val legacy = legacyVectorRemoteCleanup(sketchbooks, hasStampBrushes = "stampBrushes" in top)
+        legacy.bookIds.forEach { user.child("sketchbooks").child(it).removeValue() }
+        if (legacy.removeStampBrushes) user.child("stampBrushes").removeValue()
+
+        val s = user.read("settings")
         val settings = if (!s.exists()) null else RemoteSettings(
             nickname = s.child("nickname").getValue(String::class.java),
             themeMode = s.child("themeMode").getValue(String::class.java) ?: "system",
@@ -212,7 +265,7 @@ class BackupRepository {
             updatedAt = s.child("updatedAt").getValue(Long::class.java) ?: 0L,
         )
 
-        val sharedBooks = snap.child("sharedBooks").children.mapNotNull { c ->
+        val sharedBooks = user.read("sharedBooks").children.mapNotNull { c ->
             val code = c.key ?: return@mapNotNull null
             RemoteSharedBookRef(
                 code = code,
@@ -224,7 +277,7 @@ class BackupRepository {
             )
         }
 
-        val colorLibraries = snap.child("colorLibraries").children.mapNotNull { c ->
+        val colorLibraries = user.read("colorLibraries").children.mapNotNull { c ->
             val id = c.key ?: return@mapNotNull null
             RemoteColorLibrary(
                 id = id,
@@ -235,6 +288,11 @@ class BackupRepository {
             )
         }
 
-        return RemoteSnapshot(sketchbooks, diary, settings, sharedBooks, colorLibraries)
+        RemoteSnapshot(nonVectorRemoteBooks(sketchbooks), diary, settings, sharedBooks, colorLibraries)
+    }
+
+    private companion object {
+        val imageLine = Any()
+        var unsent: Task<Void>? = null
     }
 }

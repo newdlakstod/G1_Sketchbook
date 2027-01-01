@@ -210,14 +210,30 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
     var layered by remember { mutableStateOf(true) }
     val compositeWriter = remember { com.g1.sketchbook.data.LatestWriter() }
 
-    fun saveComposite(ticket: Long, composited: Bitmap, content: Bitmap?) {
-        compositeWriter.write(date, ticket) {
-            repo?.save(date, composited)
-            // content를 빼고 올리면 원격의 필기 레이어가 지워지므로 있으면 항상 같이 올린다.
-            if (myUid.isNotBlank()) repo?.let { backup.pushDiaryDay(myUid, date, composited, it.updatedAt(date), content) }
-        }
-        composited.recycle(); content?.recycle()
+    fun saveComposite(ticket: Long, composited: Bitmap) {
+        compositeWriter.write(date, ticket) { repo?.save(date, composited) }
+        composited.recycle()
     }
+
+    // 계정 백업은 손을 6초쯤 쉴 때, 앞의 것이 다 올라간 뒤에 저장된 파일을 읽어 올린다. 잠깐 쉴 때마다 올리면 못 보낸 그림이 쌓여 앱이 꺼진다.
+    val uploading = remember { java.util.concurrent.atomic.AtomicInteger() }
+    fun uploadSaved() {
+        val r = repo ?: return
+        if (myUid.isBlank()) return
+        uploading.incrementAndGet()
+        scope.launch(Dispatchers.IO + NonCancellable) {
+            try {
+                val at = r.updatedAt(date)
+                compositeWriter.exclusive { r.load(date) }?.let { image ->
+                    // content를 빼고 올리면 원격의 필기 레이어가 지워지므로 있으면 항상 같이 올린다.
+                    val content = contentWriter.exclusive { r.loadContent(date) }
+                    backup.pushDiaryDay(myUid, date, image, at, content)
+                    image.recycle(); content?.recycle()
+                }
+            } finally { uploading.decrementAndGet() }
+        }
+    }
+    val uploader = remember { com.g1.sketchbook.data.Coalescer(scope, 6000, 60_000, { uploading.get() > 0 || view?.drawing == true }) { uploadSaved() } }
 
     fun scheduleCompositeSave(v: BrushView) {
         pendingCompositeJob?.cancel()
@@ -225,9 +241,9 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
             delay(1500)
             while (v.drawing) delay(100)
             val composited = v.exportBitmap() ?: return@launch
-            val content = if (layered) v.exportContent() else null
             val ticket = compositeWriter.ticket(date)
-            withContext(Dispatchers.IO) { saveComposite(ticket, composited, content) }
+            withContext(Dispatchers.IO) { saveComposite(ticket, composited) }
+            uploader.request()
         }
     }
 
@@ -236,11 +252,11 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
     fun flushCompositeSave(v: BrushView) {
         pendingCompositeJob?.cancel()
         val composited = v.exportBitmap() ?: return
-        val content = if (layered) v.exportContent() else null
         val ticket = compositeWriter.ticket(date)
         // 합성본이 유일한 원본인 날은 나가자마자 다시 열어도 최신이 보이도록 파일부터 바로 쓴다.
         if (!layered) compositeWriter.write(date, ticket) { repo?.save(date, composited) }
-        scope.launch(Dispatchers.IO + NonCancellable) { saveComposite(ticket, composited, content) }
+        uploader.cancel()
+        scope.launch(Dispatchers.IO + NonCancellable) { saveComposite(ticket, composited); uploadSaved() }
     }
 
     // 선마다 15MB 사본을 만들면 저장보다 빨리 쌓이므로, 손이 잠깐 쉴 때 앞의 저장이 끝난 다음 한 번만 만든다.
@@ -851,14 +867,14 @@ private fun CleanDetailBody(
                     modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    // 오늘 날짜에만 — 이미 그린 오늘자 일기를 다시 열어 이어 그릴 수 있게 저장 버튼
-                    // 왼쪽에 그리기 버튼을 둔다(지난 날짜는 그림일기 특성상 수정 불가, 2026-08-29 재요청).
-                    if (date == today) {
+                    // 그릴 수 있는 날([canDrawDiary])에만 — 이미 그린 일기를 다시 열어 이어 그릴 수 있게 저장 버튼
+                    // 왼쪽에 그리기 버튼을 둔다.
+                    if (canDrawDiary(date, today)) {
                         IconButton(
                             onClick = { onOpenDiary(date) },
                             modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0x66000000)),
                         ) {
-                            Icon(com.g1.sketchbook.brush.IconDrawLine, "오늘 일기 다시 그리기", tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(com.g1.sketchbook.brush.IconDrawLine, "일기 다시 그리기", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                     }
                     IconButton(
@@ -927,10 +943,9 @@ private fun CleanDetailBody(
                         Text(dateLabel, fontFamily = Cavorting, fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
                         Text("이 날의 일기가 없어요", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                        // 오늘 날짜에 아직 일기가 없을 때만 — 달력에서 여기까지 들어온 김에 바로
-                        // 스케치모드로 진입할 수 있게(2026-08-29, 재요청). 지난 날짜는 그림일기 특성상
-                        // 새로 그릴 수 없으므로 버튼을 안 보여준다.
-                        if (date == today) {
+                        // 그릴 수 있는 날에 아직 일기가 없을 때 — 달력에서 여기까지 들어온 김에 바로
+                        // 스케치모드로 진입할 수 있게(2026-08-29, 재요청).
+                        if (canDrawDiary(date, today)) {
                             Spacer(Modifier.height(16.dp))
                             Box(
                                 Modifier.size(48.dp).clip(CircleShape)
@@ -938,7 +953,7 @@ private fun CleanDetailBody(
                                     .bounceClick { onOpenDiary(date) },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(com.g1.sketchbook.brush.IconDrawLine, "오늘 그리기 시작", tint = MaterialTheme.colorScheme.onPrimary)
+                                Icon(com.g1.sketchbook.brush.IconDrawLine, "그리기 시작", tint = MaterialTheme.colorScheme.onPrimary)
                             }
                         }
                     }

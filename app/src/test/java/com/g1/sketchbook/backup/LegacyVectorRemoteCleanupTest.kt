@@ -33,7 +33,6 @@ class LegacyVectorRemoteCleanupTest {
         coverColor = null,
         updatedAt = 1L,
         deleted = false,
-        coverBase64 = null,
         coverUpdatedAt = null,
         pages = emptyMap(),
         legacyVector = legacyVector,

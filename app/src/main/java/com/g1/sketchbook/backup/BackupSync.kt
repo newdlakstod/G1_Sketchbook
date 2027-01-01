@@ -8,6 +8,7 @@ import com.g1.sketchbook.brush.GestureMotion
 import com.g1.sketchbook.data.ColorLibrary
 import com.g1.sketchbook.data.SessionStore
 import com.g1.sketchbook.diary.DiaryRepository
+import com.g1.sketchbook.diary.canDrawDiary
 import com.g1.sketchbook.sketchbook.MAX_PAGES
 import com.g1.sketchbook.sketchbook.Sketchbook
 import com.g1.sketchbook.sketchbook.SketchbookRepository
@@ -21,10 +22,9 @@ suspend fun reconcileBackup(context: Context, uid: String, backup: BackupReposit
     val sketchbookRepo = SketchbookRepository(context, uid)
     val diaryRepo = DiaryRepository(context, uid)
     val session = SessionStore(context, uid)
-    backup.removeLegacyVectorData(uid)
-    val remote = backup.pullAll(uid)
+    val remote = backup.pullIndex(uid)
 
-    reconcileSketchbooks(sketchbookRepo, backup, uid, nonVectorRemoteBooks(remote.sketchbooks))
+    reconcileSketchbooks(sketchbookRepo, backup, uid, remote.sketchbooks)
     reconcileDiary(diaryRepo, backup, uid, remote.diary)
     reconcileSettings(session, backup, uid, remote.settings)
     reconcileSharedBooks(sketchbookRepo, backup, uid, remote.sharedBooks)
@@ -93,7 +93,7 @@ private fun reconcileColorLibraries(session: SessionStore, backup: BackupReposit
     }
 }
 
-private fun reconcileSketchbooks(repo: SketchbookRepository, backup: BackupRepository, uid: String, remote: List<RemoteSketchbook>) {
+private suspend fun reconcileSketchbooks(repo: SketchbookRepository, backup: BackupRepository, uid: String, remote: List<RemoteSketchbook>) {
     val local = repo.list().filter { !it.shared }
     val remoteById = remote.associateBy { it.id }
     val allIds = (local.map { it.id } + remote.map { it.id }).toSet()
@@ -120,51 +120,55 @@ private fun reconcileSketchbooks(repo: SketchbookRepository, backup: BackupRepos
             SyncAction.DELETE_LOCAL -> repo.removeCover(id)
             // 받아온 표지 파일의 mtime을 원격 타임스탬프로 되돌려 찍는다 — 안 그러면 "방금 저장 =
             // 지금"이라 다음 동기화가 이걸 곧바로 되밀어 올린다(핑퐁 + 매번 JPEG 재인코딩).
-            SyncAction.PULL -> if (r?.coverBase64 != null && r.coverUpdatedAt != null) {
-                backup.decodeImage(r.coverBase64)?.let { repo.saveCover(id, it); repo.setCoverUpdatedAt(id, r.coverUpdatedAt) }
+            SyncAction.PULL -> backup.pullCover(uid, id)?.let { (at, bmp) ->
+                repo.saveCover(id, bmp); repo.setCoverUpdatedAt(id, at); bmp.recycle()
             }
-            SyncAction.PUSH -> repo.loadCover(id)?.let { backup.pushSketchbookCover(uid, id, it, repo.coverUpdatedAt(id)) }
+            SyncAction.PUSH -> repo.loadCover(id)?.let { backup.pushSketchbookCover(uid, id, it, repo.coverUpdatedAt(id)) } ?: Unit
             SyncAction.NOOP -> {}
         }
 
         val pageCount = maxOf(l?.pageCount ?: 0, r?.pageCount ?: MAX_PAGES)
         for (index in 0 until pageCount) {
             val localPageAt = repo.pageUpdatedAt(id, index).takeIf { it > 0L }
-            val remotePage = r?.pages?.get(index)
-            when (decideSyncAction(localPageAt, remotePage?.first)) {
-                SyncAction.PULL -> if (remotePage != null) {
-                    backup.decodeImage(remotePage.second)?.let { repo.savePage(id, index, it); repo.setPageUpdatedAt(id, index, remotePage.first) }
+            val remotePageAt = r?.pages?.get(index)
+            when (decideSyncAction(localPageAt, remotePageAt)) {
+                SyncAction.PULL -> backup.pullPage(uid, id, index)?.let { (at, bmp) ->
+                    repo.savePage(id, index, bmp); repo.setPageUpdatedAt(id, index, at); bmp.recycle()
                 }
-                SyncAction.PUSH -> repo.loadPage(id, index)?.let { backup.pushSketchbookPage(uid, id, index, it, repo.pageUpdatedAt(id, index)) }
+                SyncAction.PUSH -> repo.loadPage(id, index)?.let { backup.pushSketchbookPage(uid, id, index, it, repo.pageUpdatedAt(id, index)); it.recycle() }
                 else -> {}
             }
         }
     }
 }
 
-private fun reconcileDiary(repo: DiaryRepository, backup: BackupRepository, uid: String, remote: Map<String, RemoteDiaryDay>) {
+private suspend fun reconcileDiary(repo: DiaryRepository, backup: BackupRepository, uid: String, remote: Map<String, Long>) {
     val allDates = (repo.listDates() + remote.keys).toSet()
     val rollbackUnsafeRecovery = repo.needsUnsafeRecoveryRollback()
     val today = repo.today()
     for (date in allDates) {
+        val locked = date < today && !canDrawDiary(date, today)
         val localAt = if (repo.hasEntry(date)) repo.updatedAt(date) else null
-        val remoteDay = remote[date]
-        when (decideDiarySyncAction(localAt, remoteDay?.updatedAt, rollbackUnsafeRecovery, date < today)) {
+        when (decideDiarySyncAction(localAt, remote[date], rollbackUnsafeRecovery, locked)) {
             // 합성 이미지(image)와 별도 필기 레이어(content)를 같이 당겨온다 — content가 없으면(옛
             // 기기가 이 기능 이전 버전으로 올렸거나 그 기기에서도 아직 없던 날) 합성본만 받는다([shouldDropStaleDiaryContent]). 예전엔
             // content를 아예 동기화 안 해서, 폰에서 그린 오늘 일기를 태블릿에서 열면 합성 이미지만
             // 받아오고(hasEntry=true) content는 영영 안 생겨서(hasContent=false) "투명 배경 PNG로
             // 다운로드"가 그 기기에서는 항상 "기존 일기는 지원 안 해요" 오류만 떴다(2026-08-30,
             // "오늘일기 저장하기에서 투명배경 저장 계속 오류" 리포트로 원인 확정).
-            SyncAction.PULL -> if (remoteDay != null) {
+            SyncAction.PULL -> backup.pullDiaryDay(uid, date)?.let { remoteDay ->
                 backup.decodeImage(remoteDay.image)?.let { composite ->
                     val content = remoteDay.contentBase64?.let { backup.decodeImage(it) }
                     repo.save(date, composite); repo.setUpdatedAt(date, remoteDay.updatedAt)
                     if (content != null) repo.saveContent(date, content)
-                    else if (shouldDropStaleDiaryContent(remoteHasContent = false, isLockedPastDate = date < today)) repo.removeContent(date)
+                    else if (shouldDropStaleDiaryContent(remoteHasContent = false, isLockedPastDate = locked)) repo.removeContent(date)
                 }
             }
-            SyncAction.PUSH -> repo.load(date)?.let { backup.pushDiaryDay(uid, date, it, repo.updatedAt(date), repo.loadContent(date)) }
+            SyncAction.PUSH -> repo.load(date)?.let { image ->
+                val content = repo.loadContent(date)
+                backup.pushDiaryDay(uid, date, image, repo.updatedAt(date), content)
+                image.recycle(); content?.recycle()
+            }
             SyncAction.DELETE_LOCAL, SyncAction.NOOP -> {} // diary has no delete feature — tombstones never occur
         }
     }
