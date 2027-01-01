@@ -9,7 +9,7 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /** 물감 붓(과슈, 유화)의 질감 설정. 값은 모두 "폭 62px짜리 선"을 기준으로 정했고, 실제 폭에 맞춰 늘이고 줄인다.
- *  샘플과 같은 값이다(`docs/reviews/2027-01-01-paint-brushes.html`의 과슈 2, 유화 2). */
+ *  샘플과 같은 값이다(`docs/reviews/2027-01-01-paint-brushes.html`의 과슈 1, 유화 2). */
 internal enum class PaintLook(
     /** 붓털 한 가닥의 굵기. */
     val bristle: Float,
@@ -19,7 +19,7 @@ internal enum class PaintLook(
     val tip: Float,
     /** 물감이 마르기까지의 길이(선 폭의 몇 배). */
     val load: Float,
-    /** 다 말랐을 때 종이가 비치는 정도. */
+    /** 다 말랐을 때 종이가 비치는 정도. 0이면 아무리 길게 그어도 마르지 않고 빈틈없이 덮는다. */
     val dry: Float,
     /** 붓털마다 밝기가 다른 정도. */
     val tone: Float,
@@ -36,7 +36,7 @@ internal enum class PaintLook(
     /** 반짝임. */
     val gloss: Float,
 ) {
-    GOUACHE(6f, 6f, 34f, 12f, 0.58f, 0.10f, 0.07f, 0f, 0f, 0f, 0f, 0f),
+    GOUACHE(5f, 3.5f, 10f, 1f, 0f, 0.06f, 0.09f, 0f, 0f, 0f, 0f, 0f),
     OIL(10f, 6f, 26f, 26f, 0.10f, 0.16f, 0.05f, 0.16f, 3.4f, 5f, 0.13f, 0.45f),
 }
 
@@ -254,6 +254,7 @@ internal class PaintStroke(
         val blotch = PaintNoise.blotch
         val lit = look.light > 0f
         val colored = look.hue > 0f
+        val dries = look.dry > 0f
         val tx0 = a.tx
         val ty0 = a.ty
         val flip = if (part == CAP_START) -1f else 1f
@@ -314,10 +315,12 @@ internal class PaintStroke(
                 var alpha = if (rim >= 1.6f) 1f else ease(rim * 0.625f)
                 val tone = mix(ra.tone, rb.tone, i, f, u)
                 val cell = cellRow + (x and 255)
-                val age = if (s >= dryLength * 0.92f) 0.92f else s / dryLength
-                val bare = look.dry * (0.12f + 0.88f * age * age) * (0.75f + 0.5f * across) - (tone * 0.828f + grain[cell] * 0.322f) + 0.05f
-                if (bare >= 0.07f) continue
-                if (bare > -0.07f) alpha *= 1f - ease((bare + 0.07f) * 7.142857f)
+                if (dries) {
+                    val age = if (s >= dryLength * 0.92f) 0.92f else s / dryLength
+                    val bare = look.dry * (0.12f + 0.88f * age * age) * (0.75f + 0.5f * across) - (tone * 0.828f + grain[cell] * 0.322f) + 0.05f
+                    if (bare >= 0.07f) continue
+                    if (bare > -0.07f) alpha *= 1f - ease((bare + 0.07f) * 7.142857f)
+                }
 
                 val shade = 1f + (tone - 0.5f) * look.tone + (blotch[cell] - 0.5f) * look.mottle
                 var cr = red * shade

@@ -58,13 +58,9 @@ class PaintStrokeTest {
     }
 
     @Test
-    fun gouacheDriesOutTowardTheEnd() {
-        val b = Board(1400, 120).apply { draw(PaintLook.GOUACHE, 40f, navy, *line(60, 1340, 60f)) }
-        fun covered(from: Int) = (from until from + 200).sumOf { x -> (45..75).count { y -> b.alpha(x, y) > 128 } } / (200f * 31)
-        val start = covered(120)
-        val end = covered(1100)
-        assertTrue(start > 0.95f, "start $start")
-        assertTrue(end in 0.25f..0.85f, "end $end")
+    fun gouacheStaysSolidHoweverLongTheStroke() {
+        val b = Board(3000, 120).apply { draw(PaintLook.GOUACHE, 40f, navy, *line(60, 2940, 60f)) }
+        for (x in 100..2900) for (y in 46..74) assertEquals(255, b.alpha(x, y), "gap at $x,$y")
     }
 
     @Test
