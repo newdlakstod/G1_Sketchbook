@@ -423,8 +423,10 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     /** 보이는 레이어를 모두 합친 새 그림(종이 없음). */
     private fun merged(): Bitmap? {
         if (layers.isEmpty()) return null
-        return if (plain) layers[0].bmp.copy(Bitmap.Config.ARGB_8888, false) else newBitmap().also { drawLayers(Canvas(it)) }
+        return roomy { if (plain) layers[0].bmp.copy(Bitmap.Config.ARGB_8888, false) else newBitmap().also { drawLayers(Canvas(it)) } }
     }
+    /** 메모리가 모자라면 되돌리기 기록을 버리고 한 번 더 해 본다. 저장하지 못하고 앱이 꺼지는 것보다 낫다. */
+    private inline fun <T> roomy(make: () -> T): T = try { make() } catch (_: OutOfMemoryError) { undo.clear(); redo.clear(); make() }
     private fun newBitmap() = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
 
     override fun onDraw(c: Canvas) {
@@ -561,7 +563,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     /** 저장할 레이어들. 평범한 한 장이면 null. 지난번 저장 뒤에 바뀐 그림만 복사한다. */
     fun takeLayers(): PageLayers? {
         if (plain) { layersStored = false; return null }
-        val copies = layers.filter { it.changed || !layersStored }.associate { it.info.id to it.bmp.copy(Bitmap.Config.ARGB_8888, false) }
+        val copies = layers.filter { it.changed || !layersStored }.associate { l -> l.info.id to roomy { l.bmp.copy(Bitmap.Config.ARGB_8888, false) } }
         layers.forEach { it.changed = false }
         layersStored = true
         return PageLayers(layers.map { it.info }, active!!.info.id, copies::get)
@@ -634,7 +636,8 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         stack.addLast(entry); if (stack.size > MAX_UNDO) stack.removeFirst()
         // 넓게 칠한 선은 한 번에 15MB까지 차지한다. 합이 [UNDO_BYTES]를 넘으면 오래된 것부터 버리되 몇 번은 남긴다.
         var total = stack.sumOf { it.patch.allocationByteCount.toLong() }
-        while (total > UNDO_BYTES && stack.size > 4) total -= stack.removeFirst().patch.allocationByteCount
+        // 레이어가 늘면 그만큼 되돌리기에 쓸 메모리를 줄인다.
+        while (total > UNDO_BYTES / layers.size.coerceAtLeast(1) && stack.size > 4) total -= stack.removeFirst().patch.allocationByteCount
     }
     // NOTE: does NOT clear the redo stack — every touch-down provisionally calls this (via
     // beginStroke) before we know whether it'll become a real stroke or get discarded by a pinch/
@@ -1251,7 +1254,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     private fun endStroke() {
         strokeStarted = false
         recordTurn(); active?.changed = true
-        if (fillMode) { floodFillAt(downX, downY); return }   // floodFillAt이 자체적으로 pushUndo/redo.clear/invalidate/onStrokeEnd 처리
+        if (fillMode) { try { floodFillAt(downX, downY) } catch (_: OutOfMemoryError) { undo.clear(); redo.clear() }; return }   // floodFillAt이 자체적으로 pushUndo/redo.clear/invalidate/onStrokeEnd 처리
         liveStroke?.let { it.finish(); compositePaint(); liveStroke = null }
         commitStrokeUndo()
         dirtyBounds()?.let { r -> contentBmp?.let { baseLayer?.drawBitmap(it, r, r, copyP) }; wipeStroke(r) }

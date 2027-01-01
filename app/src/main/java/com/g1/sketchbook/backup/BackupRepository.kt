@@ -64,7 +64,9 @@ class BackupRepository {
     private fun sendImage(ref: DatabaseReference, payload: () -> Map<String, Any?>): Boolean =
         synchronized(imageLine) {
             if (unsent?.isComplete == false) return false
-            val task = ref.setValue(payload())
+            // 그림을 글자로 바꾸다 메모리가 모자라도 앱이 꺼지지 않게 한다. 다음 동기화 때 다시 올린다.
+            val body = try { payload() } catch (e: OutOfMemoryError) { Log.w("Backup", "picture too large for memory", e); return false }
+            val task = ref.setValue(body)
             unsent = task
             runCatching { Tasks.await(task, 60, TimeUnit.SECONDS) }
                 .onFailure { Log.w("Backup", "upload failed", it); uploadError = it.cause ?: it }.isSuccess
@@ -102,19 +104,24 @@ class BackupRepository {
     fun pushSketchbookPage(uid: String, bookId: String, index: Int, bmp: Bitmap, turn: Int?, updatedAt: Long, layers: PageLayers?): Boolean =
         sendImage(root.child(uid).child("sketchbooks").child(bookId).child("pages").child(index.toString())) {
             // 레이어를 모르는 예전 앱은 합친 그림(image)만 읽는다. 그 앱이 고쳐 올리면 layers가 없어져 여기서도 한 장으로 바뀐다.
-            mapOf("updatedAt" to updatedAt, "image" to encode(bmp, preserveAlpha = true, turn = turn), "layers" to encodeLayers(layers))
+            val image = encode(bmp, preserveAlpha = true, turn = turn)
+            mapOf("updatedAt" to updatedAt, "image" to image, "layers" to encodeLayers(layers, MAX_PAGE_TEXT - image.length))
         }
 
-    /** 레이어별 그림을 한 장씩 읽어 글자로 바꾼다. 하나라도 못 읽으면 합친 그림만 올린다. */
-    private fun encodeLayers(layers: PageLayers?): Map<String, String>? {
+    /** 레이어별 그림을 한 장씩 읽어 글자로 바꾼다. 하나라도 못 읽으면 합친 그림만 올린다.
+     *  한 번에 보낼 수 있는 크기(16MB)를 넘으면 그 쪽은 영영 백업되지 않으므로, [room]글자를 넘을 때도 합친 그림만 올린다. */
+    private fun encodeLayers(layers: PageLayers?, room: Int): Map<String, String>? {
         if (layers == null) return null
         val out = mutableMapOf("info" to layerText(layers.infos, layers.active))
+        var left = room
         for (l in layers.infos) {
             val bmp = layers.picture(l.id) ?: return null
-            out["p${l.id}"] = encode(bmp, preserveAlpha = true); bmp.recycle()
+            val text = encode(bmp, preserveAlpha = true); bmp.recycle()
+            left -= text.length
+            if (left < 0) return null
+            out["p${l.id}"] = text
         }
-        // 한 번에 보낼 수 있는 크기(16MB)를 넘으면 그 쪽은 영영 백업되지 않는다. 그럴 때는 합친 그림만 올린다.
-        return out.takeIf { it.values.sumOf(String::length) <= 10_000_000 }
+        return out
     }
     private fun readLayers(s: DataSnapshot): PageLayers? {
         val (infos, active) = s.child("info").getValue(String::class.java)?.let { readLayerText(it) } ?: return null
@@ -333,6 +340,8 @@ class BackupRepository {
 
     companion object {
         private const val IMAGE_WAIT = 90_000L
+        /** 한 쪽을 한 번에 올릴 수 있는 글자 수. */
+        private const val MAX_PAGE_TEXT = 12_000_000
         private val imageLine = Any()
         private var unsent: Task<Void>? = null
 

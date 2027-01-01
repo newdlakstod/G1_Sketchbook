@@ -11,11 +11,11 @@ data class LayerInfo(val id: Int, val visible: Boolean = true, val opacity: Floa
 /** 한 쪽의 레이어들. [infos]는 아래에서 위 순서이고 [active]는 그리고 있는 레이어의 id.
  *  [picture]는 그 레이어의 그림을 준다. 저장할 때 null이면 지난번에 저장한 그대로라는 뜻이다. */
 class PageLayers(val infos: List<LayerInfo>, val active: Int, val picture: (Int) -> Bitmap?) {
-    /** 그림을 모두 읽어 둔 것. 하나라도 읽지 못하면 null이고, 그때는 합친 그림을 쓴다. */
-    fun loaded(): PageLayers? {
+    /** 그림을 모두 읽어 둔 것. 하나라도 읽지 못하거나 메모리가 모자라면 null이고, 그때는 합친 그림을 쓴다. */
+    fun loaded(): PageLayers? = try {
         val all = infos.associate { it.id to (picture(it.id) ?: return null) }
-        return PageLayers(infos, active, all::get)
-    }
+        PageLayers(infos, active, all::get)
+    } catch (_: OutOfMemoryError) { null }
 }
 
 /** 설정을 한 줄 글자로 적는다: 그리는 레이어;id,보임,투명도(%),섞기;… */

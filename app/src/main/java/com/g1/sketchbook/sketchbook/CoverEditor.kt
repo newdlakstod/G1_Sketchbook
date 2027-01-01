@@ -92,6 +92,7 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -264,7 +265,8 @@ internal fun EditCoverDialog(
         }
 
         BoxWithConstraints(Modifier.fillMaxSize().background(Color(0x55000000)).imePadding(), contentAlignment = Alignment.BottomCenter) {
-            val wide = maxWidth >= 600.dp && maxWidth > maxHeight
+            // 자판이 올라와 높이가 줄어도 배치가 바뀌지 않게 기기 방향으로 정한다. 바뀌면 이름 칸이 새로 그려져 자판이 닫힌다.
+            val wide = maxWidth >= 600.dp && LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
             val tablet = maxWidth >= 600.dp
             val room = maxHeight
             val shape = if (tablet) RoundedCornerShape(28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)

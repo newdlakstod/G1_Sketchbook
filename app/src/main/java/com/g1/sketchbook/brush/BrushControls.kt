@@ -7,7 +7,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
+import android.app.Activity
 import android.net.Uri
+import android.view.View
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -101,6 +103,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -801,7 +804,9 @@ private fun BrushSlider(
         }
         if (held) {
             val gap = with(LocalDensity.current) { 10.dp.roundToPx() }
-            Popup(remember(fraction, dock) { ValueAnchor(dock, fraction, gap) }, null, PopupProperties(focusable = false)) {
+            val here = LocalView.current
+            val activity = LocalContext.current as? Activity
+            Popup(remember(fraction, dock, here) { ValueAnchor(dock, fraction, gap) { here.windowShift(activity) } }, null, PopupProperties(focusable = false)) {
                 Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp, tonalElevation = 3.dp) {
                     Column(Modifier.size(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.height(54.dp), contentAlignment = Alignment.Center) { dot() }
@@ -829,9 +834,18 @@ private suspend fun PointerInputScope.holdAndDrag(onHeld: (Boolean) -> Unit, onD
     } finally { onHeld(false) }
 }
 
+/** 이 화면 조각이 들어 있는 창이 앱 창에서 얼마나 떨어져 있는지. 팝업 안에서 띄우는 팝업은 이만큼 더해야 제자리에 뜬다. */
+private fun View.windowShift(activity: Activity?): IntOffset {
+    val app = activity?.window?.decorView ?: return IntOffset.Zero
+    val mine = IntArray(2); val base = IntArray(2)
+    rootView.getLocationOnScreen(mine); app.getLocationOnScreen(base)
+    return IntOffset(mine[0] - base[0], mine[1] - base[1])
+}
+
 /** 값 표시를 손잡이 옆, 버튼바 반대쪽에 띄운다. */
-private class ValueAnchor(private val dock: ToolbarDock, private val fraction: Float, private val gapPx: Int) : PopupPositionProvider {
+private class ValueAnchor(private val dock: ToolbarDock, private val fraction: Float, private val gapPx: Int, private val shift: () -> IntOffset) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        @Suppress("NAME_SHADOWING") val anchorBounds = anchorBounds.translate(shift())
         val x = when (dock) {
             ToolbarDock.LEFT -> anchorBounds.right + gapPx
             ToolbarDock.RIGHT -> anchorBounds.left - popupContentSize.width - gapPx
