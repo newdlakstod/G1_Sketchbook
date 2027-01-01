@@ -28,7 +28,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-enum class BrushType { PEN, PENCIL, CRAYON, WATER, WATER_DRY, GOUACHE, OIL }
+enum class BrushType { PEN, PENCIL, CRAYON, WATER, WATER_DRY, INK, GOUACHE, OIL }
 
 /** Action a gesture can trigger — mapped per-gesture in Settings, off (NONE) by default. */
 enum class GestureAction { NONE, UNDO, REDO, EYEDROP, TOGGLE_TOOLBARS }
@@ -1106,7 +1106,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     }
 
     private fun scaleFor(): Float = when (brush) {
-        BrushType.PEN -> 1f; BrushType.PENCIL -> 1f; BrushType.CRAYON -> 2f; BrushType.WATER -> 6f; BrushType.WATER_DRY -> 6f
+        BrushType.PEN -> 1f; BrushType.PENCIL -> 1f; BrushType.CRAYON -> 2f; BrushType.WATER -> 6f; BrushType.WATER_DRY -> 6f; BrushType.INK -> 2f
         BrushType.GOUACHE -> 2f; BrushType.OIL -> 2f
     }
     private val EraserScale = 2f

@@ -8,7 +8,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** 둥근 촉으로 긋는 붓(볼펜, 연필, 크레파스, 수채화)의 질감 설정. 길이 값은 모두 선 반지름에 대한 비율이다. */
+/** 둥근 촉으로 긋는 붓(볼펜, 연필, 크레파스, 수채화, 질감 잉크)의 질감 설정. 길이 값은 모두 선 반지름에 대한 비율이다. */
 internal class TipLook(
     /** 선 안쪽의 진하기(0~1). */
     val body: Float,
@@ -51,6 +51,8 @@ internal class TipLook(
         val Wet = TipLook(body = 0.40f, band = 0.34f, rim = 0.10f, feather = true, mottle = 0.48f, wobble = 0.42f, ragged = 1.6f, bleed = 0.85f, speckle = 0.06f)
         /** 물이 적은 수채화: 진하고, 가장자리가 종이 결을 따라 또렷하게 끊기고, 결 사이에 물감이 앉는다. */
         val Damp = TipLook(body = 0.64f, band = 0.07f, rim = 0.20f, mottle = 0.26f, wobble = 0.16f, ragged = 3.2f, speckle = 0.11f)
+        /** 질감 잉크: 안쪽이 완전히 덮이고, 잔잔한 얼룩이 색의 밝고 어두움으로 남는다. */
+        val Ink = TipLook(body = 1f, opaque = true, band = 0.08f, mottle = 0.17f, wobble = 0.03f, ragged = 1.3f, speckle = 0.07f, cloud = 13f)
 
         fun of(brush: BrushType): TipLook? = when (brush) {
             BrushType.PEN -> Pen
@@ -58,6 +60,7 @@ internal class TipLook(
             BrushType.CRAYON -> Crayon
             BrushType.WATER -> Wet
             BrushType.WATER_DRY -> Damp
+            BrushType.INK -> Ink
             BrushType.GOUACHE, BrushType.OIL -> null
         }
     }

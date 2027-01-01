@@ -23,7 +23,7 @@ class TipStrokeTest {
     private class P(val x: Float, val y: Float, val w: Float = 1f)
 
     private val navy = 0xFF1E2D4C.toInt()
-    private val looks = listOf(TipLook.Pen, TipLook.Pencil, TipLook.Crayon, TipLook.Wet, TipLook.Damp)
+    private val looks = listOf(TipLook.Pen, TipLook.Pencil, TipLook.Crayon, TipLook.Wet, TipLook.Damp, TipLook.Ink)
 
     private fun Board.draw(look: TipLook, width: Float, pts: List<P>, color: Int = navy, grain: Float = 2f, seed: Int = 3, painted: (Int, Int, Int, Int) -> Unit = { _, _, _, _ -> }) {
         val s = TipStroke(look, width, color, seed, grain, cover, this, painted)
@@ -67,6 +67,14 @@ class TipStrokeTest {
         assertEquals(1f, share(TipLook.Wet, 25)); assertEquals(1f, share(TipLook.Damp, 50))
     }
 
+    @Test
+    fun inkHidesWhatIsBehindItButKeepsItsTexture() {
+        val b = Board(400, 120).apply { draw(TipLook.Ink, 60f, line(40, 360, 60f), 0xFF66834F.toInt()) }
+        val inside = (60..340).flatMap { x -> (45..75).map { b.px[it * 400 + x] } }
+        assertTrue(inside.all { it ushr 24 == 255 })
+        assertTrue(inside.toSet().size > 20)
+    }
+
     /** `TIP_SHEET` 폴더에 지금 붓을 그린다. 눈으로 확인할 때만 쓴다. */
     @Test
     fun drawSheetWhenAsked() {
@@ -100,7 +108,7 @@ class TipStrokeTest {
             out.position(54); paper.forEach { out.putInt(it) }
             File(dir, name).writeBytes(out.array())
         }
-        sheet("tips-now.bmp", listOf(Row(TipLook.Pen, listOf(4f, 10f, 24f)), Row(TipLook.Pencil, listOf(6f, 16f, 46f)), Row(TipLook.Crayon, listOf(12f, 26f, 60f)), Row(TipLook.Wet, listOf(18f, 44f, 84f), multiply = true), Row(TipLook.Damp, listOf(18f, 44f, 84f), multiply = true)))
+        sheet("tips-now.bmp", listOf(Row(TipLook.Pen, listOf(4f, 10f, 24f)), Row(TipLook.Pencil, listOf(6f, 16f, 46f)), Row(TipLook.Crayon, listOf(12f, 26f, 60f)), Row(TipLook.Wet, listOf(18f, 44f, 84f), multiply = true), Row(TipLook.Damp, listOf(18f, 44f, 84f), multiply = true), Row(TipLook.Ink, listOf(8f, 26f, 60f))))
         PaintNoise.prepare()
         listOf("pen 30" to (TipLook.Pen to 30f), "pencil 60" to (TipLook.Pencil to 60f), "crayon 120" to (TipLook.Crayon to 120f), "wet 60" to (TipLook.Wet to 60f), "wet 200" to (TipLook.Wet to 200f), "wet 570" to (TipLook.Wet to 570f), "damp 200" to (TipLook.Damp to 200f)).forEach { (n, l) ->
             val b = Board(1654, 2339); var ms = 0L; var c = 0

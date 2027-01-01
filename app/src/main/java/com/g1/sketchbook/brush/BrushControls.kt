@@ -967,6 +967,7 @@ private fun currentToolIcon(brush: BrushType, erasing: Boolean): Int = when {
     brush == BrushType.CRAYON -> R.drawable.brush_crayon
     brush == BrushType.GOUACHE -> R.drawable.brush_gouache
     brush == BrushType.WATER_DRY -> R.drawable.brush_water_dry
+    brush == BrushType.INK -> R.drawable.brush_ink
     brush == BrushType.OIL -> R.drawable.brush_oil
     else -> R.drawable.brush_water
 }
@@ -1085,6 +1086,7 @@ internal fun brushSizeRange(brush: BrushType): ClosedFloatingPointRange<Float> =
     BrushType.PENCIL -> Dimens.Brush.pencilMinWidth..Dimens.Brush.pencilMaxWidth
     BrushType.CRAYON -> Dimens.Brush.crayonMinWidth..Dimens.Brush.crayonMaxWidth
     BrushType.WATER, BrushType.WATER_DRY -> Dimens.Brush.waterMinWidth..Dimens.Brush.waterMaxWidth
+    BrushType.INK -> Dimens.Brush.inkMinWidth..Dimens.Brush.inkMaxWidth
     BrushType.GOUACHE -> Dimens.Brush.gouacheMinWidth..Dimens.Brush.gouacheMaxWidth
     BrushType.OIL -> Dimens.Brush.oilMinWidth..Dimens.Brush.oilMaxWidth
 }
