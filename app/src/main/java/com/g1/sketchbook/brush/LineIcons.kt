@@ -378,3 +378,9 @@ val IconSwapLine: ImageVector by lazy { lineIcon("SwapLine", "M7 10h14l-4 -4", "
 
 /** 물감 튜브. 팔레트에 어떤 색을 짜 둘지 고르는 버튼. */
 val IconPaintTubeLine: ImageVector by lazy { lineIcon("PaintTubeLine", "M5 2.5h14", "M6.5 2.5L8.3 13.5h7.4L17.5 2.5", "M10 13.5v3.5h4v-3.5", "M12 20v1.5") }
+
+/** 겹친 세 색. 팔레트에 없는 색을 직접 고르는 버튼. */
+val IconColorMixLine: ImageVector by lazy { lineIcon("ColorMixLine", "M12 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0 -11", "M8 9.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0 -11", "M16 9.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0 -11") }
+
+/** 스포이드 — Lucide "pipette". */
+val IconPipetteLine: ImageVector by lazy { lineIcon("PipetteLine", "M2 22l1 -1h3l9 -9", "M3 21v-3l9 -9", "M15 6l3.4 -3.4a2.1 2.1 0 1 1 3 3L18 9l0.4 0.4a2.1 2.1 0 1 1 -3 3l-3.8 -3.8a2.1 2.1 0 1 1 3 -3l0.4 0.4z") }

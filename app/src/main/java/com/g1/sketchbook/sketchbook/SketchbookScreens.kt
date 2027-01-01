@@ -1123,7 +1123,6 @@ fun SketchbookCanvasScreen(
         else { session.setBrushSize(brush, sizeDp); session.setBrushOpacity(brush, opacity) }
     }
     val hud = remember { com.g1.sketchbook.brush.GestureHud() }
-    var quickFavorites by remember { mutableStateOf(session.quickFavorites) }
     var libraries by remember { mutableStateOf(session.libraries) }
     var activeLibraryIds by remember { mutableStateOf(session.activeLibraryIds) }
     var eyedropArmed by remember { mutableStateOf(false) }
@@ -1251,8 +1250,6 @@ fun SketchbookCanvasScreen(
             onToggleErase = { erasing = !erasing; if (erasing) { lassoActive = false; fillActive = false } },
             eraserBlur = eraserBlur, onEraserBlur = { eraserBlur = it; session.eraserBlur = it },
             onUndo = { view?.undo() }, onRedo = { view?.redo() }, onClear = { view?.clearCanvas(); deck.keep() },
-            quickFavorites = quickFavorites,
-            onEditQuickFavorite = { i, c -> val nf = quickFavorites.toMutableList(); nf[i] = c; quickFavorites = nf; session.quickFavorites = nf },
             libraries = libraries,
             activeLibraryIds = activeLibraryIds,
             onToggleActiveLibrary = { id ->

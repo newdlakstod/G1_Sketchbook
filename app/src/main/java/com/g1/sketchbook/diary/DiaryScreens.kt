@@ -185,9 +185,6 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
     fun setOpacity(o: Float) { if (erasing) eraserOpacity = o else opacityByBrush[brush] = o }
     val hud = remember { com.g1.sketchbook.brush.GestureHud() }
     val session = if (previewMode) null else remember(ctx) { com.g1.sketchbook.data.SessionStore(ctx) }
-    var quickFavorites by remember(session) {
-        mutableStateOf(session?.quickFavorites ?: com.g1.sketchbook.data.SessionStore.DefaultFavorites.take(com.g1.sketchbook.data.SessionStore.QuickFavoritesCount))
-    }
     var libraries by remember(session) {
         mutableStateOf(session?.libraries ?: emptyList())
     }
@@ -394,11 +391,6 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
             onClear = {
                 view?.clearCanvas()
                 view?.let { v -> saveCurrent(v); flushCompositeSave(v) }
-            },
-            quickFavorites = quickFavorites,
-            onEditQuickFavorite = { i, c ->
-                val nf = quickFavorites.toMutableList(); nf[i] = c; quickFavorites = nf
-                session?.let { it.quickFavorites = nf }
             },
             libraries = libraries,
             activeLibraryIds = activeLibraryIds,

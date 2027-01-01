@@ -60,7 +60,6 @@ import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PersonAddAlt1
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
@@ -337,8 +336,6 @@ fun BrushControls(
     /** 지우개 전용 경계 블러(부드러움) 정도 — 브러시에는 없는 지우개만의 슬라이더. 0이면 또렷한 경계. */
     eraserBlur: Float = 0f,
     onEraserBlur: (Float) -> Unit = {},
-    quickFavorites: List<Long> = BrushPalette.take(3),
-    onEditQuickFavorite: (Int, Long) -> Unit = { _, _ -> },
     /** 팔레트를 구성하는 색상 라이브러리 전체 — [activeLibraryIds]가 가리키는 최대 3개를 이어붙인
      *  게 실제 팔레트다(2026-09-08, 21색 고정 리스트에서 라이브러리 여러 개 중 3개 선택 방식으로
      *  바뀜). */
@@ -392,13 +389,11 @@ fun BrushControls(
     var editingColorAt by remember { mutableIntStateOf(-1) }
     val editingLibrary = libraries.firstOrNull { it.id == editingLibraryId }
     var colorWheelOpen by remember { mutableStateOf(false) }
-    var editFavAt by remember { mutableIntStateOf(-1) } // -1 none, else favourites index being edited
     var favoritesGridOpen by remember { mutableStateOf(false) }
     // 팔레트에서 꾹 눌러 바꾸는 중인 칸(-1이면 없음)과, 그 칸이 지금 칠하던 색이었는지.
     var paletteEditAt by remember { mutableIntStateOf(-1) }
     var paletteEditInUse by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    var colorMenuOpen by remember { mutableStateOf(false) }
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
     val screenEdgeMargin = with(LocalDensity.current) { 20.dp.roundToPx() }
     val vertical = dock == ToolbarDock.LEFT || dock == ToolbarDock.RIGHT
@@ -408,14 +403,6 @@ fun BrushControls(
         ToolbarDock.LEFT -> SideAnchor(gap, toRight = true)
         ToolbarDock.RIGHT -> SideAnchor(gap, toRight = false)
     }
-    // 붓 종류·지우개·색 창 전용 앵커 — 화면 가장자리에서 최소 20dp는 띄워서 뜨게 한다.
-    val panelAnchor: PopupPositionProvider = when (dock) {
-        ToolbarDock.BOTTOM -> AboveAnchor(gap, screenEdgeMargin)
-        ToolbarDock.TOP -> BelowAnchor(gap, screenEdgeMargin)
-        ToolbarDock.LEFT -> SideAnchor(gap, toRight = true, edgeMarginPx = screenEdgeMargin)
-        ToolbarDock.RIGHT -> SideAnchor(gap, toRight = false, edgeMarginPx = screenEdgeMargin)
-    }
-
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
@@ -513,11 +500,11 @@ fun BrushControls(
     val colorButton: @Composable () -> Unit = {
         Box {
             if (eyedropArmed) {
-                IconBtn(Icons.Filled.Colorize, "스포이드 끄기", tint = MaterialTheme.colorScheme.primary, onClick = onToggleEyedrop)
+                IconBtn(IconPipetteLine, "스포이드 끄기", tint = MaterialTheme.colorScheme.primary, onClick = onToggleEyedrop)
             } else {
                 Box(
                     Modifier.size(ButtonTapSize).clickable(indication = null, interactionSource = remember { MutableInteractionSource() },
-                        onClickLabel = "현재 색상 — 탭해서 변경") { onPanelOpen(false); colorMenuOpen = true },
+                        onClickLabel = "팔레트 열기") { onPanelOpen(false); favoritesGridOpen = true },
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(Modifier.size(28.dp).clip(CircleShape).background(Color(color))
@@ -525,27 +512,13 @@ fun BrushControls(
                 }
             }
             // 팝업 안에서 또 팝업을 띄우면 위치가 어긋나므로, 하나를 닫고 이 버튼에 붙여 다음 것을 연다.
-            if (colorMenuOpen) Popup(panelAnchor, { colorMenuOpen = false }, PopupProperties(focusable = true)) {
-                ColorMenu(quickFavorites, color, erasing,
-                    onPick = { c -> onColor(c); colorMenuOpen = false },
-                    onEdit = { i -> colorMenuOpen = false; editFavAt = i },
-                    onWheel = { colorMenuOpen = false; colorWheelOpen = true },
-                    onPalette = { colorMenuOpen = false; favoritesGridOpen = true },
-                    onEyedrop = { colorMenuOpen = false; onToggleEyedrop() })
-            }
-            quickFavorites.getOrNull(editFavAt)?.let { c ->
-                Popup(popupAnchor, { editFavAt = -1 }, PopupProperties(focusable = true)) {
-                    ColorPickerCard(c,
-                        onColor = { newColor -> onColor(newColor); onEditQuickFavorite(editFavAt, newColor) },
-                        onEyedrop = { editFavAt = -1; onToggleEyedrop() })
-                }
-            }
             if (colorWheelOpen) Popup(popupAnchor, { colorWheelOpen = false }, PopupProperties(focusable = true)) {
                 ColorPickerCard(color, onColor = onColor,
                     onEyedrop = { colorWheelOpen = false; onToggleEyedrop() })
             }
             if (favoritesGridOpen) Popup(popupAnchor, { favoritesGridOpen = false }, PopupProperties(focusable = true)) {
                 FavoritesGridPopup(palette, color, erasing, onColor,
+                    onWheel = { favoritesGridOpen = false; colorWheelOpen = true },
                     onEyedrop = { favoritesGridOpen = false; onToggleEyedrop() },
                     onManage = { favoritesGridOpen = false; libraryManagerOpen = true },
                     onEdit = { i -> paletteEditInUse = !erasing && palette.getOrNull(i) == color; paletteEditAt = i })
@@ -871,29 +844,6 @@ private class ValueAnchor(private val dock: ToolbarDock, private val fraction: F
             x.coerceIn(gapPx, (windowSize.width - popupContentSize.width - gapPx).coerceAtLeast(gapPx)),
             y.coerceIn(gapPx, (windowSize.height - popupContentSize.height - gapPx).coerceAtLeast(gapPx)),
         )
-    }
-}
-
-/** 색 버튼을 누르면 열리는 한 줄 — 즐겨찾기 색(고른 색을 다시 누르면 편집), 색상환, 팔레트, 스포이드. */
-@Composable
-private fun ColorMenu(
-    favorites: List<Long>, color: Long, erasing: Boolean, onPick: (Long) -> Unit, onEdit: (Int) -> Unit,
-    onWheel: () -> Unit, onPalette: () -> Unit, onEyedrop: () -> Unit,
-) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, shadowElevation = 10.dp, tonalElevation = 3.dp) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            favorites.forEachIndexed { i, c ->
-                val on = !erasing && c == color
-                Box(Modifier.size(ButtonTapSize).clip(CircleShape).background(Color(c))
-                    .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else Color(0x33000000), CircleShape)
-                    .clickable(onClickLabel = "즐겨찾기 색상 ${i + 1}") { if (on) onEdit(i) else onPick(c) })
-            }
-            Box(Modifier.size(ButtonTapSize).clip(CircleShape).background(Brush.sweepGradient(HueWheel))
-                .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                .clickable(onClickLabel = "사용자 지정 색상 고르기", onClick = onWheel))
-            IconBtn(Icons.Filled.Palette, "팔레트", onClick = onPalette)
-            IconBtn(Icons.Filled.Colorize, "스포이드", onClick = onEyedrop)
-        }
     }
 }
 
@@ -1499,8 +1449,9 @@ private fun hslToRgb(h: Float, s: Float, l: Float): Triple<Int, Int, Int> {
 @Composable
 internal fun FavoritesGridPopup(
     palette: List<Long>, color: Long, erasing: Boolean,
-    onColor: (Long) -> Unit, onEyedrop: () -> Unit = {},
-    /** null이면 "관리" 버튼을 숨긴다(색만 고르는 폴라로이드 꾸미기 화면). */
+    onColor: (Long) -> Unit,
+    /** 아래 세 버튼은 null이면 숨긴다(색만 고르는 폴라로이드 꾸미기 화면). */
+    onWheel: (() -> Unit)? = null, onEyedrop: (() -> Unit)? = null,
     onManage: (() -> Unit)?,
     onEdit: ((Int) -> Unit)? = null,
 ) {
@@ -1509,7 +1460,11 @@ internal fun FavoritesGridPopup(
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp)) {
             Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("팔레트", style = MaterialTheme.typography.labelLarge)
-                if (onManage != null) IconBtn(IconPaintTubeLine, "라이브러리 관리", tint = PaletteInk, onClick = onManage)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (onWheel != null) IconBtn(IconColorMixLine, "색상 직접 고르기", tint = PaletteInk, onClick = onWheel)
+                    if (onEyedrop != null) IconBtn(IconPipetteLine, "스포이드", tint = PaletteInk, onClick = onEyedrop)
+                    if (onManage != null) IconBtn(IconPaintTubeLine, "라이브러리 관리", tint = PaletteInk, onClick = onManage)
+                }
             }
             if (palette.isEmpty()) {
                 Text(if (onManage != null) "선택된 라이브러리가 없어요 — \"관리\"에서 최대 3개를 골라주세요." else "켜 둔 팔레트가 없어요", style = MaterialTheme.typography.bodySmall)
