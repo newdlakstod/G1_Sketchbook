@@ -828,7 +828,7 @@ fun SketchbookCanvasScreen(
                 },
                 update = { v ->
                     v.topInset = topInset
-                    v.onTouchDown = { brushPanelOpen = false }
+                    v.onTouchDown = { brushPanelOpen = false; pagesOpen = false }
                     v.brush = brush; v.color = color.toInt(); v.strokeSize = sizeDp; v.opacity = opacity / 100f
                     v.erasing = erasing; v.locked = locked; v.eraserBlur = eraserBlur
                     v.lassoMode = lassoActive; v.fillMode = fillActive
@@ -950,21 +950,19 @@ fun SketchbookCanvasScreen(
             },
             modifier = barModifier(toolbarDock, toolbarCollapsed, toolbarDragPx),
         )
+        PageStrip(
+            pagesOpen, page, pageCount, thumb = { repo.loadPageThumb(book.id, it) }, stamp = { repo.pageUpdatedAt(book.id, it) },
+            onSelect = { deck.go(it) },
+            onReorder = { order -> deck.reorder(order) { reorderPagesSynced(scope, repo, backup, myUid, book.id, order, pageCount) } },
+            onDismiss = { pagesOpen = false },
+            modifier = Modifier.align(Alignment.BottomCenter),
+            lift = if (toolbarDock == com.g1.sketchbook.brush.ToolbarDock.BOTTOM) com.g1.sketchbook.brush.TopBarSpace else 0.dp,
+        )
     }
     if (showDownloadSheet) {
         SketchbookDownloadSheet(
             "sketchbook_${book.id}_p${page}", loadPlain = { view?.uprightBitmap() }, loadTransparent = { view?.uprightContent() },
             onDismiss = { showDownloadSheet = false },
-        )
-    }
-    if (pagesOpen) {
-        PagePanel(
-            repo, book.id, page, pageCount,
-            onSelect = { p -> deck.go(p) },
-            onReorder = { order ->
-                deck.reorder(order) { reorderPagesSynced(scope, repo, backup, myUid, book.id, order, pageCount) }
-            },
-            onDismiss = { pagesOpen = false },
         )
     }
     if (readModeOpen) {

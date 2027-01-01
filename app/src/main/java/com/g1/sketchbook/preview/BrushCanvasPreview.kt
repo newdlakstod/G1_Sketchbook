@@ -1,35 +1,22 @@
 package com.g1.sketchbook.preview
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -49,8 +36,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.g1.sketchbook.brush.BrushControls
 import com.g1.sketchbook.brush.BrushPalette
 import com.g1.sketchbook.brush.BrushType
@@ -65,7 +50,6 @@ import com.g1.sketchbook.brush.ScreenControls
 import com.g1.sketchbook.brush.ToolbarDock
 import com.g1.sketchbook.brush.alignment
 import com.g1.sketchbook.sketchbook.MAX_PAGES
-import com.g1.sketchbook.ui.bounceClick
 import com.g1.sketchbook.ui.theme.DaymoryTheme
 import com.g1.sketchbook.ui.theme.ThemeMode
 import kotlin.math.roundToInt
@@ -135,7 +119,7 @@ private fun BrushCanvasPreview() {
                 },
                 update = { v ->
                     v.topInset = topInset
-                    v.onTouchDown = { brushPanelOpen = false }
+                    v.onTouchDown = { brushPanelOpen = false; pagesOpen = false }
                     v.brush = brush
                     v.color = color.toInt()
                     v.strokeSize = sizeDp
@@ -172,7 +156,7 @@ private fun BrushCanvasPreview() {
             eyedropPreview?.let { (c, x, y) -> com.g1.sketchbook.brush.EyedropFloatingPreview(c, x, y) }
             lassoDeleteAt?.let { p -> com.g1.sketchbook.brush.LassoDeleteButton(p.x, p.y, onDelete = { view?.deleteLassoSelection() }) }
             // 실제 저장(saveImage)은 로컬 저장소를 건드리는 부작용이라 미리보기 규칙상 안 함 —
-            // 버튼이 뜨고 눌리는지만 확인하는 자리(MockPagePanel/MockReadModeOverlay와 같은 이유).
+            // 버튼이 뜨고 눌리는지만 확인하는 자리(MockReadModeOverlay와 같은 이유).
             lassoDeleteAt?.let { p -> com.g1.sketchbook.brush.LassoSaveButton(p.x, p.y, onSave = {}) }
             fun barModifier(barDock: ToolbarDock, barCollapsed: Boolean, barDragPx: Offset) = Modifier
                 .align(barDock.alignment())
@@ -237,9 +221,13 @@ private fun BrushCanvasPreview() {
                 },
                 modifier = barModifier(dock, collapsed, dragPx),
             )
-        }
-        if (pagesOpen) {
-            MockPagePanel(currentPage, MAX_PAGES, onSelect = { currentPage = it }, onDismiss = { pagesOpen = false })
+            // 미리보기는 저장소를 읽지 않으므로 그림 없는 빈 쪽으로 보인다.
+            com.g1.sketchbook.sketchbook.PageStrip(
+                pagesOpen, currentPage, MAX_PAGES, thumb = { null }, stamp = { 0L },
+                onSelect = { currentPage = it }, onReorder = { order -> currentPage = order.indexOf(currentPage) },
+                onDismiss = { pagesOpen = false }, modifier = Modifier.align(Alignment.BottomCenter),
+                lift = if (dock == ToolbarDock.BOTTOM) com.g1.sketchbook.brush.TopBarSpace else 0.dp,
+            )
         }
         if (readModeOpen) {
             MockReadModeOverlay(onClose = { readModeOpen = false })
@@ -257,7 +245,7 @@ private fun BrushCanvasPreview() {
 
 /** 실제 `ReadModeScreen`(readmode/ReadModeScreen.kt)은 `SketchbookRepository`+실제 그림 비트맵으로
  *  GLSurfaceView 페이지-커얼을 그리는데, Preview는 로컬 저장소를 건드리지 않는다는 규칙이라
- *  [MockPagePanel]과 같은 이유로 그대로 못 쓴다 — Interactive Preview에서 "화면 설정 → 읽기모드"
+ *  그대로 못 쓴다 — Interactive Preview에서 "화면 설정 → 읽기모드"
  *  버튼을 눌렀을 때 진입 자체는 되는지만 확인하는 자리표시자(실제 페이지 넘기기 손맛·GL 렌더링은
  *  실기기/에뮬레이터에서 확인). */
 @Composable
@@ -274,57 +262,3 @@ private fun MockReadModeOverlay(onClose: () -> Unit) {
     }
 }
 
-/** 실제 `PagePanel`(sketchbook/PagePanel.kt)은 `SketchbookRepository`가 있어야 페이지 썸네일을
- *  읽는데, Preview는 로컬 저장소를 건드리지 않는다는 규칙(PROGRESS.md Decisions)이라 그대로 못
- *  쓴다 — 대신 같은 화면 얼개(페이지 이동 헤더 + 3열 그리드)만 흉내 낸, 저장소 없는 목업.
- *  Interactive Preview에서 "화면 설정 → 페이지" 버튼을 눌렀을 때 팝업 자체가 뜨는지만 확인하는
- *  용도(실제 썸네일·순서변경 드래그는 실제 화면에서 확인). */
-@Composable
-private fun MockPagePanel(currentPage: Int, pageCount: Int, onSelect: (Int) -> Unit, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color(0x55000000)), contentAlignment = Alignment.Center) {
-            Surface(
-                shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.background,
-                shadowElevation = 16.dp, tonalElevation = 3.dp, modifier = Modifier.width(292.dp),
-            ) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Text("페이지", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Spacer(Modifier.height(8.dp))
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.height(320.dp),
-                    ) {
-                        items(pageCount) { i ->
-                            val selected = i == currentPage
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.fillMaxWidth().bounceClick { onSelect(i) },
-                            ) {
-                                Box(
-                                    Modifier.fillMaxWidth().aspectRatio(0.74f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(Color.White)
-                                        .border(if (selected) 2.5.dp else 1.dp,
-                                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                            RoundedCornerShape(8.dp)),
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "${i + 1}", fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = onDismiss) { Text("닫기", fontWeight = FontWeight.Bold) }
-                    }
-                }
-            }
-        }
-    }
-}

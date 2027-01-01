@@ -295,7 +295,7 @@ fun SharedBookScreen(
     // state — so selections would silently stop applying. This effect always re-syncs.
     LaunchedEffect(view, brush, color, sizeDp, opacity, erasing, lassoActive, fillActive, eyedropArmed, locked, page) {
         val v = view ?: return@LaunchedEffect
-        v.onTouchDown = { brushPanelOpen = false }
+        v.onTouchDown = { brushPanelOpen = false; pagesOpen = false }
         v.brush = brush; v.color = color.toInt(); v.strokeSize = sizeDp; v.opacity = opacity / 100f
         v.erasing = erasing; v.locked = locked; v.eraserBlur = eraserBlur
         v.lassoMode = lassoActive; v.fillMode = fillActive
@@ -544,6 +544,26 @@ fun SharedBookScreen(
                 },
                 modifier = barModifier(toolbarDock, toolbarCollapsed, toolbarDragPx),
             )
+            com.g1.sketchbook.sketchbook.PageStrip(
+                pagesOpen, page, pageCount, thumb = { sbRepo.loadPageThumb(book.id, it) }, stamp = { sbRepo.pageUpdatedAt(book.id, it) },
+                onSelect = { deck.go(it) },
+                onReorder = { order ->
+                    deck.reorder(order) { sbRepo.applyPageOrder(book.id, order) }
+                    // 상대에게 보이는 순서도 같이 옮긴다. 옛 번호로 전송을 기다리던 그림은 무효로 하고, 지금
+                    // 페이지는 아래 pushMine이 최신 그림으로 다시 올린다.
+                    order.indices.forEach { snapshotWriter.ticket("$it") }
+                    // 아직 서버의 내 그림을 못 받았으면 옮기지 않는다 — 빈 목록으로 쓰면 올려 둔 그림이 지워진다.
+                    if (mySnapshots.isNotEmpty()) {
+                        val moved = movedPages(mySnapshots, order)
+                        mySnapshots = moved
+                        snapshotWriter.write("order", snapshotWriter.ticket("order")) { share.reorderSnapshots(code, myUid, moved, pageCount, deck.page) }
+                    }
+                    pushMine()
+                },
+                onDismiss = { pagesOpen = false },
+                modifier = Modifier.align(Alignment.BottomCenter),
+                lift = if (toolbarDock == com.g1.sketchbook.brush.ToolbarDock.BOTTOM) com.g1.sketchbook.brush.TopBarSpace else 0.dp,
+            )
         }
     }
     if (inviteOpen) InviteDialog(book.name, code, onDismiss = { inviteOpen = false })
@@ -551,26 +571,6 @@ fun SharedBookScreen(
         com.g1.sketchbook.sketchbook.SketchbookDownloadSheet(
             "sketchbook_${book.id}_p${page}", loadPlain = { view?.uprightBitmap() }, loadTransparent = { view?.uprightContent() },
             onDismiss = { showDownloadSheet = false },
-        )
-    }
-    if (pagesOpen) {
-        com.g1.sketchbook.sketchbook.PagePanel(
-            sbRepo, book.id, page, pageCount,
-            onSelect = { p -> deck.go(p) },
-            onReorder = { order ->
-                deck.reorder(order) { sbRepo.applyPageOrder(book.id, order) }
-                // 상대에게 보이는 순서도 같이 옮긴다. 옛 번호로 전송을 기다리던 그림은 무효로 하고, 지금
-                // 페이지는 아래 pushMine이 최신 그림으로 다시 올린다.
-                order.indices.forEach { snapshotWriter.ticket("$it") }
-                // 아직 서버의 내 그림을 못 받았으면 옮기지 않는다 — 빈 목록으로 쓰면 올려 둔 그림이 지워진다.
-                if (mySnapshots.isNotEmpty()) {
-                    val moved = movedPages(mySnapshots, order)
-                    mySnapshots = moved
-                    snapshotWriter.write("order", snapshotWriter.ticket("order")) { share.reorderSnapshots(code, myUid, moved, pageCount, deck.page) }
-                }
-                pushMine()
-            },
-            onDismiss = { pagesOpen = false },
         )
     }
     // 게스트 패널 길게눌러 호스트 넘기기 — 내 권한을 잃는 중요한 결정이라 확인 다이얼로그를 거친다

@@ -226,13 +226,18 @@ class SketchbookRepository(context: Context, uid: String? = null) {
         val dir = File(root, id).apply { mkdirs() }
         val temps = order.mapIndexed { newIndex, oldIndex ->
             val src = pageFile(id, oldIndex)
-            if (!src.exists()) null else File(dir, "reorder_tmp_$newIndex.png").also { src.copyTo(it, overwrite = true) }
+            if (!src.exists()) null else File(dir, "reorder_tmp_$newIndex.png").also { if (!src.renameTo(it)) src.copyTo(it, overwrite = true) }
         }
         // 레이어 폴더도 같은 순서로 옮긴다.
         val folders = order.mapIndexed { newIndex, oldIndex -> File(dir, "reorder_layers_$newIndex").takeIf { layerDir(id, oldIndex).renameTo(it) } }
         folders.forEachIndexed { newIndex, f -> f?.renameTo(layerDir(id, newIndex)) }
         for (i in order.indices) pageFile(id, i).delete()
-        temps.forEachIndexed { newIndex, tmp -> tmp?.let { it.copyTo(pageFile(id, newIndex), overwrite = true); it.delete() } }
+        temps.forEachIndexed { newIndex, tmp -> tmp?.let {
+            val file = pageFile(id, newIndex)
+            if (!it.renameTo(file)) { it.copyTo(file, overwrite = true); it.delete() }
+            // 자리를 옮긴 것도 바뀐 것이라, 다른 기기가 새 순서를 받아 가게 지금 시각을 찍는다.
+            file.setLastModified(System.currentTimeMillis())
+        } }
     }
 
     /** 표지 디자인용 갤러리 이미지 — 페이지 그림과 별개로 book 폴더에 한 장만 둔다(없으면 기본색 표지). */
