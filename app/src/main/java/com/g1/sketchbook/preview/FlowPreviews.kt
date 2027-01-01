@@ -28,8 +28,7 @@ private fun JoinSharedPreview() = WizardPreview(WType.SHARED_JOIN)
 @Composable
 private fun DiaryDayEmptyPreview() = PreviewTheme { DiaryDayScreen(date = "2026-08-17", onBack = {}, previewMode = true) }
 
-// 가로모드 프리뷰는 MainTabLayout으로 감싸야 1열 네비게이션 레일이 같이 보인다 — SketchbookTab을
-// 바로 부르면 MainTabPage(2·3열)만 그려지고, 1열은 원래 MainTabLayout이 바깥에서 그리는 부분이라 빠짐.
+// 가로 화면의 왼쪽 메뉴까지 보이도록 MainTabLayout으로 감싼다.
 @Preview(name = "17 Sketchbook list - landscape", showBackground = true, widthDp = PREVIEW_HEIGHT, heightDp = PREVIEW_WIDTH)
 @Composable
 private fun SketchbookListLandscapePreview() = PreviewTheme {

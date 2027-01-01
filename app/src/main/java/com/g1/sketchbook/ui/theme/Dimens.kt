@@ -23,16 +23,10 @@ object Dimens {
         val actionAreaHeight = 60.dp // 타이틀 아래 우측 버튼 영역(시안의 빨간 점 위치)
         val actionButtonSize = 32.dp // 액션영역 IconButton 터치 영역 크기(기본 48dp 대신 통일 적용)
         val sideMargin = 45.dp      // 본문 좌우 여백 (탭 화면 공통)
-        val navItemSize = 60.dp     // 하단 네비게이션 아이템 크기
-        // 네비게이션 바 영역이 화면 하단 끝부터 총 60dp가 되도록(아이콘 24dp+간격 3dp+라벨 1줄
-        // 기준) 상하 내부 여백을 역산한 값.
-        val navBarPadding = 10.dp   // 하단 네비게이션 바 내부 여백(상하)
     }
 
     /** 태블릿 가로 화면. 왼쪽 메뉴 말고는 화면 전체를 본문이 쓴다. */
     object Landscape {
-        val navWidth = 80.dp        // 왼쪽 메뉴(SideNavRail) 폭
-        val dividerWidth = 0.5.dp   // 메뉴와 본문 사이 구분선 두께
         val sideMargin = 28.dp      // 본문 좌우 여백
         val topMargin = 8.dp
         val bottomMargin = 16.dp

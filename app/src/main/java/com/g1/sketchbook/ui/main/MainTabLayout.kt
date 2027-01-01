@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Book
@@ -26,32 +24,28 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.g1.sketchbook.ui.bounceClick
 import com.g1.sketchbook.ui.theme.BodoniMTBlack
 import com.g1.sketchbook.ui.theme.Cavorting
 import com.g1.sketchbook.ui.theme.DaymoryTeal
 import com.g1.sketchbook.ui.theme.Dimens
-import com.g1.sketchbook.ui.theme.Pretendard
 
 internal val NavIcons = listOf(
     Icons.Filled.Home,
@@ -60,7 +54,6 @@ internal val NavIcons = listOf(
     Icons.Filled.CalendarMonth,
     Icons.Filled.Settings,
 )
-private val NavLabels = listOf("Home", "List", "share", "Diary", "Other")
 internal val NavDescs = listOf("홈", "스케치북", "공유", "일기", "설정")
 
 @Composable
@@ -70,31 +63,30 @@ internal fun MainTabLayout(
     content: @Composable () -> Unit,
 ) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    // 메인 탭 전체 틀 조절: 가로 화면은 왼쪽 탭바, 세로 화면은 아래 탭바를 사용한다.
+    // 탭을 바꾸면 고른 메뉴가 있는 쪽에서 내용이 살짝 밀려 들어온다(앱을 처음 열 때는 안 움직인다). 메뉴가 늘어선 방향을 따른다.
+    val previous = remember { intArrayOf(tab) }
+    val from = remember(tab) { (tab - previous[0]).coerceIn(-1, 1).also { previous[0] = tab } }
+    val enter = remember(tab) { Animatable(if (from == 0) 1f else 0f) }
+    LaunchedEffect(enter) { enter.animateTo(1f, tween(300)) }
+    val slideIn = Modifier.graphicsLayer {
+        val away = 46.dp.toPx() * from * (1f - enter.value)
+        if (landscape) translationY = away else translationX = away
+        alpha = enter.value
+    }
     if (landscape) {
         Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            SideNavRail(tab, onTab)
-            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = Dimens.Landscape.dividerWidth)
-            Box(
-                Modifier.weight(1f).fillMaxHeight().systemBarsPadding().padding(end = 4.dp),
-            ) { content() }
+            LiquidNavBar(tab, onTab, vertical = true)
+            // 홈 책장은 화면보다 넓게 깔린다. 여기서 자르지 않으면 안 보이는 부분이 왼쪽 메뉴를 덮어 메뉴가 눌리지 않는다.
+            Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
+                Box(Modifier.fillMaxSize().systemBarsPadding().padding(end = 4.dp).then(slideIn)) { content() }
+            }
         }
     } else {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = { LiquidNavBar(tab, onTab) },
         ) { padding ->
-            // 탭을 바꾸면 고른 메뉴가 있는 쪽에서 내용이 살짝 밀려 들어온다(앱을 처음 열 때는 안 움직인다).
-            val previous = remember { intArrayOf(tab) }
-            val from = remember(tab) { (tab - previous[0]).coerceIn(-1, 1).also { previous[0] = tab } }
-            val enter = remember(tab) { Animatable(if (from == 0) 1f else 0f) }
-            LaunchedEffect(enter) { enter.animateTo(1f, tween(300)) }
-            Box(
-                Modifier.padding(padding).fillMaxSize().graphicsLayer {
-                    translationX = 46.dp.toPx() * from * (1f - enter.value)
-                    alpha = enter.value
-                },
-            ) { content() }
+            Box(Modifier.padding(padding).fillMaxSize().then(slideIn)) { content() }
         }
     }
 }
@@ -195,46 +187,6 @@ private fun MainTabHeader(
             fontSize = 20.sp,
             color = Color.Black,
             modifier = Modifier.align(Alignment.Center),
-        )
-    }
-}
-
-@Composable
-private fun SideNavRail(tab: Int, onTab: (Int) -> Unit) {
-    Column(
-        Modifier.fillMaxHeight().systemBarsPadding()
-            .padding(vertical = Dimens.Screen.navBarPadding)
-            .width(Dimens.Landscape.navWidth),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        NavIcons.forEachIndexed { index, icon ->
-            NavigationItem(index, tab, icon, onTab)
-        }
-    }
-}
-
-@Composable
-private fun NavigationItem(
-    index: Int,
-    selectedTab: Int,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onTab: (Int) -> Unit,
-) {
-    val selected = index == selectedTab
-    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    Column(
-        Modifier.width(Dimens.Screen.navItemSize).bounceClick { onTab(index) },
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(icon, NavDescs[index], tint = tint, modifier = Modifier.size(26.dp)) // 버튼아이콘 사이즈
-        Spacer(Modifier.height(3.dp))
-        Text(
-            NavLabels[index],
-            color = tint,
-            fontFamily = Pretendard,
-            fontSize = 10.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
         )
     }
 }
