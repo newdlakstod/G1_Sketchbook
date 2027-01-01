@@ -38,9 +38,11 @@ class PaintStrokeTest {
             }
         }
         PaintShadow.steps.asReversed().forEach { (far, strength) ->
-            val d = (PaintShadow.reach(w) * far).toInt()
-            for (y in d until height) for (x in d until width) {
-                val a = layer.alpha(x - d, y - d)
+            val shift = PaintShadow.reach(w) * far
+            val d = shift.toInt(); val f = shift - d
+            for (y in d + 1 until height) for (x in d + 1 until width) {
+                val a = (layer.alpha(x - d, y - d) * (1 - f) + layer.alpha(x - d - 1, y - d) * f) * (1 - f) +
+                    (layer.alpha(x - d, y - d - 1) * (1 - f) + layer.alpha(x - d - 1, y - d - 1) * f) * f
                 if (a > 0) lay(y * width + x, PaintShadow.COLOR, a / 255f * strength / 255f)
             }
         }

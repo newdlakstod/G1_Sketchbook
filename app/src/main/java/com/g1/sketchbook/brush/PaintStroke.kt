@@ -391,10 +391,10 @@ internal class PaintStroke(
 /** 유화 선을 다 그은 뒤 오른쪽 아래로 한 번만 떨어뜨리는 그림자. 번짐 계산 대신 조금씩 더 민 모양을 겹쳐 끝을 부드럽게 한다. */
 internal object PaintShadow {
     const val COLOR = 0x1D1408
-    /** 선 폭에 대한 그림자 길이(px). */
-    fun reach(width: Float): Float = (width * 0.085f).coerceIn(2f, 9f)
+    /** 선 폭에 대한 그림자 길이(px). 길면 물감이 종이에서 떠 보이므로 가장자리에 바짝 붙인다. */
+    fun reach(width: Float): Float = (width * 0.03f).coerceIn(1f, 3f)
     /** 길이에 대한 비율과 진하기(0~255). 가까운 것부터. */
-    val steps = listOf(0.4f to 66, 0.7f to 46, 1f to 30)
+    val steps = listOf(0.5f to 46, 1f to 26)
 }
 
 internal object PaintNoise {
