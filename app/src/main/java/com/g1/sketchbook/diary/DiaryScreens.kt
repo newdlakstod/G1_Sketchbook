@@ -372,7 +372,8 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
                             v.onEyedropPreview = { c, x, y -> eyedropPreview = Triple(c, x, y) }
                             v.onEyedrop = { c -> color = (c.toLong() and 0xFFFFFFFFL); erasing = false; eyedropArmed = false; eyedropPreview = null }
                             v.onEyedropCancel = { eyedropArmed = false; eyedropPreview = null }
-                            v.connectGestures(hud, session?.let { it::gesture } ?: ::defaultGesture, brush, erasing, sizeDp, opacity, { setSize(it) }, { setOpacity(it) }) { action ->
+                            v.connectGestures(hud, session?.let { it::gesture } ?: ::defaultGesture, brush, erasing, color, sizeDp, opacity, { setSize(it) }, { setOpacity(it) },
+                        { color = it; erasing = false }) { action ->
                                 when (action) {
                                     com.g1.sketchbook.brush.GestureAction.EYEDROP -> eyedropArmed = true
                                     com.g1.sketchbook.brush.GestureAction.ERASER -> { erasing = !erasing; if (erasing) { lassoActive = false; fillActive = false } }

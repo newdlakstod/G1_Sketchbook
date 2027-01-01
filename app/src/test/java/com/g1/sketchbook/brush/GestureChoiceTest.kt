@@ -10,8 +10,35 @@ class GestureChoiceTest {
     fun adjustingActionsNeedMovement() {
         assertFalse(GestureAction.SIZE.fits(GestureMotion.TAP))
         assertFalse(GestureAction.OPACITY.fits(GestureMotion.TAP))
+        assertFalse(GestureAction.SATURATION.fits(GestureMotion.TAP))
+        assertFalse(GestureAction.BRIGHTNESS.fits(GestureMotion.TAP))
         for (m in GestureMotion.entries - GestureMotion.TAP) assertTrue(GestureAction.SIZE.fits(m))
         assertTrue(GestureAction.BRUSHES.fits(GestureMotion.TAP))
+    }
+
+    @Test
+    fun colorsSurviveTheRoundTrip() {
+        for (c in listOf(0xFF1E2D4CL, 0xFFFF0000L, 0xFF00FF00L, 0xFF0000FFL, 0xFFE3B7B7L, 0xFFFF00FFL, 0xFF808080L, 0xFF000000L, 0xFFFFFFFFL))
+            assertEquals(c, hsvOf(c).toColor())
+    }
+
+    @Test
+    fun hueIsRememberedThroughGrayAndBlack() {
+        for (color in listOf(0xFF1E2D4CL, 0xFFFF0000L)) for (action in listOf(GestureAction.SATURATION, GestureAction.BRIGHTNESS)) {
+            val hud = GestureHud()
+            hud.take(color)
+            val before = hud.tint
+            hud.tint = before.with(action, -1f)
+            hud.take(hud.tint.toColor())   // 손을 뗐다가 다시 시작
+            assertEquals(before.hue, hud.tint.hue)
+            assertEquals(color, hud.tint.with(action, if (action == GestureAction.SATURATION) before.sat else before.value).toColor())
+        }
+    }
+
+    @Test
+    fun grayHasNoSaturationToRaiseButCanBeBrightened() {
+        assertEquals(0xFF808080L, hsvOf(0xFF808080L).with(GestureAction.SATURATION, 1f).toColor())
+        assertEquals(0xFFFFFFFFL, hsvOf(0xFF000000L).with(GestureAction.BRIGHTNESS, 2f).toColor())
     }
 
     @Test

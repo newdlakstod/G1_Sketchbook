@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /** 제스처에 연결할 수 있는 기능. 이름은 설정과 백업에 저장되므로 바꾸지 않는다. */
-enum class GestureAction { NONE, UNDO, REDO, EYEDROP, TOGGLE_TOOLBARS, SIZE, OPACITY, PAGE_NEXT, PAGE_PREV, BRUSHES, ERASER }
+enum class GestureAction { NONE, UNDO, REDO, EYEDROP, TOGGLE_TOOLBARS, SIZE, OPACITY, PAGE_NEXT, PAGE_PREV, BRUSHES, ERASER, SATURATION, BRIGHTNESS }
 
 /** 여러 손가락으로 하는 동작. 이름은 설정과 백업에 저장되므로 바꾸지 않는다. */
 enum class GestureMotion { TAP, HOLD, UP, DOWN, LEFT, RIGHT }
@@ -20,9 +20,12 @@ fun defaultGesture(fingers: Int, motion: GestureMotion): GestureAction = when {
     else -> GestureAction.NONE
 }
 
-/** 굵기와 불투명도는 움직인 만큼 바뀌므로 한 번 터치에는 연결할 수 없다. */
-fun GestureAction.fits(motion: GestureMotion) =
-    motion != GestureMotion.TAP || (this != GestureAction.SIZE && this != GestureAction.OPACITY)
+/** 손을 떼지 않고 움직인 만큼 값이 바뀌는 기능. */
+val GestureAction.adjusts: Boolean
+    get() = this == GestureAction.SIZE || this == GestureAction.OPACITY || this == GestureAction.SATURATION || this == GestureAction.BRIGHTNESS
+
+/** 움직인 만큼 바뀌는 기능은 한 번 터치에 연결할 수 없다. */
+fun GestureAction.fits(motion: GestureMotion) = motion != GestureMotion.TAP || !adjusts
 
 /**
  * 손가락 둘 이상이 닿은 뒤의 움직임이 한 번 터치, 꾹 누르기, 밀기, 화면 확대·이동 중 무엇인지 정한다.

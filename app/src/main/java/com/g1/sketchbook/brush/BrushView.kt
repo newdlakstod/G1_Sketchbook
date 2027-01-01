@@ -81,7 +81,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     var gestureFor: (Int, GestureMotion) -> GestureAction = { _, _ -> GestureAction.NONE }
     /** 되돌리기와 다시 실행을 뺀 나머지 기능은 화면 쪽에서 처리한다. */
     var onGesture: ((GestureAction) -> Unit)? = null
-    /** 굵기·불투명도 조절. 두 번째 값은 시작한 뒤 움직인 양(오른쪽·위가 +, 1이면 전체 범위), 세 번째는 방금 시작했는지. */
+    /** 굵기·불투명도·채도·명도 조절. 두 번째 값은 시작한 뒤 움직인 양(오른쪽·위가 +, 1이면 전체 범위), 세 번째는 방금 시작했는지. */
     var onAdjust: ((GestureAction, Float, Boolean) -> Unit)? = null
     var onAdjustEnd: (() -> Unit)? = null
     /** Fires continuously while an armed eyedropper drag is in progress: sampled colour + screen pos,
@@ -821,11 +821,12 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     }
 
     private fun fire(motion: GestureMotion) {
-        when (val action = gestureFor(fingers.fingers, motion)) {
-            GestureAction.NONE -> {}
-            GestureAction.UNDO -> undo()
-            GestureAction.REDO -> redo()
-            GestureAction.SIZE, GestureAction.OPACITY -> if (action.fits(motion)) {
+        val action = gestureFor(fingers.fingers, motion)
+        when {
+            action == GestureAction.NONE -> {}
+            action == GestureAction.UNDO -> undo()
+            action == GestureAction.REDO -> redo()
+            action.adjusts -> if (action.fits(motion)) {
                 adjusting = action; adjustX = midAllX; adjustY = midAllY
                 onAdjust?.invoke(action, 0f, true)
             }

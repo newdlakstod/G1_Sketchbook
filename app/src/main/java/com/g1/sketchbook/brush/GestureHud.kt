@@ -43,11 +43,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -61,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.g1.sketchbook.ui.theme.DaymoryTeal
 import kotlin.math.absoluteValue
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -71,6 +76,37 @@ internal class GestureHud {
     var adjusting by mutableStateOf<GestureAction?>(null)
     var brushesOpen by mutableStateOf(false)
     var from = 0f
+    /** 채도·명도를 조절하는 색. 회색이나 검정까지 내려도 원래 색상을 잊지 않게 [Hsv]로 들고 있는다. */
+    var tint by mutableStateOf(Hsv(null, 0f, 0f))
+
+    /** 화면의 색이 마지막에 조절해 만든 색 그대로면 기억한 색상을 이어 쓴다. */
+    fun take(color: Long) { if (tint.toColor() != color) tint = hsvOf(color) }
+}
+
+/** 색상(0~360, 처음부터 회색이면 null), 채도(0~1), 명도(0~1). 색 고르기 창과 같은 기준이다. */
+internal data class Hsv(val hue: Float?, val sat: Float, val value: Float) {
+    fun toColor(): Long = Color.hsv(hue ?: 0f, sat, value).toArgb().toLong() and 0xFFFFFFFFL
+
+    /** 채도나 명도를 [f]로 바꾼다. 회색에는 진하게 할 색상이 없으므로 채도를 그대로 둔다. */
+    fun with(action: GestureAction, f: Float): Hsv = when {
+        action == GestureAction.BRIGHTNESS -> copy(value = f.coerceIn(0f, 1f))
+        gray -> this
+        else -> copy(sat = f.coerceIn(0f, 1f))
+    }
+
+    /** 색상이 아예 없는 색. 채도를 0까지 내린 색은 색상을 기억하므로 아니다. */
+    val gray: Boolean get() = hue == null
+}
+
+internal fun hsvOf(color: Long): Hsv {
+    val r = (color shr 16 and 0xFF) / 255f
+    val g = (color shr 8 and 0xFF) / 255f
+    val b = (color and 0xFF) / 255f
+    val high = maxOf(r, g, b)
+    val span = high - minOf(r, g, b)
+    if (span == 0f) return Hsv(null, 0f, high)
+    val h = when (high) { r -> (g - b) / span; g -> (b - r) / span + 2f; else -> (r - g) / span + 4f } * 60f
+    return Hsv(if (h < 0f) h + 360f else h, span / high, high)
 }
 
 /** 굵기는 가는 쪽이 세밀하게 바뀌도록 제곱으로 늘린다. */
@@ -80,21 +116,31 @@ internal fun sizeToFraction(size: Float, range: ClosedFloatingPointRange<Float>)
 internal fun fractionToSize(f: Float, range: ClosedFloatingPointRange<Float>) =
     f.coerceIn(0f, 1f).let { range.start + (range.endInclusive - range.start) * it * it }
 
-/** 캔버스의 제스처를 화면의 도구 상태에 잇는다. 굵기와 불투명도는 지우개를 쓰는 중이면 지우개 것이 바뀐다. */
+/** 캔버스의 제스처를 화면의 도구 상태에 잇는다. 굵기와 불투명도는 지우개를 쓰는 중이면 지우개 것이 바뀐다.
+ *  채도와 명도는 색을 고를 때처럼 쓰던 붓으로 돌아온다. */
 internal fun BrushView.connectGestures(
-    hud: GestureHud, gesture: (Int, GestureMotion) -> GestureAction, brush: BrushType, erasing: Boolean, size: Float, opacity: Float,
-    onSize: (Float) -> Unit, onOpacity: (Float) -> Unit, onAction: (GestureAction) -> Unit,
+    hud: GestureHud, gesture: (Int, GestureMotion) -> GestureAction, brush: BrushType, erasing: Boolean, color: Long, size: Float, opacity: Float,
+    onSize: (Float) -> Unit, onOpacity: (Float) -> Unit, onColor: (Long) -> Unit, onAction: (GestureAction) -> Unit,
 ) {
     gestureFor = gesture
     onGesture = { if (it == GestureAction.BRUSHES) hud.brushesOpen = true else onAction(it) }
     onAdjust = { action, moved, start ->
         val range = if (erasing) EraserSizeRange else brushSizeRange(brush)
         if (start) {
-            hud.from = if (action == GestureAction.SIZE) sizeToFraction(size, range) else opacity / 100f
+            hud.take(color)
+            hud.from = when (action) {
+                GestureAction.SIZE -> sizeToFraction(size, range)
+                GestureAction.SATURATION -> hud.tint.sat
+                GestureAction.BRIGHTNESS -> hud.tint.value
+                else -> opacity / 100f
+            }
             hud.adjusting = action
         }
-        if (action == GestureAction.SIZE) onSize(fractionToSize(hud.from + moved, range))
-        else onOpacity(((hud.from + moved) * 100f).coerceIn(1f, 100f))
+        when (action) {
+            GestureAction.SIZE -> onSize(fractionToSize(hud.from + moved, range))
+            GestureAction.SATURATION, GestureAction.BRIGHTNESS -> { hud.tint = hud.tint.with(action, hud.from + moved); onColor(hud.tint.toColor()) }
+            else -> onOpacity(((hud.from + moved) * 100f).coerceIn(1f, 100f))
+        }
     }
     onAdjustEnd = { hud.adjusting = null }
 }
@@ -109,7 +155,7 @@ internal fun Modifier.watchPen(view: () -> BrushView?) = pointerInput(Unit) {
     }
 }
 
-/** 제스처를 쓰는 동안만 잠깐 나타나는 굵기·투명도 표시와 붓 캐러셀. [top]은 버튼바를 피한 캐러셀의 위쪽 자리. */
+/** 제스처를 쓰는 동안만 잠깐 나타나는 굵기·투명도·채도·명도 표시와 붓 캐러셀. [top]은 버튼바를 피한 캐러셀의 위쪽 자리. */
 @Composable
 internal fun GestureOverlay(
     hud: GestureHud, brush: BrushType, ink: Color, erasing: Boolean, size: Float, opacity: Float, dotPx: (Float) -> Float, top: Dp,
@@ -119,7 +165,8 @@ internal fun GestureOverlay(
         var shown by remember { mutableStateOf(GestureAction.SIZE) }
         hud.adjusting?.let { shown = it }
         AnimatedVisibility(hud.adjusting != null, enter = fadeIn(), exit = fadeOut()) {
-            AdjustBubble(shown, if (erasing) Color.White else ink, size, if (erasing) EraserSizeRange else brushSizeRange(brush), opacity, dotPx)
+            if (shown == GestureAction.SATURATION || shown == GestureAction.BRIGHTNESS) TintBubble(shown, hud.tint)
+            else AdjustBubble(shown, if (erasing) Color.White else ink, size, if (erasing) EraserSizeRange else brushSizeRange(brush), opacity, dotPx)
         }
         AnimatedVisibility(hud.brushesOpen, enter = fadeIn() + slideInVertically { -it / 8 }, exit = fadeOut() + slideOutVertically { -it / 8 }) {
             BrushCarousel(brush, erasing, ink, top, onBrush, onEraser) { hud.brushesOpen = false }
@@ -144,6 +191,37 @@ private fun AdjustBubble(action: GestureAction, ink: Color, size: Float, range: 
             Spacer(Modifier.height(8.dp))
             Box(Modifier.fillMaxWidth().height(5.dp).background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(3.dp))) {
                 Box(Modifier.fillMaxWidth(if (thick) fraction else 1f - fraction).height(5.dp).background(DaymoryTeal, RoundedCornerShape(3.dp)))
+            }
+        }
+    }
+}
+
+/** 가운데 점이 지금 색을, 아래 막대가 그 색이 바뀌는 범위와 지금 자리를 보여 준다. */
+@Composable
+private fun TintBubble(action: GestureAction, tint: Hsv) {
+    val saturation = action == GestureAction.SATURATION
+    val fraction = if (saturation) tint.sat else tint.value
+    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), shadowElevation = 6.dp) {
+        Column(Modifier.width(168.dp).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Canvas(Modifier.size(96.dp)) {
+                drawCircle(Color(tint.toColor()))
+                drawCircle(Color.Black.copy(alpha = 0.25f), style = Stroke(1.dp.toPx()))
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                if (saturation && tint.gray) "무채색이에요" else "${if (saturation) "채도" else "명도"} ${(fraction * 100).roundToInt()}%",
+                fontSize = 15.sp, fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(8.dp))
+            Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+                val bar = 8.dp.toPx()
+                val r = this.size.height / 2f
+                val ends = listOf(Color(tint.with(action, 0f).toColor()), Color(tint.with(action, 1f).toColor()))
+                drawRoundRect(Brush.horizontalGradient(ends), Offset(0f, r - bar / 2f), Size(this.size.width, bar), CornerRadius(bar / 2f))
+                val at = Offset(r + (this.size.width - 2 * r) * fraction, r)
+                drawCircle(Color.White, r, at)
+                drawCircle(Color(tint.toColor()), r - 2.dp.toPx(), at)
+                drawCircle(Color.Black.copy(alpha = 0.25f), r - 0.5.dp.toPx(), at, style = Stroke(1.dp.toPx()))
             }
         }
     }

@@ -155,8 +155,8 @@ private fun BrushCanvasPreview() {
                     v.onEyedropPreview = { c, x, y -> eyedropPreview = Triple(c, x, y) }
                     v.onEyedrop = { c -> color = (c.toLong() and 0xFFFFFFFFL); erasing = false; eyedropArmed = false; eyedropPreview = null }
                     v.onEyedropCancel = { eyedropArmed = false; eyedropPreview = null }
-                    v.connectGestures(hud, ::defaultGesture, brush, erasing, sizeDp, effectiveOpacity, { sizeDp = it },
-                        { if (erasing) eraserOpacity = it else opacity = it }) { action ->
+                    v.connectGestures(hud, ::defaultGesture, brush, erasing, color, sizeDp, effectiveOpacity, { sizeDp = it },
+                        { if (erasing) eraserOpacity = it else opacity = it }, { color = it; erasing = false }) { action ->
                         when (action) {
                             GestureAction.EYEDROP -> eyedropArmed = true
                             GestureAction.ERASER -> { erasing = !erasing; if (erasing) { lassoActive = false; fillActive = false } }
