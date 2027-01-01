@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -479,13 +480,26 @@ fun BrushControls(
     }
     val toolSelected = !lassoActive && !fillActive
     // 붓·지우개: 다른 도구에서 누르면 그 도구를 고르고, 이미 고른 도구를 한 번 더 누르면 패널을 여닫는다.
+    val rollGap = with(density) { 12.dp.roundToPx() }
+    // 필통은 그림자 여백을 품고 있어 화면 끝까지 붙여도 버튼바와 폭이 맞는다.
+    val rollAnchor: PopupPositionProvider = when (dock) {
+        ToolbarDock.BOTTOM -> AboveAnchor(gap)
+        ToolbarDock.TOP -> BelowAnchor(rollGap)
+        ToolbarDock.LEFT -> SideAnchor(gap, toRight = true)
+        ToolbarDock.RIGHT -> SideAnchor(gap, toRight = false)
+    }
     val toolPanel: @Composable () -> Unit = {
-        if (panelOpen) {
-            // 포커스를 갖지 않는 팝업이라 열어 둔 채로 캔버스에 바로 그릴 수 있다.
-            val stay = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false)
-            Popup(panelAnchor, null, stay) {
-                if (erasing && !collapsed) BlurPanel(eraserBlur, onEraserBlur, onClear = { confirmClear = true })
-                else MiniBrushPopup(brush, erasing, onPick = onBrush,
+        // 포커스를 갖지 않는 팝업이라 열어 둔 채로 캔버스에 바로 그릴 수 있다.
+        val stay = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false)
+        val blur = erasing && !collapsed
+        if (blur) { if (panelOpen) Popup(panelAnchor, null, stay) { BlurPanel(eraserBlur, onEraserBlur, onClear = { confirmClear = true }) } }
+        else {
+            // 지우개로 바꾸면 이 자리가 통째로 사라지므로 상태도 여기 둬서 함께 버린다.
+            val rollShown = remember { MutableTransitionState(false) }
+            rollShown.targetState = panelOpen
+            if (rollShown.currentState || rollShown.targetState) Popup(rollAnchor, null, stay) {
+                val room = if (containerWidthPx <= 0f) 340.dp else with(density) { containerWidthPx.toDp() } - (if (vertical) 140.dp else 20.dp)
+                BrushRoll(rollShown, brush, erasing, Color(color), room, onPick = onBrush,
                     onEraser = if (collapsed) { { if (!erasing) onToggleErase() } } else null)
             }
         }
@@ -939,27 +953,6 @@ private fun currentToolIcon(brush: BrushType, erasing: Boolean): Int = when {
     brush == BrushType.GOUACHE -> R.drawable.brush_gouache
     brush == BrushType.OIL -> R.drawable.brush_oil
     else -> R.drawable.brush_water
-}
-
-private val BrushKinds = listOf(
-    Triple(BrushType.PEN, R.drawable.brush_pen, "볼펜"), Triple(BrushType.PENCIL, R.drawable.brush_pencil, "연필"),
-    Triple(BrushType.CRAYON, R.drawable.brush_crayon, "크레파스"), Triple(BrushType.WATER, R.drawable.brush_water, "수채화"),
-    Triple(BrushType.LITHO_ROUGH, R.drawable.brush_litho_rough, "리소 거친"), Triple(BrushType.LITHO_WET, R.drawable.brush_litho_wet, "리소 젖은"),
-    Triple(BrushType.GOUACHE, R.drawable.brush_gouache, "과슈"), Triple(BrushType.OIL, R.drawable.brush_oil, "유화"),
-)
-
-/** 붓 종류를 고르는 한 줄. 버튼바가 접혀 있을 때만 [onEraser]로 지우개도 함께 보여 준다. */
-@Composable
-private fun MiniBrushPopup(current: BrushType, erasing: Boolean, onPick: (BrushType) -> Unit, onEraser: (() -> Unit)?) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, shadowElevation = 10.dp, tonalElevation = 3.dp) {
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            BrushKinds.forEach { (type, icon, name) -> ToolBtn(icon, name, selected = !erasing && type == current) { onPick(type) } }
-            onEraser?.let { ToolBtn(R.drawable.brush_eraser, "지우개", selected = erasing, onClick = it) }
-        }
-    }
 }
 
 /** Floating colour-preview bubble for the eyedropper — sits above the fingertip and follows it while
