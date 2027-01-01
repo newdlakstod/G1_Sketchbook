@@ -1,0 +1,78 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>붓말이 다듬은 시안</title>
+<style>
+@font-face{font-family:P;src:url(../../app/src/main/res/font/pretendard_regular.otf);font-weight:400}
+@font-face{font-family:P;src:url(../../app/src/main/res/font/pretendard_bold.otf);font-weight:700}
+*{box-sizing:border-box}body{margin:0;background:#e9e6df;font-family:P,sans-serif;color:#2b2a28;padding:28px;word-break:keep-all}button{font-family:inherit}
+.ink{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 20px;font-size:15px}.ink button{width:30px;height:30px;border-radius:50%;border:2px solid #fff;cursor:pointer}.ink button.on{outline:2px solid #008484}
+.all{display:flex;gap:28px;flex-wrap:wrap}section{width:372px}h2{font-size:20px;margin:0 0 6px}section>p{font-size:14px;line-height:1.5;margin:0 0 14px;min-height:42px;color:#5b5852}
+.phone{width:372px;height:500px;background:#fffdf8;border-radius:26px;overflow:hidden;position:relative;box-shadow:0 6px 24px #0002}
+.bar{position:absolute;top:12px;left:10px;right:10px;height:52px;border-radius:26px;background:#fff;box-shadow:0 3px 12px #0002;display:flex;align-items:center;justify-content:space-around;padding:0 8px;z-index:5}
+.bar svg{width:23px;height:23px;fill:none;stroke:#55524c;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.bar b{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;cursor:pointer}.bar .sel{background:#dceeed}.bar i{width:25px;height:25px;border-radius:50%}
+.draw{position:absolute;left:0;top:236px;cursor:crosshair}
+.roll{position:absolute;left:10px;right:10px;top:70px;height:var(--h);z-index:4;clip-path:inset(0 -8px -14px -8px);transition:clip-path .38s cubic-bezier(.3,.8,.3,1)}
+.shut .roll{clip-path:inset(0 100% -14px -8px);pointer-events:none;transition-duration:.22s}
+.back,.cloth{position:absolute;left:0;right:0;bottom:0;border-radius:14px}
+.back{top:30px;background:var(--in);box-shadow:0 4px 12px #0003}
+.cloth{height:var(--p);border-radius:0 0 14px 14px;background:repeating-linear-gradient(0deg,#0000000a 0 1px,#0000 1px 3px),repeating-linear-gradient(90deg,#ffffff14 0 1px,#0000 1px 3px),var(--out);box-shadow:0 -2px 4px #0003;pointer-events:none}
+.cloth:before{content:"";position:absolute;left:5px;right:5px;top:5px;border-top:1.5px dashed var(--st)}.cloth:after{content:"";position:absolute;left:5px;right:5px;bottom:5px;border-bottom:1.5px dashed var(--st)}
+.tools{position:absolute;inset:-10px 6px 0;display:flex;overflow:hidden;border-radius:0 0 14px 14px}
+.tools button{flex:1;border:0;background:none;padding:0;position:relative;cursor:pointer}
+.tools svg{position:absolute;left:50%;width:44px;height:150px;margin-left:-22px;bottom:var(--low);transition:bottom .36s cubic-bezier(.2,1.7,.4,1);filter:drop-shadow(1px 2px 2px #0004)}
+.tools .on svg{bottom:var(--up)}.shut .tools svg{bottom:-150px}
+.tools .on svg g.w{animation:w .5s ease-out;transform-origin:22px 150px}@keyframes w{30%{transform:rotate(-5deg)}60%{transform:rotate(4deg)}85%{transform:rotate(-1.5deg)}}
+.label{position:absolute;left:50%;top:13px;width:168px;height:40px;margin-left:-84px;background:#fffaf0;border-radius:3px;box-shadow:0 1px 3px #0003;display:flex;align-items:center;padding:0 12px 0 8px;gap:9px;font-weight:700;font-size:14px;color:#3f3a31;white-space:nowrap}
+.label:before{content:"";position:absolute;inset:2.5px;border:1px dashed #cbb88f;border-radius:2px}.label canvas{width:86px;height:32px}
+.strap{position:absolute;right:-4px;top:42%;width:26px;height:13px;border-radius:7px 0 0 7px;background:#8a5a37;box-shadow:0 1px 2px #0004}.strap:after{content:"";position:absolute;left:5px;top:4px;width:5px;height:5px;border-radius:50%;background:#e1bf77}
+.pk{position:absolute;inset:0 6px;display:flex}.pk span{flex:1;display:grid;place-items:center;align-content:center;text-align:center;font-size:11px;line-height:1.15;color:#e4f1ef;border-right:1.5px dashed var(--st)}.pk span:last-child{border:0}.pk .on{font-weight:700;color:#fff}.pk .on em{background:#fffaf0;color:#00605f}.pk em{font-style:normal;padding:5px 3px;border-radius:4px}
+.tie{position:absolute;top:8px;background:#fffaf0;border-radius:3px 12px 12px 3px;box-shadow:0 2px 4px #0003;height:24px;padding:0 13px 0 9px;display:flex;align-items:center;font-size:12.5px;font-weight:700;white-space:nowrap;transition:left .3s,right .3s;z-index:6}.tie:after{content:"";position:absolute;right:5px;top:10px;width:4px;height:4px;border-radius:50%;background:#a98f63}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+<div class="ink">색 바꾸기 <span id="inks" style="display:flex;gap:8px"></span><span style="color:#5b5852">· 도구를 눌러 고르기 · 붓 아이콘으로 접고 펴기 · 그림 쪽을 누르면 저절로 접힘</span></div>
+<div class="all">
+<section><h2>가-1. 이름표 필통</h2><p>린넨 필통에 꿰맨 이름표. 고른 붓으로 그은 선이 이름 옆에 바로 보입니다.</p><div class="phone" id="A" style="--h:140px;--p:66px;--low:-36px;--up:-12px;--in:#efe3cb;--out:#d6c3a0;--st:#a58a5c"></div></section>
+<section><h2>가-2. 칸칸 주머니</h2><p>앱 색인 민트 천에 칸마다 이름을 수놓았습니다. 모든 이름이 늘 보입니다.</p><div class="phone" id="B" style="--h:130px;--p:54px;--low:-46px;--up:-22px;--in:#cfe5e2;--out:#1d8583;--st:#9fd0cb"></div></section>
+<section><h2>가-3. 낮은 필통</h2><p>천을 줄여 캔버스를 가장 적게 가립니다. 이름은 고른 도구에 꼬리표로 달립니다.</p><div class="phone" id="C" style="--h:106px;--p:26px;--low:-74px;--up:-52px;--in:#efe3cb;--out:#d6c3a0;--st:#a58a5c"></div></section></div>
+<script>
+const N=['볼펜','연필','크레파스','수채화','리소 거친','리소 젖은','과슈','유화'],INK=['#28508f','#c8473d','#2f6b4f','#e2a63a','#222222'];let ink=INK[0];
+const state={A:6,B:3,C:7},rnd=s=>()=>(s=(s*16807)%2147483647)/2147483647;
+const hex=c=>[1,3,5].map(i=>parseInt(c.substr(i,2),16)),shade=(c,k,a=1)=>{const v=hex(c).map(x=>k<0?x*(1+k):x+(255-x)*k);return`rgba(${v.map(Math.round)},${a})`};
+function stroke(g,t,pts,w,seed){const r=rnd(seed+77),P=[];for(let i=0;i<=160;i++){const u=i/160,[a,b,c,d]=pts,v=1-u,f=k=>v*v*v*a[k]+3*v*v*u*b[k]+3*v*u*u*c[k]+u*u*u*d[k];P.push([f(0),f(1)])}
+ const nor=i=>{const a=P[Math.max(0,i-1)],b=P[Math.min(160,i+1)],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return[-(b[1]-a[1])/l,(b[0]-a[0])/l]};
+ const path=(o,i0=0,i1=160)=>{g.beginPath();for(let i=i0;i<=i1;i++){const n=nor(i);g.lineTo(P[i][0]+n[0]*o,P[i][1]+n[1]*o)}g.stroke()};g.lineCap='round';g.lineJoin='round';g.globalAlpha=1;
+ if(t==0){g.strokeStyle=ink;g.lineWidth=w*.13;path(0)}
+ if(t==1)for(let i=0;i<w*60;i++){const k=r()*160|0,n=nor(k),o=(r()-.5)*w*.3;g.fillStyle=shade(ink,.1,.45);g.fillRect(P[k][0]+n[0]*o,P[k][1]+n[1]*o,1,1)}
+ if(t==2||t==4)for(let i=0;i<w*(t==2?75:42);i++){const k=r()*160|0,n=nor(k),o=(r()-.5)*w*.8;g.fillStyle=shade(ink,r()*.2,t==2?.7:.9);const s=t==2?1.3:.8+r()*1.9;g.beginPath();g.arc(P[k][0]+n[0]*o,P[k][1]+n[1]*o,s*.7,0,7);g.fill()}
+ if(t==3){const c=document.createElement('canvas');c.width=g.canvas.width;c.height=g.canvas.height;const h=c.getContext('2d');h.setTransform(g.getTransform());h.lineCap='round';h.lineJoin='round';const keep=g;for(const[a,l]of[[.35,w*.95],[.55,w*.8]]){h.globalCompositeOperation='source-over';h.strokeStyle=shade(ink,.25,a);h.lineWidth=l;h.beginPath();P.forEach(p=>h.lineTo(...p));h.stroke();if(a<.5){h.globalCompositeOperation='destination-out';h.strokeStyle='#0005';h.lineWidth=w*.84;h.stroke()}}keep.save();keep.setTransform(1,0,0,1,0,0);keep.globalAlpha=.75;keep.drawImage(c,0,0);keep.restore()}
+ if(t==5){g.strokeStyle=shade(ink,.06,.88);g.lineWidth=w*.75;path(0);for(let i=0;i<w*3;i++){const k=r()*160|0,n=nor(k),o=(r()-.5)*w*.7;g.fillStyle=shade(ink,.3,.35);g.beginPath();g.arc(P[k][0]+n[0]*o,P[k][1]+n[1]*o,1+r()*1.5,0,7);g.fill()}}
+ if(t>=6){const n=Math.round(w*1.2);g.lineCap='butt';for(let i=0;i<n;i++){const o=(i/(n-1)-.5)*w,b=r();g.strokeStyle=shade(ink,(b-.5)*(t==6?.34:.3));g.lineWidth=w/n*1.9;path(o,r()*5|0,160-(r()*6|0))}
+  if(t==6)for(let i=0;i<w*55;i++){const k=3+r()*154|0,m=nor(k),o=(r()-.5)*w*.94;g.fillStyle=shade(ink,r()>.5?.35:-.3,.3);g.fillRect(P[k][0]+m[0]*o,P[k][1]+m[1]*o,1.1,1.1)}
+  else{for(let i=0;i<4;i++){const o=(r()-.5)*w*.7;g.lineWidth=w*.05;g.strokeStyle=shade(ink,.45,.55);path(o,6,152);g.strokeStyle=shade(ink,-.45,.5);path(o+w*.055,6,152)}g.lineWidth=w*.08;g.strokeStyle=shade(ink,.45,.8);path(-w*.45,3,157);g.strokeStyle=shade(ink,-.5,.7);path(w*.47,3,157)}}}
+function cv(w,h,t,pts,sw){const c=document.createElement('canvas');c.width=w*3;c.height=h*3;const g=c.getContext('2d');g.scale(3,3);stroke(g,t,pts,sw,t*9+3);return c}
+
+const G=`<defs><linearGradient id="cy" x1="0" x2="1"><stop offset="0" stop-color="#000" stop-opacity=".32"/><stop offset=".3" stop-color="#fff" stop-opacity=".38"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".34"/></linearGradient></defs>`;
+const sh=(d,f)=>`<path d="${d}" fill="${f}"/><path d="${d}" fill="url(#cy)"/>`,ring=(y,x,w)=>`<path d="M${x} ${y}h${w}" stroke="#0004" stroke-width="1"/>`;
+const tool=[
+()=>sh('M20.500 10L22 3l1.500 7z','#c9ccd0')+`<circle cx="22" cy="3.500" r="1.700" fill="${ink}"/>`+sh('M16 28l4-18h4l4 18z','#c4c7cb')+sh('M15 28h14v122H15z','#34404f')+sh('M15 50h14v5H15z','#c4c7cb')+`<path d="M29 56h3.500v44H30z" fill="#a9adb2"/>`,
+()=>sh('M14 32L22 5l8 27q-2-3-4 0-2-3-4 0-2-3-4 0-2-3-4 0z','#efd1a0')+sh('M19.300 14L22 5l2.700 9q-2.700 2-5.400 0z',ink)+sh('M14 32q2-3 4 0 2-3 4 0 2-3 4 0 2-3 4 0v118H14z',ink)+`<path d="M18 33v117M26 33v117" stroke="#0003"/>`,
+()=>sh('M17 22l2-13q3-4 6 0l2 13z',ink)+sh('M12 22h20v128H12z',ink)+sh('M12 32h20v118H12z','#f5ecd9')+`<path d="M12 37q5 4 10 0t10 0M12 42q5 4 10 0t10 0" stroke="${ink}" stroke-width="2" fill="none"/>`,
+()=>sh('M15 40Q11 24 22 3q11 21 7 37z','#5d3f29')+sh('M15 27Q16 15 22 3q6 12 7 24-3 5-7 1-4 4-7-1z',ink)+`<path d="M19 38q-1-9 1-16M24 38q2-9 0-15" stroke="#0003" fill="none"/>`+sh('M15 40h14l-2 24H17z','#cfae63')+ring(46,15.500,13)+ring(50,16,12)+sh('M17 64h10q4 20 1 50l-2 36h-8l-2-36q-3-30 1-50z','#7c2f2a'),
+()=>`<path d="M37 17h3v26H22v12" fill="none" stroke="#8b8f94" stroke-width="2.600" stroke-linejoin="round"/><rect x="4" y="6" width="33" height="23" rx="4" fill="${ink}"/><path d="M8 11h3M15 9h2M24 12h4M10 19h4M20 21h3M30 18h3M17 15h2M28 25h2M12 25h2" stroke="#fffc" stroke-width="1.800" stroke-linecap="round"/><path d="M4 10q16-5 33 0" stroke="#fff5" fill="none" stroke-width="2"/>`+sh('M16 54q6-4 12 0l1 30-2 66H17l-2-66z','#d9ac70')+ring(60,16,12),
+()=>sh('M8 9h28v12H8z','#55524f')+`<path d="M6 8q16-5 32 0v6q-2 5-4 1-2-4-4 1-2 9-4 0-3-4-6 0-2 6-4 0-3-4-5 0-3 5-5-1z" fill="${ink}"/><path d="M10 9q10-3 22-1" stroke="#fff7" stroke-width="1.600" fill="none"/>`+sh('M7 23h30v17q-15 7-30 0z','#c08a55')+sh('M17 43h10l2 50-2 57H17l-2-57z','#a8713f'),
+()=>sh('M11 41V11l3-4 3 3 3-5 3 4 3-4 3 5 2-3 2 4v30z','#d9bb8d')+sh('M11 27V11l3-4 3 3 3-5 3 4 3-4 3 5 2-3 2 4v16q-3 5-6 1-3 6-6 1-3 4-5 0-3 4-5-1z',ink)+`<path d="M16 39V24M20 39V27M25 39V26M29 39V25" stroke="#0002"/>`+sh('M11 41h22v20H11z','#c9ccd0')+ring(46,11,22)+ring(56,11,22)+sh('M12 61h20l-4 24v65H16V85z','#3f6e5c'),
+()=>sh('M22 2q11 20 8 40l-6 6h-4l-6-6Q11 22 22 2z','#d3d6da')+`<path d="M22 2q8 14 8.600 28-4-6-8-2t-8.600 1Q15 15 22 2z" fill="${ink}"/><path d="M17 26q3-10 6-17M25 24q0-7-1-12" stroke="#fff7" stroke-width="2" stroke-linecap="round" fill="none"/>`+sh('M20.500 47h3v13h-3z','#8b8f94')+sh('M17 60h10v6H17z','#cfae63')+sh('M17 66h10q3 24 1 50l-2 34h-8l-2-34q-2-26 1-50z','#6d4026')];
+const icon=i=>`<svg viewBox="0 0 24 24">${i}</svg>`;
+const big=id=>{const c=cv(372,240,state[id],[[50,170],[130,20],[210,250],[325,80]],38);c.style.cssText='width:372px;height:240px';return c};
+const tail=id=>{const i=state[id],x=6+(i+.5)*42.5;return i>4?`right:${352-x+22}px`:`left:${x+22}px`};
+function info(id){if(id=='A')return'<div class="label"></div>';if(id=='B')return`<div class="pk">${N.map(n=>`<span><em>${n.replace(' ','<br>')}</em></span>`).join('')}</div>`;return''}
+function mark(id){const p=document.getElementById(id),i=state[id];p.querySelectorAll('.tools button').forEach((b,k)=>{b.classList.toggle('on',k==i);b.setAttribute('aria-pressed',k==i)});
+ if(id=='A'){const l=p.querySelector('.label');l.replaceChildren(cv(86,32,i,[[8,22],[30,2],[54,36],[78,10]],12),N[i])}
+ if(id=='B')p.querySelectorAll('.pk span').forEach((s,k)=>s.classList.toggle('on',k==i));
+ if(id=='C'){const t=p.querySelector('.tie');t.style.cssText=tail(id);t.textContent=N[i]}
+ p.querySelector('.draw').replaceChildren(big(id))}
+function build(id){const p=document.getElementById(id);p.innerHTML=`<div class="bar"><b>${icon('<path d="M8 6L4 10l4 4M4 10h10a5 5 0 010 10h-3"/>')}</b><b>${icon('<path d="M16 6l4 4-4 4M20 10H10a5 5 0 000 10h3"/>')}</b><b class="sel" data-b>${icon('<path d="M4 20c0-4 2-5 4-5s3 2 2 4-4 2-6 1zM10 14L19 4l1 1-9 10"/>')}</b><b>${icon('<path d="M4 15l9-9 6 6-7 7H8z"/>')}</b><b>${icon('<ellipse cx="12" cy="10" rx="8" ry="5"/><path d="M7 14q-1 4 2 6"/>')}</b><b>${icon('<path d="M5 12l7-7 7 7-7 7z"/>')}</b><b><i style="background:${ink}"></i></b></div>
+<div class="roll"><div class="back"></div><div class="tools">${N.map((n,k)=>`<button aria-label="${n}"><svg style="transition-delay:0s" viewBox="0 0 44 150">${G}<g class="w">${tool[k]()}</g></svg></button>`).join('')}</div><div class="cloth">${info(id)}${id=='B'?'':'<div class="strap"></div>'}</div>${id=='C'?'<div class="tie"></div>':''}</div><div class="draw"></div>`;
+ const roll=(shut)=>{p.querySelectorAll('.tools svg').forEach((s,k)=>s.style.transitionDelay=shut?'0s':.1+k*.035+'s');p.classList.toggle('shut',shut);setTimeout(()=>p.querySelectorAll('.tools svg').forEach(s=>s.style.transitionDelay='0s'),700)};
+ p.querySelector('[data-b]').onclick=()=>roll(!p.classList.contains('shut'));p.querySelector('.draw').onclick=()=>roll(true);
+ p.querySelectorAll('.tools button').forEach((b,k)=>b.onclick=()=>{state[id]=k;mark(id)});mark(id)}
+function all(){['A','B','C'].forEach(build);inks.replaceChildren(...INK.map(c=>{const b=document.createElement('button');b.style.background=c;b.className=c==ink?'on':'';b.onclick=()=>{ink=c;all()};return b}))}all();
+</script></html>

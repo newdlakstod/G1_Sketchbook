@@ -39,7 +39,7 @@ internal enum class PaintLook(
     /** 마른 물감 입자가 보송하게 비치는 정도(0~255 밝기). */
     val chalk: Float,
 ) {
-    GOUACHE(7f, 4.5f, 16f, 1f, 0f, 0.34f, 0.16f, 0.06f, 0.5f, 2.6f, 0.10f, 0f, 34f),
+    GOUACHE(6f, 4f, 13f, 1f, 0f, 0.20f, 0.125f, 0.03f, 0.35f, 1.8f, 0.07f, 0f, 17f),
     OIL(10f, 6f, 26f, 26f, 0.10f, 0.16f, 0.05f, 0.16f, 3.4f, 5f, 0.13f, 0.45f, 0f),
 }
 
