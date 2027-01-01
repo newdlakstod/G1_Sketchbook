@@ -23,7 +23,7 @@ val Navy = Color(0xFF1E2D4C)
 val Grey = Color(0xFF858585)
 val Taupe = Color(0xFFCEC0BB)
 val Ivory = Color(0xFFF6F1E6)   // 밝은 미색 (text on navy, nav icon)
-/** daymory 로고/탭 태그라인 전용 고정 틸 색상(시안 Color code #008484) — 라이트/다크 모드와 무관하게
+/** daymory 로고/탭 태그라인과 저장 창의 저장 버튼에 쓰는 고정 틸 색상(시안 Color code #008484) — 라이트/다크 모드와 무관하게
  *  항상 이 색으로 표시(오리 일러스트 자체도 같은 톤이라 브랜드 일관성 유지). */
 val DaymoryTeal = Color(0xFF008484)
 

@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.g1.sketchbook.ui.theme.DaymoryTeal
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -178,15 +179,15 @@ private fun SaveKinds(options: List<SaveOption>, selected: Int, position: () -> 
     }
 }
 
+/** 색은 라이트/다크와 상관없이 앱 대표색인 민트로 고정한다. */
 @Composable
 private fun SaveButton(saving: Boolean, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(48.dp).clip(RoundedCornerShape(24.dp))
-            .background(colors.primary).bounceClick(enabled = !saving, onClick = onClick),
+            .background(DaymoryTeal).bounceClick(enabled = !saving, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text("저장", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.onPrimary)
+        Text("저장", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
     }
 }
 
