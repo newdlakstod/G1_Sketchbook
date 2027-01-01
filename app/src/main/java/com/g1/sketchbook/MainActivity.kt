@@ -106,6 +106,10 @@ private fun AppRoot(vm: RootViewModel = viewModel()) {
             state.openDay != null -> com.g1.sketchbook.diary.DiaryDayScreen(
                 date = state.openDay!!, onBack = vm::closeDay, onNavigate = vm::openDay, onOpenDiary = vm::openDiary,
             )
+            state.monthOpen -> com.g1.sketchbook.diary.DiaryMonthScreen(
+                onBack = vm::closeMonth, day = state.pickedDay, onPickDay = vm::pickDay, onOpenDay = vm::openDay,
+                onOpenDiary = vm::openDiary, onOpenPoster = vm::openPoster, syncGeneration = state.syncGeneration,
+            )
             else -> MainScreen(
                 nickname = state.nickname ?: "친구",
                 avatarVersion = state.avatarVersion,
@@ -123,9 +127,7 @@ private fun AppRoot(vm: RootViewModel = viewModel()) {
                 onReadBook = vm::openReader,
                 onOpenDiary = vm::openDiary,
                 pickedDay = state.pickedDay,
-                onPickDay = vm::pickDay,
-                onOpenDay = vm::openDay,
-                onOpenPoster = vm::openPoster,
+                onOpenMonth = vm::openMonth,
             )
         }
         BookOpeningOverlay(opening)

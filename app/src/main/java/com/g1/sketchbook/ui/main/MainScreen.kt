@@ -121,14 +121,11 @@ fun MainScreen(
     /** 표지 수정 창의 "읽기" — 읽기모드로 바로 연다. */
     onReadBook: (String) -> Unit = {},
     onOpenDiary: (String) -> Unit,
-    /** 일기 달력에서 고른 날, 고르기, 그날 크게 보기, 그달의 포스터 저장. */
+    /** 그림 달력에서 마지막으로 고른 날과, 그림 달력 열기. */
     pickedDay: String? = null,
-    onPickDay: (String) -> Unit = {},
-    onOpenDay: (String) -> Unit = {},
-    onOpenPoster: (Int, Int) -> Unit,
+    onOpenMonth: (String) -> Unit,
     previewBooks: List<Sketchbook>? = null,
     previewDiaryDates: Set<String>? = null,
-    previewDiaryPicture: Bitmap? = null,
 ) {
     val content: @Composable () -> Unit = {
         when (tab) {
@@ -153,12 +150,9 @@ fun MainScreen(
             )
             3 -> com.g1.sketchbook.diary.DiaryCalendarScreen(
                 onOpenDiary = onOpenDiary,
-                day = pickedDay,
-                onPickDay = onPickDay,
-                onOpenDay = onOpenDay,
-                onOpenPoster = onOpenPoster,
+                onOpenMonth = onOpenMonth,
+                pickedDay = pickedDay,
                 previewMarkedDates = previewDiaryDates,
-                previewPicture = previewDiaryPicture,
                 syncGeneration = syncGeneration,
             )
             else -> SettingsTab(nickname, avatarVersion, theme, onTheme, onSignOut, onRename, onSetAvatarImage, syncProblem, syncing, onSync)

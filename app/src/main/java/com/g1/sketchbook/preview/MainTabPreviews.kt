@@ -1,7 +1,6 @@
 package com.g1.sketchbook.preview
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.tooling.preview.Preview
 import com.g1.sketchbook.ui.main.MainScreen
 import com.g1.sketchbook.ui.theme.DaymoryTheme
@@ -72,10 +71,9 @@ private fun MainTabPreview(tab: Int) {
             onSetAvatarImage = {},
             onOpenBook = {},
             onOpenDiary = {},
-            onOpenPoster = { _, _ -> },
+            onOpenMonth = {},
             previewBooks = PreviewBooks,
             previewDiaryDates = PreviewDiaryDates,
-            previewDiaryPicture = remember { sampleDiarySketch() },
         )
     }
 }

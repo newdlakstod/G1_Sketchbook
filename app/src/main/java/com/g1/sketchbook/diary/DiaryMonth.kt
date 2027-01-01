@@ -3,6 +3,7 @@ package com.g1.sketchbook.diary
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.util.LruCache
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -20,9 +21,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,7 +67,6 @@ import com.g1.sketchbook.brush.IconDrawLine
 import com.g1.sketchbook.ui.bounceClick
 import com.g1.sketchbook.ui.theme.DaymoryTeal
 import com.g1.sketchbook.ui.theme.Dimens
-import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -78,15 +80,18 @@ private val DayThumbs = LruCache<String, ImageBitmap>(70)
 internal fun dateOf(year: Int, month: Int, day: Int) = "%04d-%02d-%02d".format(java.util.Locale.US, year, month + 1, day)
 
 /** 달을 넘겼을 때 고를 날. 이번 달이면 오늘, 아니면 그달의 마지막 그림, 그림이 없으면 1일. */
-internal fun dayToShow(marked: Set<String>, year: Int, month: Int, today: String): String =
-    if (today.startsWith(dateOf(year, month, 1).take(7))) today else marked.maxOrNull() ?: dateOf(year, month, 1)
+internal fun dayToShow(marked: Set<String>, year: Int, month: Int, today: String): String {
+    val inMonth = dateOf(year, month, 1).take(7)
+    return if (today.startsWith(inMonth)) today else marked.filter { it.startsWith(inMonth) }.maxOrNull() ?: dateOf(year, month, 1)
+}
 
 /**
- * 일기 탭. 날짜 칸마다 그날의 그림이 들어 있는 달력과, 고른 날의 그림 한 장. 세로 화면은 달력 아래, 가로 화면은 달력 오른쪽에 그림이 뜬다.
+ * 그림 달력. 일기 탭([DiaryCalendarScreen])에서 한 번 더 들어온 화면이다. 날짜 칸마다 그날의 그림이 들어 있는 달력과, 고른 날의 그림 한 장. 세로 화면은 달력 아래, 가로 화면은 달력 오른쪽에 그림이 뜬다.
  * 칸을 누르면 그날을 고르고, 큰 그림을 누르면 하루 보기([DiaryDayScreen])가 열린다.
  */
 @Composable
-fun DiaryCalendarScreen(
+fun DiaryMonthScreen(
+    onBack: () -> Unit,
     /** 마지막으로 고른 날. null이면 오늘. */
     day: String? = null,
     onPickDay: (String) -> Unit = {},
@@ -117,8 +122,10 @@ fun DiaryCalendarScreen(
     }
 
     val drawDay = if (canDrawDiary(picked, today)) picked else today
+    BackHandler { onBack() }
     val header: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "뒤로", modifier = Modifier.size(Dimens.Calendar.editIcon)) }
             Text("${month + 1}월", fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = Dimens.Calendar.monthSp,
                 color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
             Spacer(Modifier.width(8.dp))
@@ -128,11 +135,11 @@ fun DiaryCalendarScreen(
             MonthArrow(pointLeft = true) { moveMonth(-1) }
             MonthArrow(pointLeft = false) { moveMonth(1) }
             IconButton(onClick = { onOpenPoster(year, month) }) {
-                Icon(Icons.Filled.FileDownload, "이 달을 달력 포스터로 저장", modifier = Modifier.size(Dimens.Calendar.actionIcon))
+                Icon(Icons.Filled.FileDownload, "이 달을 달력 포스터로 저장", modifier = Modifier.size(Dimens.Calendar.editIcon))
             }
             IconButton(onClick = { onOpenDiary(drawDay) }) {
                 Icon(IconDrawLine, if (drawDay == today) "오늘 일기 그리기" else "고른 날 일기 그리기",
-                    tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(Dimens.Calendar.actionIcon))
+                    tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(Dimens.Calendar.editIcon))
             }
         }
     }
@@ -143,8 +150,9 @@ fun DiaryCalendarScreen(
         DayPicture(repo, picked, today, syncGeneration, previewPicture.takeIf { picked in marked }, { onOpenDay(picked) }, { onOpenDiary(picked) }, modifier)
     }
 
+    val page = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()
     if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+        Row(page.padding(horizontal = 28.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
             Column(Modifier.weight(0.52f).fillMaxHeight()) {
                 header()
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) { grid(Modifier, maxHeight) }
@@ -152,7 +160,7 @@ fun DiaryCalendarScreen(
             picture(Modifier.weight(0.48f).fillMaxHeight().padding(vertical = 12.dp))
         }
     } else {
-        Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 12.dp)) {
+        Column(page.padding(start = 20.dp, end = 20.dp, top = 12.dp)) {
             header()
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val room = maxHeight
@@ -288,12 +296,4 @@ private fun DayPicture(
             }
         }
     }
-}
-
-/** 첫 주 앞의 빈칸은 0. */
-private fun monthCells(year: Int, month: Int): List<Int> {
-    val cal = Calendar.getInstance().apply { clear(); set(year, month, 1) }
-    val blanks = cal.get(Calendar.DAY_OF_WEEK) - 1
-    val cells = List(blanks) { 0 } + (1..cal.getActualMaximum(Calendar.DAY_OF_MONTH))
-    return cells + List((7 - cells.size % 7) % 7) { 0 }
 }

@@ -44,7 +44,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Opacity
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -85,7 +84,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -477,7 +475,7 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
  *  viewBox, so forcing them into a narrow 10x20dp box just shrinks the whole glyph to fit the 10dp
  *  width (Fit-scaled), reading as "too small". Drawing the two strokes directly avoids that. */
 @Composable
-private fun ChevronArrow(pointLeft: Boolean, modifier: Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
+internal fun ChevronArrow(pointLeft: Boolean, modifier: Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
     Canvas(modifier) {
         val w = size.width; val h = size.height
         // 획 두께(선 굵기) — 박스 너비(w)의 50%. 크기(Dimens.Calendar.arrowIconW/H)와는 별개 값이라
@@ -494,8 +492,6 @@ private fun ChevronArrow(pointLeft: Boolean, modifier: Modifier, color: Color = 
 internal val WeekHeaders = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 internal val MonthNames = listOf("January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December")
-private val TodayPink = Color(0xFFE3B7B7)
-
 /** "YYYY-MM-DD" 문자열을 deltaDays만큼(음수면 이전) 이동한 날짜 문자열로 변환 — 월/연 경계도 처리. */
 private fun shiftDate(date: String, deltaDays: Int): String {
     val parts = date.split("-")
@@ -506,7 +502,7 @@ private fun shiftDate(date: String, deltaDays: Int): String {
     return "%04d-%02d-%02d".format(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
 }
 
-private fun monthCells(year: Int, month: Int): List<Int> {
+internal fun monthCells(year: Int, month: Int): List<Int> {
     val cal = Calendar.getInstance().apply { set(year, month, 1) }
     val firstDow = cal.get(Calendar.DAY_OF_WEEK) - 1
     val days = cal.getActualMaximum(Calendar.DAY_OF_MONTH)

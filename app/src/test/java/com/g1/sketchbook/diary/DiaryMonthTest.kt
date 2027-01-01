@@ -14,4 +14,7 @@ class DiaryMonthTest {
 
     @Test
     fun emptyMonthsPickTheFirstDay() = assertEquals("2026-11-01", dayToShow(emptySet(), 2026, 10, today))
+
+    @Test
+    fun picturesOfOtherMonthsAreIgnored() = assertEquals("2026-11-01", dayToShow(setOf("2026-12-04"), 2026, 10, today))
 }
