@@ -9,7 +9,8 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /** 물감 붓(과슈, 유화)의 질감 설정. 값은 모두 "폭 62px짜리 선"을 기준으로 정했고, 실제 폭에 맞춰 늘이고 줄인다.
- *  샘플과 같은 값이다(`docs/reviews/2027-01-01-paint-brushes.html`의 과슈 1, 유화 2). */
+ *  샘플과 같은 값이다(`docs/reviews/2027-01-01-paint-brushes.html`의 과슈 1, 유화 2).
+ *  과슈는 질감이 잘 보이도록 결과 입자를 더 키웠다. */
 internal enum class PaintLook(
     /** 붓털 한 가닥의 굵기. */
     val bristle: Float,
@@ -35,9 +36,11 @@ internal enum class PaintLook(
     val light: Float,
     /** 반짝임. */
     val gloss: Float,
+    /** 마른 물감 입자가 보송하게 비치는 정도(0~255 밝기). */
+    val chalk: Float,
 ) {
-    GOUACHE(5f, 3.5f, 10f, 1f, 0f, 0.06f, 0.09f, 0f, 0f, 0f, 0f, 0f),
-    OIL(10f, 6f, 26f, 26f, 0.10f, 0.16f, 0.05f, 0.16f, 3.4f, 5f, 0.13f, 0.45f),
+    GOUACHE(7f, 4.5f, 16f, 1f, 0f, 0.34f, 0.16f, 0.06f, 0.5f, 2.6f, 0.10f, 0f, 34f),
+    OIL(10f, 6f, 26f, 26f, 0.10f, 0.16f, 0.05f, 0.16f, 3.4f, 5f, 0.13f, 0.45f, 0f),
 }
 
 /** [PaintStroke]가 칠하는 그림판. 좌표는 캔버스 px, 색은 ARGB(알파를 곱하지 않은 값). */
@@ -323,9 +326,11 @@ internal class PaintStroke(
                 }
 
                 val shade = 1f + (tone - 0.5f) * look.tone + (blotch[cell] - 0.5f) * look.mottle
-                var cr = red * shade
-                var cg = green * shade
-                var cb = blue * shade
+                // 입자는 붓결이 옅은 곳에서 더 드러난다. 더하는 값이라 검은색에서도 보인다.
+                val dust = if (look.chalk > 0f) (grain[cell] - 0.45f) * (1.5f - tone) * look.chalk else 0f
+                var cr = red * shade + dust
+                var cg = green * shade + dust
+                var cb = blue * shade + dust
                 if (colored) {
                     val tint = mix(ra.hue, rb.hue, i, f, u)
                     cr += tint * 70f; cg += tint * 18f; cb -= tint * 75f
