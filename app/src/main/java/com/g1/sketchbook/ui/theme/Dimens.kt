@@ -29,15 +29,18 @@ object Dimens {
         val navBarPadding = 10.dp   // 하단 네비게이션 바 내부 여백(상하)
     }
 
-    /** 가로모드 3열 레이아웃(1열 네비게이션 · 2열 본문 · 3열 서브패널) 폭 설정 — `MainTabLayout`/
-     *  `MainTabPage`가 이 값들을 그대로 씀. 1열은 고정 폭(dp), 2·3열은 남은 공간을 나눠 갖는 비율
-     *  (weight)이라 절대 폭이 아니라 "2열:3열 = contentWeight:sidePanelWeight" 비율로 읽는다. */
+    /** 태블릿 가로 화면. 왼쪽 메뉴 말고는 화면 전체를 본문이 쓴다. */
     object Landscape {
-        val navWidth = 80.dp        // 1열(SideNavRail) 고정 폭
-        val contentWeight = 2f    // 2열(본문) 비율
-        val sidePanelWeight = 1f    // 3열(서브패널) 비율 — 이 값이 0이 되진 않게(레이아웃이 사라짐)
-        val dividerWidth = 0.5.dp     // 1↔2열, 2↔3열 사이 얇은 구분선 두께
-        val sidePanelTintAlpha = 0.2f // 3열 배경에 얹는 미세한 명암차(surfaceVariant 위에 이 알파로 덧칠)
+        val navWidth = 80.dp        // 왼쪽 메뉴(SideNavRail) 폭
+        val dividerWidth = 0.5.dp   // 메뉴와 본문 사이 구분선 두께
+        val sideMargin = 28.dp      // 본문 좌우 여백
+        val topMargin = 8.dp
+        val bottomMargin = 16.dp
+        val titleHeight = 64.dp     // 제목과 버튼이 함께 있는 한 줄의 높이
+        val titleSp = 40.sp
+        val settingsWidth = 600.dp  // 설정 본문의 최대 폭
+        val listCoverMinWidthLarge = 160.dp  // 목록 표지 한 칸의 최소 폭(크게: 1280dp 화면에서 한 줄에 여섯)
+        val listCoverMinWidthSmall = 110.dp
     }
 
     /** 온보딩 (Splash/Login) */
@@ -72,36 +75,13 @@ object Dimens {
         val cardRadius = 28.dp      // 카드 모서리 둥글기
     }
 
-    /** 일기달력 탭 (슬라이드 2, DiaryCalendarScreen / AiryCalendar) */
+    /** 일기 탭(DiaryCalendarScreen) */
     object Calendar {
-        val titleGap = 24.dp        // 연월 타이틀과 달력 그리드 사이 간격
-        val yearMonthSp = 35.sp     // "2026.01" 형식 연월 표기 글자 크기(연도/월 이름 분리 표기 대신 한 줄로 통합)
-        val weekdaySp = 26.sp       // 요일(Sun..Sat) 글자 크기
-        val daySp = 21.sp           // 날짜 숫자 크기
-        val arrowIconW = 10.dp      // 이전/다음 달 화살표 너비 — Icon 크기가 아니라 직접 그리는 화살표(Canvas)의 크기
-        val arrowIconH = 20.dp      // 이전/다음 달 화살표 높이
-        val editIcon = 24.dp        // 오늘 일기 편집(연필) 아이콘 크기 — 액션영역 아이콘 통일 기준(리스트 탭과 동일)
-        val todayDisc = 30.dp       // 오늘 핑크 원 지름
-        val summarySp = 16.sp       // 연월 타이틀 아래 "이번 달 N일 기록" 요약 글자 크기
-    }
-
-    /** 클린 달력 (슬라이드 3·4, CleanCalendarScreen). 세로는 원래대로 전체화면 포스터 느낌(달력만
-     *  꽉 채우다가 날짜를 탭하면 스케치로 전환) — 여백·글자가 크다. 가로는 좌측 썸네일 달력 열
-     *  (화면 폭의 42%)과 우측 스케치를 항상 같이 보여주므로(2026-08-26), 좁은 열 안에 표가 잘
-     *  들어가도록 landscape* 값들만 따로 훨씬 작게 뒀다. */
-    object CleanCalendar {
-        val sidePadding = 71.dp     // 좌우 여백 (세로)
-        val topPadding = 63.5.dp    // 상단 여백 (세로·가로 공통)
-        val bottomPadding = 45.dp   // 하단 여백 (세로)
-        val titleGap = 14.dp        // 타이틀과 표 사이 간격 (세로·가로 공통)
-        val yearSp = 26.sp          // 연도 글자 크기 (세로)
-        val monthSp = 78.sp         // 월 글자 크기 (세로)
-        val landscapeSidePadding = 12.dp
-        val landscapeTopPadding = 12.dp  // 세로용 topPadding(63.5dp)과 달리 가로는 썸네일을 최대한
-                                          // 키우려고 다른 여백들과 같은 12dp로 최소화(2026-08-29)
-        val landscapeBottomPadding = 12.dp
-        val landscapeYearSp = 14.sp
-        val landscapeMonthSp = 20.sp
+        val monthSp = 27.sp         // "7월" 글자 크기
+        val yearSp = 14.sp          // 그 옆 연도
+        val arrowIconW = 10.dp      // 이전/다음 화살표 너비 — Icon 크기가 아니라 직접 그리는 화살표(Canvas)의 크기
+        val arrowIconH = 20.dp      // 이전/다음 화살표 높이
+        val actionIcon = 24.dp      // 포스터 저장, 일기 그리기 아이콘
     }
 
     /** 캔버스/드로잉 (BrushView, 캔버스 화면들) */

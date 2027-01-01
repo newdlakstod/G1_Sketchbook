@@ -29,7 +29,7 @@ internal class PageDeck(
     private val repo: SketchbookRepository, private val bookId: String, start: Int, val count: Int, private val scope: CoroutineScope,
     private val view: () -> BrushView?,
     /** 저장된 페이지를 계정에 백업한다. 뒤에서 한 장씩 불린다. */
-    private val upload: ((Int, Bitmap) -> Unit)? = null,
+    private val upload: ((Int, Bitmap, turn: Int?) -> Unit)? = null,
     /** 지금 페이지를 떠나기 직전. 캔버스에는 아직 이 페이지의 그림이 있다. */
     private val onLeave: () -> Unit = {},
     /** 넘긴 페이지의 그림이 펼쳐졌다. */
@@ -38,7 +38,9 @@ internal class PageDeck(
     var page by mutableIntStateOf(start.coerceIn(0, count - 1)); private set
     /** 제스처로 넘기려 한 횟수. 쪽수 표시를 띄우는 데 쓴다. */
     var turns by mutableIntStateOf(0); private set
-    private val unsaved = ConcurrentHashMap<Int, Bitmap>()
+    /** 아직 파일에 못 쓴 그림과 그린 방향. */
+    private class Kept(val bmp: Bitmap?, val turn: Int?)
+    private val unsaved = ConcurrentHashMap<Int, Kept>()
     private val changed = ConcurrentHashMap.newKeySet<Int>()
     private val writing = AtomicInteger()
     private var loading: Job? = null
@@ -62,8 +64,8 @@ internal class PageDeck(
         page = p
         loading?.cancel()
         loading = scope.launch {
-            val bmp = unsaved[p] ?: withContext(Dispatchers.IO) { repo.loadPage(bookId, p) }
-            v.loadContent(bmp)
+            val kept = unsaved[p] ?: withContext(Dispatchers.IO) { Kept(repo.loadPage(bookId, p), repo.pageTurn(bookId, p)) }
+            v.loadContent(kept.bmp, kept.turn)
             v.slideIn(step)
             onShown()
         }
@@ -74,28 +76,29 @@ internal class PageDeck(
 
     private fun copyAndWrite() {
         val p = page
-        val bmp = view()?.exportContent() ?: return
-        unsaved[p] = bmp
+        val v = view() ?: return
+        val kept = Kept(v.exportContent() ?: return, v.drawnTurn)
+        unsaved[p] = kept
         val ticket = writer.ticket(key(p))
         writing.incrementAndGet()
         // 화면을 나가도 끝까지 저장한다.
         scope.launch(Dispatchers.IO + NonCancellable) {
-            try { writer.write(key(p), ticket) { write(p, bmp) } } finally { writing.decrementAndGet() }
+            try { writer.write(key(p), ticket) { write(p, kept) } } finally { writing.decrementAndGet() }
         }
         if (upload != null) uploader.request()
     }
 
-    private fun write(p: Int, bmp: Bitmap) {
-        repo.savePage(bookId, p, bmp)
+    private fun write(p: Int, kept: Kept) {
+        kept.bmp?.let { repo.savePage(bookId, p, it, kept.turn) }
         changed.add(p)
-        unsaved.remove(p, bmp)
+        unsaved.remove(p, kept)
     }
 
     private fun uploadChanged() {
         val send = upload ?: return
         scope.launch(Dispatchers.IO + NonCancellable) {
             uploads.exclusive {
-                for (p in changed.toList()) if (changed.remove(p)) repo.loadPage(bookId, p)?.let { send(p, it); it.recycle() }
+                for (p in changed.toList()) if (changed.remove(p)) repo.loadPage(bookId, p)?.let { send(p, it, repo.pageTurn(bookId, p)); it.recycle() }
             }
         }
     }
@@ -103,7 +106,7 @@ internal class PageDeck(
     /** 바뀐 그림이 모두 파일에 쓰일 때까지 기다린다(화면은 멈추지 않는다). 나가거나 파일을 읽는 화면을 열기 전에 부른다. */
     suspend fun settle() {
         saver.now()
-        withContext(Dispatchers.IO) { writer.exclusive { unsaved.toList().forEach { (p, bmp) -> write(p, bmp) } } }
+        withContext(Dispatchers.IO) { writer.exclusive { unsaved.toList().forEach { (p, kept) -> write(p, kept) } } }
     }
 
     /** 나가기 전: 저장을 마치고 밀린 백업을 시작한다. */
@@ -116,7 +119,7 @@ internal class PageDeck(
     fun reorder(order: List<Int>, move: () -> Unit) {
         saver.now()
         writer.exclusive {
-            unsaved.toList().forEach { (p, bmp) -> write(p, bmp) }
+            unsaved.toList().forEach { (p, kept) -> write(p, kept) }
             order.indices.forEach { writer.ticket(key(it)) }
             changed.clear()
             move()
@@ -125,7 +128,7 @@ internal class PageDeck(
         if (p == -1 || p == page) return
         page = p
         loading?.cancel()
-        view()?.loadContent(repo.loadPage(bookId, p))
+        view()?.loadContent(repo.loadPage(bookId, p), repo.pageTurn(bookId, p))
     }
 
     private companion object {

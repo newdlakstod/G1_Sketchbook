@@ -20,6 +20,7 @@ import android.view.MotionEvent
 import android.view.View
 import com.g1.sketchbook.ui.theme.Dimens
 import kotlin.math.atan2
+import com.g1.sketchbook.data.upright
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -251,6 +252,25 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         override fun write(from: IntArray, left: Int, top: Int, w: Int, h: Int) { strokeBmp?.setPixels(from, 0, w, left, top, w, h) }
     }
 
+    /** 지금 화면에서 종이를 시계 방향으로 90도씩 몇 번 돌려 보여 주는지. */
+    private var shownTurn = 0
+    /** 이 그림을 바로 세우려면 몇 번 돌려야 하는지. 빈 종이면 null이고, 처음 긋는 선이 그때 보이던 방향으로 정한다. */
+    var drawnTurn: Int? = null; private set
+    /** 지우기나 되돌리기로 빈 종이가 되기 전의 방향. */
+    private var lastTurn = 0
+    private fun recordTurn() { if (drawnTurn == null && !erasing) { drawnTurn = shownTurn; lastTurn = shownTurn } }
+    private fun afterUndoRedo() { drawnTurn = if (undo.isEmpty() && contentBlank()) null else drawnTurn ?: lastTurn }
+    private fun contentBlank(): Boolean {
+        val b = contentBmp ?: return true
+        val row = IntArray(cw * 64)
+        for (y in 0 until ch step 64) {
+            val n = min(64, ch - y)
+            b.getPixels(row, 0, cw, 0, y, cw, n)
+            for (i in 0 until cw * n) if (row[i] != 0) return false
+        }
+        return true
+    }
+
     private var strokeStarted = false
     /** 지금 선을 긋는 중인지. */
     val drawing: Boolean get() = strokeStarted
@@ -295,6 +315,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         // (a portrait page fills a landscape screen and vice-versa). Manual rotate adds on top.
         val autoQ = if ((width > height) != (cw > ch)) 1 else 0
         val q = (rotationQ + autoQ) % 4
+        shownTurn = q
         val rw = if (q % 2 == 0) cw else ch
         val rh = if (q % 2 == 0) ch else cw
         fitScale = min(width.toFloat() / rw, height.toFloat() / rh)
@@ -397,7 +418,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         }
     }
 
-    fun clearCanvas() { if (pageLoading) return; pushUndo(); redo.clear(); clearSelection(); content?.drawColor(0, PorterDuff.Mode.CLEAR); invalidate() }
+    fun clearCanvas() { if (pageLoading) return; pushUndo(); redo.clear(); clearSelection(); content?.drawColor(0, PorterDuff.Mode.CLEAR); drawnTurn = null; invalidate() }
 
     /** 라소로 선택된 영역의 내용만 지운다(툴바 "선택 지우기" 버튼) — 선택이 없으면 아무 것도 안 한다. */
     fun deleteLassoSelection() {
@@ -431,12 +452,12 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     fun undo() {
         val e = undo.removeLastOrNull() ?: return
         cropContent(e.rect)?.let { patch -> pushTo(redo, UndoEntry(patch, e.rect)) }
-        restore(e); invalidate(); onStrokeEnd?.invoke()
+        restore(e); afterUndoRedo(); invalidate(); onStrokeEnd?.invoke()
     }
     fun redo() {
         val e = redo.removeLastOrNull() ?: return
         cropContent(e.rect)?.let { patch -> pushTo(undo, UndoEntry(patch, e.rect)) }
-        restore(e); invalidate(); onStrokeEnd?.invoke()
+        restore(e); afterUndoRedo(); invalidate(); onStrokeEnd?.invoke()
     }
     /** Clears+redraws only [e]'s rect — a whole-canvas entry (rect = full canvas, from [pushUndo])
      *  still works, since clipping to the full canvas rect is a no-op. */
@@ -498,8 +519,10 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     /** 굵기 [size]가 지금 화면에서 보이는 지름(px). */
     fun onScreen(size: Float) = size * (if (erasing) EraserScale else scaleFor()) * fitScale * userScale
 
-    fun loadContent(saved: Bitmap?) {
+    /** [turn]은 저장할 때 같이 적어 둔 [drawnTurn]. 아직 그림이 없는 종이면 null. */
+    fun loadContent(saved: Bitmap?, turn: Int? = null) {
         pageLoading = false
+        drawnTurn = turn; lastTurn = turn ?: 0
         undo.clear(); redo.clear()
         clearSelection()
         baseStale = true
@@ -526,6 +549,10 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         contentBmp?.let { c.drawBitmap(it, 0f, 0f, paperBlend) }
         return out
     }
+
+    /** 내보낼 그림들. 그릴 때 보이던 방향으로 바로 세운다. */
+    fun uprightBitmap(): Bitmap? = exportBitmap()?.upright(drawnTurn)
+    fun uprightContent(): Bitmap? = exportContent()?.upright(drawnTurn)
 
     /** Just the strokes (no paper) — the right thing to persist for a page you'll reload into the editor. */
     fun exportContent(): Bitmap? = contentBmp?.copy(Bitmap.Config.ARGB_8888, false)
@@ -867,7 +894,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         val oc = Canvas(out)
         oc.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
         oc.save(); oc.clipPath(sp); oc.drawBitmap(cb, 0f, 0f, null); oc.restore()
-        return out
+        return out.upright(drawnTurn)
     }
 
     /** 선택 경로 안쪽 픽셀만 복사해 새 비트맵으로 떼어내고, 원본 캔버스에서는 그 자리를 지운다
@@ -1022,6 +1049,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     }
     private fun endStroke() {
         strokeStarted = false
+        recordTurn()
         if (fillMode) { floodFillAt(downX, downY); return }   // floodFillAt이 자체적으로 pushUndo/redo.clear/invalidate/onStrokeEnd 처리
         liveStroke?.let { it.finish(); compositePaint(); liveStroke = null }
         commitStrokeUndo()

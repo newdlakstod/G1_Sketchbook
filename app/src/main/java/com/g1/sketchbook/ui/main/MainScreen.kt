@@ -1,6 +1,5 @@
 package com.g1.sketchbook.ui.main
 
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -8,7 +7,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -17,7 +15,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,13 +24,11 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
@@ -61,7 +56,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,13 +83,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.g1.sketchbook.data.SessionStore
-import com.g1.sketchbook.readmode.ReadingPane
 import com.g1.sketchbook.sketchbook.Catalog
 import com.g1.sketchbook.sketchbook.DefaultSketchbookCoverColor
 import com.g1.sketchbook.sketchbook.HomeCoverShape
 import com.g1.sketchbook.sketchbook.Sketchbook
 import com.g1.sketchbook.sketchbook.SketchbookCover
-import com.g1.sketchbook.sketchbook.SketchbookCoverShape
 import com.g1.sketchbook.sketchbook.SketchbookRepository
 import com.g1.sketchbook.sketchbook.decodeCoverBitmap
 import com.g1.sketchbook.ui.LocalBookOpening
@@ -126,17 +118,17 @@ fun MainScreen(
     onRename: (String) -> Unit,
     onSetAvatarImage: (Bitmap) -> Unit,
     onOpenBook: (String) -> Unit,
-    /** 목록/공유 탭 3열 페이지 썸네일 더블탭 전용 — 그 페이지를 펼친 채로 바로 스케치 모드에 들어간다.
-     *  안 넘기면(프리뷰 등) 그냥 onOpenBook으로 대체(페이지 지정 없이 열림). */
-    onOpenBookAtPage: (String, Int) -> Unit = { id, _ -> onOpenBook(id) },
     /** 표지 수정 창의 "읽기" — 읽기모드로 바로 연다. */
     onReadBook: (String) -> Unit = {},
     onOpenDiary: (String) -> Unit,
-    /** 일기 달력에서 날짜를 탭했을 때 — 그날을 바로 연다. */
-    onOpenCalendarDay: (String) -> Unit = {},
-    onOpenCalendar: (Int, Int) -> Unit,
+    /** 일기 달력에서 고른 날, 고르기, 그날 크게 보기, 그달의 포스터 저장. */
+    pickedDay: String? = null,
+    onPickDay: (String) -> Unit = {},
+    onOpenDay: (String) -> Unit = {},
+    onOpenPoster: (Int, Int) -> Unit,
     previewBooks: List<Sketchbook>? = null,
     previewDiaryDates: Set<String>? = null,
+    previewDiaryPicture: Bitmap? = null,
 ) {
     val content: @Composable () -> Unit = {
         when (tab) {
@@ -150,20 +142,23 @@ fun MainScreen(
                 previewBooks = previewBooks,
             )
             1 -> com.g1.sketchbook.sketchbook.SketchbookTab(
-                nickname = nickname, myUid = myUid, onOpenBook = onOpenBook, onOpenBookAtPage = onOpenBookAtPage, onReadBook = onReadBook,
+                nickname = nickname, myUid = myUid, onOpenBook = onOpenBook, onReadBook = onReadBook,
                 syncGeneration = syncGeneration,
                 previewBooks = previewBooks,
             )
             2 -> com.g1.sketchbook.sketchbook.SketchbookTab(
-                nickname = nickname, myUid = myUid, onOpenBook = onOpenBook, onOpenBookAtPage = onOpenBookAtPage, onReadBook = onReadBook,
+                nickname = nickname, myUid = myUid, onOpenBook = onOpenBook, onReadBook = onReadBook,
                 initialShowShared = true, syncGeneration = syncGeneration,
                 previewBooks = previewBooks,
             )
             3 -> com.g1.sketchbook.diary.DiaryCalendarScreen(
                 onOpenDiary = onOpenDiary,
-                onOpenDay = onOpenCalendarDay,
-                onOpenCalendar = onOpenCalendar,
+                day = pickedDay,
+                onPickDay = onPickDay,
+                onOpenDay = onOpenDay,
+                onOpenPoster = onOpenPoster,
                 previewMarkedDates = previewDiaryDates,
+                previewPicture = previewDiaryPicture,
                 syncGeneration = syncGeneration,
             )
             else -> SettingsTab(nickname, avatarVersion, theme, onTheme, onSignOut, onRename, onSetAvatarImage, syncProblem, syncing, onSync)
@@ -200,12 +195,6 @@ private fun HomeTab(
     var editing by remember { mutableStateOf<Sketchbook?>(null) }
     var pendingDelete by remember { mutableStateOf<Sketchbook?>(null) }
     var creating by remember { mutableStateOf(false) }
-    // 가로모드 전용: 2열은 읽기모드(선택한 표지를 그 자리에서 페이지 넘겨 봄), 3열은 표지리스트
-    // (탭해서 2열의 읽기 대상을 바꿈) — 세로모드(휴대폰)는 기존 캐러셀 그대로 유지한다(2026-08-29).
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    var selectedBookId by rememberSaveable { mutableStateOf<String?>(null) }
-    val selectedBook = books.firstOrNull { it.id == selectedBookId } ?: books.firstOrNull()
-    var selectedReadPage by remember(selectedBook?.id) { mutableStateOf(0) }
     MainTabPage(
         title = "Draw your time",
         contentSidePadding = 0.dp,
@@ -219,15 +208,8 @@ private fun HomeTab(
                     tint = if (showShared) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        sidePanel = {
-            CoverListPanel(
-                books, selectedBook?.id, repo,
-                onSelect = { selectedBookId = it.id },
-                onLongPress = { editing = it },
-            )
-        },
     ) {
-        // 홈 캐러셀/읽기 패널은 공통 헤더 여백과 달리 화면 양쪽 끝까지 사용한다.
+        // 홈 캐러셀은 공통 헤더 여백과 달리 화면 양쪽 끝까지 사용한다.
         Box(Modifier.fillMaxSize()) {
             if (books.isEmpty()) {
                 Column(Modifier.align(Alignment.Center).padding(horizontal = Dimens.Screen.sideMargin),
@@ -239,45 +221,6 @@ private fun HomeTab(
                     Spacer(Modifier.height(12.dp))
                     androidx.compose.material3.Button(onClick = { if (showShared) onGoToShareTab() else creating = true }) {
                         Text(if (showShared) "만들거나 참여하기" else "스케치북 만들기")
-                    }
-                }
-            } else if (landscape) {
-                val book = selectedBook
-                if (book != null) {
-                    // PageCurl(GLSurfaceView 기반)은 fillMaxSize를 줘도 페이지 비율을 유지한 채
-                    // 내부에서 알아서 레터박스를 둔다 — 라운드 코너를 바깥(꽉 찬) 상자에 주면 종이
-                    // 자체는 네모난 채로 그 안 여백에 떠 있는 것처럼 보였다(2026-08-29). 책 비율에
-                    // 맞는 크기로 직접 감싸서 라운드 코너가 종이 가장자리에 딱 맞게 한다. 여백 색은
-                    // 종이 톤을 흉내내려고 몇 번 시도했었는데(고정 베이지 → 텍스처 평균색), 질감 없는
-                    // 단색은 실제 텍스처 있는 종이 옆에서 아무리 색을 맞춰도 이음새가 보였다 — 홈 탭이
-                    // 원래 쓰는 배경색을 그대로 써서 "종이처럼 보이게" 흉내내지 않고 그냥 이 패널의
-                    // 나머지 부분(3열 등)과 자연스럽게 이어지는 UI 배경으로 두기로 함(재요청).
-                    androidx.compose.foundation.layout.BoxWithConstraints(
-                        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center,
-                    ) {
-                        // 이 블록은 항상 landscape일 때만 그려지고, PageCurl은 landscape에서 항상
-                        // 좌우 두 쪽(TwoPageSpread)으로 그려서 실제 표시 비율이 페이지 하나의 2배로
-                        // 넓다 — 여기서 상자를 페이지 1장 비율로만 잡으면 PageCurl이 그 안에서 또
-                        // 한 번 축소해 레터박스가 이중으로 생겼다(2026-08-29, "두 쪽으로 보여야지").
-                        val ratio = book.size.ratio * 2f
-                        val w = if (maxWidth / ratio <= maxHeight) maxWidth else maxHeight * ratio
-                        val h = w / ratio
-                        ReadingPane(
-                            repo, book, selectedReadPage, onPageChanged = { selectedReadPage = it },
-                            modifier = Modifier.width(w).height(h).clip(RoundedCornerShape(16.dp)),
-                        )
-                    }
-                    // 3열 표지리스트를 탭하면 여기서 읽을 뿐 — 그리기는 이 별도 버튼으로만 들어간다
-                    // (탭=읽기, 그리기 진입은 명시적 버튼으로 분리하기로 결정, 2026-08-29). 텍스트 없이
-                    // 아이콘만(2026-08-29, 재요청).
-                    Box(
-                        Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                            .bounceClick { onOpenBook(book.id) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Filled.Edit, "그리기", tint = MaterialTheme.colorScheme.onPrimary)
                     }
                 }
             } else {
@@ -338,52 +281,6 @@ private fun HomeTab(
             onDelete = { editing = null; pendingDelete = current },
             onRead = { editing = null; onReadBook(current.id) },
         )
-    }
-}
-
-/** 가로모드 홈 화면 3열(서브패널) 전용 표지리스트 — 표지를 크게 세로로 나열해 아래로 스크롤하는
- *  방식(2026-08-29, 처음엔 작은 썸네일+옆에 제목이었는데 "표지는 크게, 제목/주석은 표지 아래로"
- *  요청으로 다시 그림). 탭하면 2열의 읽기 대상을 바꾸고(선택 표시는 굵은 테두리), 길게 누르면 표지
- *  수정 다이얼로그가 뜬다(캐러셀의 long-press와 동일 동작). 세로모드는 여전히 [HomeCarousel]을 쓴다. */
-@Composable
-private fun CoverListPanel(
-    books: List<Sketchbook>, selectedId: String?, repo: SketchbookRepository?,
-    onSelect: (Sketchbook) -> Unit, onLongPress: (Sketchbook) -> Unit,
-) {
-    if (books.isEmpty()) return
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(22.dp)) {
-        itemsIndexed(books, key = { _, b -> b.id }) { _, book ->
-            val selected = book.id == selectedId
-            var cover by remember(book.id, book.coverVersion) { mutableStateOf<Bitmap?>(null) }
-            LaunchedEffect(book.id, book.coverVersion, repo) { cover = withContext(Dispatchers.IO) { repo?.loadCoverThumb(book.id) } }
-            val stackColor = if (cover != null) Color.Black else (book.coverColor?.let { Color(it) } ?: DefaultSketchbookCoverColor)
-            Column(Modifier.fillMaxWidth().bounceClick(onLongClick = { onLongPress(book) }) { onSelect(book) }) {
-                Box(
-                    Modifier.fillMaxWidth().aspectRatio(Dimens.Home.coverRatio)
-                        .clip(SketchbookCoverShape)
-                        .border(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, SketchbookCoverShape),
-                ) {
-                    SketchbookCover(
-                        modifier = Modifier.fillMaxSize(),
-                        coverColor = stackColor,
-                        coverImage = cover?.let { androidx.compose.ui.graphics.painter.BitmapPainter(it.asImageBitmap()) },
-                    ) {}
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    book.name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(2.dp))
-                val bgLabel = Catalog.backgrounds.firstOrNull { it.key == book.bgKey }?.label ?: book.bgKey
-                Text(
-                    "${book.dateLabel} · ${book.size.label} · $bgLabel",
-                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
     }
 }
 
@@ -557,11 +454,11 @@ private fun SettingsTab(nickname: String, avatarVersion: Int, theme: ThemeMode, 
             bmp?.let(onSetAvatarImage)
         }
     }
-    // 가로모드 3열(서브패널)은 이 탭에선 내용 없이 레이아웃만 — sidePanel 생략(기본값 null).
     MainTabPage(
         title = "Setting",
         modifier = Modifier.verticalScroll(rememberScrollState()),
         contentFillsRemaining = false,
+        landscapeMaxWidth = Dimens.Landscape.settingsWidth,
         actions = {
             // 화면 테마 — 라이트/다크 토글 스위치(시안처럼). "시스템" 값이면 지금 실제로 보이는
             // 쪽(라이트/다크)을 스위치 상태로 보여주되, 건드리는 순간부터는 명시적 라이트/다크로

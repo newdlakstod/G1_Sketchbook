@@ -242,7 +242,7 @@ private fun BrushCanvasPreview() {
         if (showDownloadSheet) {
             // 실제 저장 창(SketchbookScreens.kt)을 그대로 재사용 — 저장은 하지 않고 닫기만 한다.
             com.g1.sketchbook.sketchbook.SketchbookDownloadSheet(
-                "preview", loadPlain = { view?.exportBitmap() }, loadTransparent = { view?.exportContent() },
+                "preview", loadPlain = { view?.uprightBitmap() }, loadTransparent = { view?.uprightContent() },
                 onDismiss = { showDownloadSheet = false },
                 previewMode = true,
             )

@@ -36,11 +36,11 @@ data class RootState(
     val openBookId: String? = null, // when set, a sketchbook canvas is shown full-screen
     /** [openBookId]가 열릴 때 처음 보여줄 페이지 — 목록 탭 3열 페이지 썸네일을 더블탭해서 특정
      *  페이지로 바로 들어갈 때만 값을 쓴다. null이면 마지막으로 보던 페이지. */
-    val openBookPage: Int? = null,
     val readingBookId: String? = null, // when set, read mode for this sketchbook is full-screen
     val openDiaryDate: String? = null, // when set, the diary editor for this date is full-screen
-    val cleanCalendar: Pair<Int, Int>? = null, // (year, month) → full-screen clean calendar (slides 3/4)
-    val calendarDate: String? = null, // 달력에서 날짜를 바로 탭해 들어왔을 때 처음 보여줄 날(yyyy-MM-dd)
+    val posterMonth: Pair<Int, Int>? = null, // (year, month) → 달력 포스터 저장 화면
+    val openDay: String? = null, // 하루 보기에 펼친 날(yyyy-MM-dd)
+    val pickedDay: String? = null, // 일기 탭 달력에서 마지막으로 고른 날 — 다른 화면에 다녀와도 그대로 둔다
     val uid: String? = null,        // Firebase uid, needed for shared sketchbooks
     /** Bumped after every successful background sync — HomeTab/SketchbookTab watch this to
      *  know when to re-read from disk (reconcileBackup writes files directly, bypassing
@@ -158,20 +158,19 @@ class RootViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectTab(i: Int) { _state.value = _state.value.copy(tab = i) }
-    fun openBook(id: String) { _state.value = _state.value.copy(openBookId = id, openBookPage = null) }
+    fun openBook(id: String) { _state.value = _state.value.copy(openBookId = id) }
     fun openReader(id: String) { _state.value = _state.value.copy(readingBookId = id) }
     fun closeReader() { _state.value = _state.value.copy(readingBookId = null) }
     /** 목록 탭 3열 페이지 썸네일 더블탭 전용 — 그 페이지를 바로 펼친 채로 스케치 모드에 들어간다. */
-    fun openBookAtPage(id: String, page: Int) { _state.value = _state.value.copy(openBookId = id, openBookPage = page) }
-    fun closeBook() { _state.value = _state.value.copy(openBookId = null, openBookPage = null) }
+    fun closeBook() { _state.value = _state.value.copy(openBookId = null) }
     fun openDiary(date: String) { _state.value = _state.value.copy(openDiaryDate = date) }
     fun closeDiary() { _state.value = _state.value.copy(openDiaryDate = null) }
-    fun openCleanCalendar(year: Int, month: Int) { _state.value = _state.value.copy(cleanCalendar = year to month, calendarDate = null) }
-    fun openCalendarDay(date: String) {
-        val (y, m) = date.split("-").map { it.toInt() }
-        _state.value = _state.value.copy(cleanCalendar = y to m - 1, calendarDate = date)
-    }
-    fun closeCleanCalendar() { _state.value = _state.value.copy(cleanCalendar = null, calendarDate = null) }
+    fun openPoster(year: Int, month: Int) { _state.value = _state.value.copy(posterMonth = year to month) }
+    fun closePoster() { _state.value = _state.value.copy(posterMonth = null) }
+    fun pickDay(date: String) { _state.value = _state.value.copy(pickedDay = date) }
+    /** 하루 보기를 열거나 다른 날로 넘긴다. 달력에서도 그날이 골라져 있게 한다. */
+    fun openDay(date: String) { _state.value = _state.value.copy(openDay = date, pickedDay = date) }
+    fun closeDay() { _state.value = _state.value.copy(openDay = null) }
 
     fun setTheme(mode: ThemeMode) {
         graph.sessionStore.themeMode = mode.name.lowercase()

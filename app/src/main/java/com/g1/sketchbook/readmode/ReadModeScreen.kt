@@ -89,9 +89,7 @@ fun ReadBookScreen(bookId: String, onBack: () -> Unit) {
     )
 }
 
-/** 페이지 커얼 뷰어의 공통 핵심 — 전체화면 모달([ReadModeScreen])과 홈 화면 가로모드의 읽기 패널
- *  (MainScreen.kt의 HomeReadingPane) 양쪽이 공유한다. 뒤로가기/닫기 버튼/제스처 제외 영역처럼
- *  "전체화면 모달"에만 해당하는 것은 여기 없고 호출부가 각자 갖춘다. */
+/** 페이지 커얼 뷰어. 뒤로가기와 닫기 버튼은 [ReadModeScreen]이 갖춘다. */
 @Composable
 fun ReadingPane(
     /** null이면(프리뷰 등 실제 저장소가 없는 상황) 정적 종이 이미지로 대신 그린다 — 아래 참고. */

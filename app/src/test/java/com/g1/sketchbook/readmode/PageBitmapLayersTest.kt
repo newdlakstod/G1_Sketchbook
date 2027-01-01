@@ -19,4 +19,10 @@ class PageBitmapLayersTest {
             pageBitmapLayers(hasContent = false),
         )
     }
+
+    @Test
+    fun sidewaysDrawingKeepsItsShapeInsideThePage() {
+        org.junit.Assert.assertArrayEquals(intArrayOf(0, 75, 100, 125), contentPlace(200, 100, 100, 200))
+        org.junit.Assert.assertArrayEquals(intArrayOf(0, 0, 100, 200), contentPlace(100, 210, 100, 200))
+    }
 }

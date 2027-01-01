@@ -90,6 +90,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.lifecycle.compose.LifecycleStartEffect
+import com.g1.sketchbook.data.readTurn
+import com.g1.sketchbook.data.turnMark
+import com.g1.sketchbook.data.upright
 import com.g1.sketchbook.brush.BrushControls
 import com.g1.sketchbook.brush.BrushType
 import com.g1.sketchbook.brush.BrushView
@@ -202,7 +205,7 @@ fun SharedBookScreen(
     var toolbarCollapsed by remember { mutableStateOf(false) }
     // 고른 붓·지우개를 한 번 더 누르면 열리는 붓 종류 창. 그리기 시작하면 닫힌다.
     var brushPanelOpen by remember { mutableStateOf(false) }
-    var toolbarDock by remember { mutableStateOf(com.g1.sketchbook.brush.ToolbarDock.TOP) }
+    var toolbarDock by com.g1.sketchbook.brush.rememberToolbarPlace(session, "share", null)
     var toolbarDragPx by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     // 버튼바 도킹 판정에 쓰는, 버튼바가 떠 있는 BoxWithConstraints(캔버스 영역)의 화면(루트) 좌표 —
     // DragHandle이 손을 뗀 절대 위치를 이 컨테이너 기준 상대 좌표로 바꾸는 데 필요하다.
@@ -251,7 +254,7 @@ fun SharedBookScreen(
     // 뷰어가 고른 투명도로 내 캔버스 위에 겹쳐 보여준다. host 본인 화면엔 표시하지 않는다.
     val hostSlot = others.firstOrNull { it.uid == host }
     val teacherOverlayBmp = if (!isHost && teacherMode && hostSlot != null && hostSlot.currentPage == page) {
-        participantBitmap(hostSlot, page)
+        participantBitmap(hostSlot, page, upright = false)
     } else null
     LaunchedEffect(view, teacherOverlayBmp, teacherOverlayOpacity) {
         view?.teacherOverlay = teacherOverlayBmp
@@ -261,11 +264,12 @@ fun SharedBookScreen(
     val sending = remember { java.util.concurrent.atomic.AtomicInteger() }
     fun sendMine() {
         val b = view?.exportBitmap() ?: return
+        val turn = view?.drawnTurn
         val pg = deck.page
         val ticket = snapshotWriter.ticket("$pg")
         sending.incrementAndGet()
         scope.launch(Dispatchers.Default + kotlinx.coroutines.NonCancellable) {
-            try { snapshotWriter.write("$pg", ticket) { share.pushSnapshot(code, myUid, pg, encodeSnapshot(b)) } } finally { sending.decrementAndGet() }
+            try { snapshotWriter.write("$pg", ticket) { share.pushSnapshot(code, myUid, pg, encodeSnapshot(b, turn)) } } finally { sending.decrementAndGet() }
         }
     }
     // 선마다 보내면 그림 사본이 쌓이므로 손이 잠깐 쉴 때 한 번에 보낸다.
@@ -360,7 +364,7 @@ fun SharedBookScreen(
                                 BrushView(ctx).also { v ->
                                     v.paper = BitmapFactory.decodeResource(ctx.resources, bgDrawable(book.bgKey))
                                     v.initCanvas(cw, ch)
-                                    v.loadContent(sbRepo.loadPage(book.id, deck.page))
+                                    v.loadContent(sbRepo.loadPage(book.id, deck.page), sbRepo.pageTurn(book.id, deck.page))
                                     view = v
                                 }
                             },
@@ -544,7 +548,7 @@ fun SharedBookScreen(
     if (inviteOpen) InviteDialog(book.name, code, onDismiss = { inviteOpen = false })
     if (showDownloadSheet) {
         com.g1.sketchbook.sketchbook.SketchbookDownloadSheet(
-            "sketchbook_${book.id}_p${page}", loadPlain = { view?.exportBitmap() }, loadTransparent = { view?.exportContent() },
+            "sketchbook_${book.id}_p${page}", loadPlain = { view?.uprightBitmap() }, loadTransparent = { view?.uprightContent() },
             onDismiss = { showDownloadSheet = false },
         )
     }
@@ -745,11 +749,11 @@ internal fun PaneFrame(
  *  data actually changes. Others' panes are plain images (no BrushView), so unlike `mine` they
  *  don't need movableContentOf: moving between grid/maximize layouts is cheap to just re-render. */
 @Composable
-private fun participantBitmap(slot: ShareRepository.Slot?, page: Int): Bitmap? {
+private fun participantBitmap(slot: ShareRepository.Slot?, page: Int, upright: Boolean = true): Bitmap? {
     var bmp by remember(slot?.uid, page) { mutableStateOf<Bitmap?>(null) }
     val b64 = slot?.snapshots?.get(page)
     LaunchedEffect(b64) {
-        bmp = if (b64 == null) null else withContext(Dispatchers.Default) { decodeSnapshot(b64) }
+        bmp = if (b64 == null) null else withContext(Dispatchers.Default) { decodeSnapshot(b64, upright) }
     }
     return bmp
 }
@@ -918,18 +922,20 @@ private fun GridCell(slot: ShareRepository.Slot?, code: String, modifier: Modifi
 // 2026-08-23: maxSide 700/quality 70이었을 때 상대방 화면이 눈에 띄게 흐릿하다는 피드백으로 상향
 // (A4 캔버스 기준 원본 장변이 ~2300px라 700은 거의 1/3까지 줄던 것) — 스트로크마다 쏘는 스냅샷이라
 // 페이로드가 너무 커지지 않는 선(스케치는 대부분 단색 배경이라 JPEG 압축이 잘 먹음)에서 올렸다.
-private fun encodeSnapshot(src: Bitmap): String {
+private fun encodeSnapshot(src: Bitmap, turn: Int?): String {
     val maxSide = 1400
     val s = min(1f, maxSide.toFloat() / max(src.width, src.height))
     val bmp = if (s < 1f) Bitmap.createScaledBitmap(src, (src.width * s).toInt(), (src.height * s).toInt(), true) else src
     val out = ByteArrayOutputStream()
     bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
+    out.write(turnMark(turn))
     return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
 }
 
-private fun decodeSnapshot(b64: String): Bitmap? = runCatching {
+/** [upright]면 그린 사람이 보던 방향으로 세운다. 내 종이 위에 겹쳐 볼 때는 돌리지 않는다. */
+private fun decodeSnapshot(b64: String, upright: Boolean): Bitmap? = runCatching {
     val bytes = Base64.decode(b64, Base64.NO_WRAP)
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { if (upright) it.upright(readTurn(bytes)) else it }
 }.getOrNull()
 
 /** Downsampled decode for [PartnerPageCell] thumbnails — the page picker can decode up to
@@ -941,5 +947,5 @@ private fun decodeSnapshotThumb(b64: String, reqPx: Int = 200): Bitmap? = runCat
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     var sample = 1
     while (bounds.outWidth / (sample * 2) >= reqPx) sample *= 2
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.upright(readTurn(bytes))
 }.getOrNull()

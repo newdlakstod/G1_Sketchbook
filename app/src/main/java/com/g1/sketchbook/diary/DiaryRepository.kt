@@ -7,6 +7,9 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import com.g1.sketchbook.R
+import com.g1.sketchbook.data.readTurn
+import com.g1.sketchbook.data.turnMark
+import com.g1.sketchbook.data.upright
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -126,6 +129,10 @@ class DiaryRepository(context: Context, uid: String? = null) {
     fun hasEntry(date: String) = file(date).exists()
     fun hasContent(date: String) = contentFile(date).exists()
 
+    /** 그린 방향([readTurn]). 일기가 없으면 null. */
+    fun turn(date: String): Int? = file(date).takeIf { it.exists() }?.let { readTurn(it) }
+
+    /** 그린 그대로의(돌리지 않은) 그림. 그리기 화면과 백업이 쓴다. */
     fun load(date: String): Bitmap? =
         file(date).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) }
 
@@ -133,10 +140,12 @@ class DiaryRepository(context: Context, uid: String? = null) {
         contentFile(date).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) }
 
     /** 종이 없이 그림만 있는 투명한 이미지를 긴 변 [maxSide] 이하로 줄여 읽는다. */
-    fun loadContentSampled(date: String, maxSide: Int): Bitmap? = decodeSampled(contentFile(date), maxSide)
+    fun loadContentSampled(date: String, maxSide: Int): Bitmap? = decodeSampled(contentFile(date), maxSide)?.upright(readTurn(contentFile(date)))
 
-    /** 상세/달력 표시 전용. 원본 파일과 mtime은 건드리지 않는다. */
-    fun loadDisplay(date: String, maxSide: Int = 1800): Bitmap? {
+    /** 상세/달력 표시와 저장용. 그린 방향대로 바로 세운다. 원본 파일과 mtime은 건드리지 않는다. */
+    fun loadDisplay(date: String, maxSide: Int = 1800): Bitmap? = loadStored(date, maxSide)?.upright(turn(date))
+
+    private fun loadStored(date: String, maxSide: Int): Bitmap? {
         val stored = decodeSampled(file(date), maxSide) ?: return null
         val width = stored.width
         val height = stored.height
@@ -177,19 +186,19 @@ class DiaryRepository(context: Context, uid: String? = null) {
         return thumb
     }
 
-    fun save(date: String, bmp: Bitmap) {
-        writePng(file(date), bmp)
+    fun save(date: String, bmp: Bitmap, turn: Int?) {
+        writePng(file(date), bmp, turn)
     }
 
-    fun saveContent(date: String, bmp: Bitmap) {
-        writePng(contentFile(date), bmp)
+    fun saveContent(date: String, bmp: Bitmap, turn: Int?) {
+        writePng(contentFile(date), bmp, turn)
     }
 
     /** 다 쓴 뒤 이름을 바꿔 끼운다 — 쓰는 도중에 다시 열거나 앱이 꺼져도 반쯤 쓰인 그림을 읽지 않는다. */
-    private fun writePng(target: File, bmp: Bitmap) {
+    private fun writePng(target: File, bmp: Bitmap, turn: Int?) {
         val tmp = File(dir, "${target.name}.${System.nanoTime()}.tmp")
         val saved = runCatching {
-            FileOutputStream(tmp).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } && tmp.renameTo(target)
+            FileOutputStream(tmp).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out).also { out.write(turnMark(turn)) } } && tmp.renameTo(target)
         }.getOrDefault(false)
         if (!saved) {   // 저장 공간 부족 등 — 이전 파일은 그대로 남는다.
             tmp.delete()
@@ -203,6 +212,9 @@ class DiaryRepository(context: Context, uid: String? = null) {
      *  안 올라간 일기"를 찾을 때 쓴다(달력 UI는 안 씀, 그건 월 단위로 하루씩 hasEntry로 확인). */
     fun listDates(): List<String> = dir.listFiles()
         ?.mapNotNull { diaryDateFromCompositeFile(it.name) } ?: emptyList()
+
+    /** 그림이 바뀌면 달라지는 이름. 읽어 둔 그림을 다시 쓸지 정하는 데 쓴다. */
+    fun stamp(date: String): String = file(date).let { "${it.path}@${it.lastModified()}@${it.length()}" }
 
     /** 해당 날짜 파일이 마지막으로 저장된 시각 — 파일시스템 mtime. 항목이 없으면 0. */
     fun updatedAt(date: String): Long = file(date).lastModified()

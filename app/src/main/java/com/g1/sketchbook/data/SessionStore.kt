@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.g1.sketchbook.brush.BrushType
+import com.g1.sketchbook.brush.ToolbarDock
 import com.g1.sketchbook.brush.GestureAction
 import com.g1.sketchbook.brush.GestureFingers
 import com.g1.sketchbook.brush.GestureMotion
@@ -110,6 +111,11 @@ class SessionStore(context: Context, uid: String? = null) {
         get() = prefs.getLong(KEY_BRUSH_COLOR, DefaultFavorites[0])
         set(value) = prefs.edit().putLong(KEY_BRUSH_COLOR, value).apply()
 
+    /** 손으로 옮겨 둔 버튼바 자리. [screen]은 어느 화면의 어느 방향인지. 옮긴 적이 없으면 null. 이 기기에만 둔다. */
+    fun toolbarDock(screen: String): ToolbarDock? =
+        prefs.getString(KEY_TOOLBAR_DOCK + screen, null)?.let { runCatching { ToolbarDock.valueOf(it) }.getOrNull() }
+    fun setToolbarDock(screen: String, dock: ToolbarDock) = prefs.edit().putString(KEY_TOOLBAR_DOCK + screen, dock.name).apply()
+
     /** 마지막으로 쓰던 붓. 일기, 개인 스케치북, 공유 스케치북이 같이 쓴다. 이 기기에만 둔다. */
     var lastBrush: BrushType
         get() = prefs.getString(KEY_LAST_BRUSH, null)?.let { runCatching { BrushType.valueOf(it) }.getOrNull() } ?: BrushType.PEN
@@ -171,6 +177,7 @@ class SessionStore(context: Context, uid: String? = null) {
         private const val KEY_ERASER_BLUR = "eraser_blur"
         private const val KEY_SETTINGS_SYNCED_AT = "settings_synced_at"
         private const val KEY_SETTINGS_SYNCED_MARK = "settings_synced_mark"
+        private const val KEY_TOOLBAR_DOCK = "toolbar_dock_"
         private const val KEY_LAST_BRUSH = "last_brush"
         private const val KEY_LIBRARIES = "color_libraries"
         private const val KEY_ACTIVE_LIBRARIES = "active_color_libraries"

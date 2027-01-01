@@ -257,6 +257,6 @@ fun renderBookPage(ctx: Context, repo: SketchbookRepository, book: Sketchbook, l
         c.drawBitmap(paper, m, paint)
     }
     val page = repo.lastPage(book.id).coerceIn(0, (book.pageCount - 1).coerceAtLeast(0))
-    repo.loadPageThumb(book.id, page, 700)?.let { c.drawBitmap(it, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), paint) }
+    repo.loadPageThumb(book.id, page, 700, upright = false)?.let { c.drawBitmap(it, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), paint) }
     return out
 }

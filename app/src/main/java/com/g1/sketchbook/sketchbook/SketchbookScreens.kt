@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -52,7 +51,6 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HideImage
 import androidx.compose.material.icons.filled.Menu
@@ -230,7 +228,6 @@ fun SketchbookTab(
     myUid: String,
     syncGeneration: Int = 0,
     onOpenBook: (String) -> Unit,
-    onOpenBookAtPage: (String, Int) -> Unit = { id, _ -> onOpenBook(id) },
     onReadBook: (String) -> Unit = {},
     initialShowShared: Boolean = false,
     openWizardAs: WType? = null,
@@ -267,7 +264,6 @@ fun SketchbookTab(
         onNewShared = { wizardType = WType.SHARED_NEW; creating = true },
         onJoinShared = { wizardType = WType.SHARED_JOIN; creating = true },
         onOpen = { onOpenBook(it.id) },
-        onOpenAtPage = { b, p -> onOpenBookAtPage(b.id, p) },
         onRead = { onReadBook(it.id) },
         onDelete = { repo?.let { r -> deleteSynced(scope, r, backup, myUid, it.id) }; refresh++ },
         onToggleFav = { repo?.let { r -> toggleFavSynced(scope, r, backup, myUid, it.id) }; refresh++ },
@@ -490,8 +486,6 @@ private fun SketchbookListScreen(
     onNewShared: () -> Unit = {},
     onJoinShared: () -> Unit = {},
     onOpen: (Sketchbook) -> Unit,
-    /** 3열 페이지 썸네일 더블탭 전용 — 넘겨준 페이지를 펼친 채로 바로 스케치 모드에 들어간다. */
-    onOpenAtPage: (Sketchbook, Int) -> Unit = { b, _ -> onOpen(b) },
     onRead: (Sketchbook) -> Unit = {},
     onDelete: (Sketchbook) -> Unit,
     onToggleFav: (Sketchbook) -> Unit,
@@ -504,22 +498,10 @@ private fun SketchbookListScreen(
     val showShared = initialShowShared
     var largeCovers by remember { mutableStateOf(session.largeCovers) }
     var columnMenuOpen by remember { mutableStateOf(false) }
-    // 가로모드 3열(서브패널) 전용 — 2열 그리드에서 탭한 책의 페이지 썸네일을 보여준다. 세로모드에선
-    // 안 쓰임(MainTabPage가 landscape가 아니면 sidePanel 자체를 그리지 않음).
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    var selectedId by remember { mutableStateOf<String?>(null) }
     val shown = books.filter { it.shared == showShared }
-    val selectedBook = shown.firstOrNull { it.id == selectedId }
     com.g1.sketchbook.ui.main.MainTabPage(
         title = if (showShared) "Draw together" else "Sketchbook list",
-        sidePanel = {
-            PageThumbnailPanel(
-                repo = repo, book = selectedBook,
-                onOpen = { selectedBook?.let(onOpen) },
-                onOpenPage = { p -> selectedBook?.let { onOpenAtPage(it, p) } },
-                onEdit = { selectedBook?.let { editing = it } },
-            )
-        },
         actions = {
             if (showShared) {
                 IconButton(onClick = onNewShared) { Icon(IconNewNoteLine, "공유 스케치북 만들기") }
@@ -550,7 +532,10 @@ private fun SketchbookListScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(if (largeCovers) Dimens.Home.listCoverMinWidthLarge else Dimens.Home.listCoverMinWidthSmall),
+                    columns = GridCells.Adaptive(
+                        if (landscape) { if (largeCovers) Dimens.Landscape.listCoverMinWidthLarge else Dimens.Landscape.listCoverMinWidthSmall }
+                        else { if (largeCovers) Dimens.Home.listCoverMinWidthLarge else Dimens.Home.listCoverMinWidthSmall },
+                    ),
                     modifier = Modifier.fillMaxSize(),
                     // 그리드에 여백이 없으면 가장자리 칸의 표지 그림자(shadow(12.dp, clip=false))가
                     // 스크롤 뷰포트 경계에서 그대로 잘렸다 — 그림자가 번질 여유를 사방에 준다(2026-08-27,
@@ -560,14 +545,7 @@ private fun SketchbookListScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     gridItems(shown, key = { it.id }) { b ->
-                        // 가로모드: 탭 = 3열에 미리보기 선택, 이미 선택된 표지를 다시 탭하거나 더블탭하면
-                        // 스케치 모드로 열림, 길게 누르면 표지 수정(2026-12-31).
-                        // 세로모드는 기존 그대로(탭=열기, 길게=수정).
-                        if (landscape) {
-                            CoverCard(b, repo, onOpen = { if (selectedId == b.id) onOpen(b) else selectedId = b.id }, onEdit = { editing = b }, onDoubleTap = { onOpen(b) })
-                        } else {
-                            CoverCard(b, repo, onOpen = { onOpen(b) }, onEdit = { editing = b })
-                        }
+                        CoverCard(b, repo, onOpen = { onOpen(b) }, onEdit = { editing = b })
                     }
                 }
             }
@@ -603,70 +581,9 @@ private fun SketchbookListScreen(
     }
 }
 
-/** 가로모드 3열(서브패널) — 2열 그리드에서 탭으로 선택한 책의 페이지 썸네일을 위에서 아래로
- *  스크롤해서 훑어본다. 아무 것도 선택 안 됐으면 안내 문구만, 선택되면 제목+수정 아이콘, 그리기 버튼과
- *  [MAX_PAGES]장의 썸네일 목록. */
-@Composable
-private fun PageThumbnailPanel(
-    repo: SketchbookRepository?, book: Sketchbook?, onOpen: () -> Unit,
-    /** 특정 페이지 썸네일을 더블탭했을 때 — 그 페이지 인덱스로 바로 스케치 모드에 들어간다. */
-    onOpenPage: (Int) -> Unit, onEdit: () -> Unit,
-) {
-    if (book == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-                "표지를 탭해 페이지를 미리보세요", fontSize = 12.sp, textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp),
-            )
-        }
-        return
-    }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(book.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Filled.Edit, "표지 수정", modifier = Modifier.size(17.dp))
-            }
-        }
-        Button(onClick = onOpen, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) { Text("그리기") }
-        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(book.pageCount) { index -> PageThumbnailCell(repo, book.id, index, onDoubleTap = { onOpenPage(index) }) }
-        }
-    }
-}
-
-@Composable
-private fun PageThumbnailCell(repo: SketchbookRepository?, bookId: String, index: Int, onDoubleTap: () -> Unit) {
-    var thumb by remember(bookId, index) { mutableStateOf<Bitmap?>(null) }
-    // 3열 패널의 썸네일은 PagePanel 그리드 셀(기본 160px)보다 훨씬 넓게 그려져서, 기본값 그대로면
-    // 확대돼 흐릿하게 보였다 — 이 자리 전용으로 더 높은 해상도를 요청한다.
-    LaunchedEffect(bookId, index, repo) { thumb = withContext(Dispatchers.IO) { repo?.loadPageThumb(bookId, index, reqPx = 480) } }
-    Box(
-        Modifier.fillMaxWidth().aspectRatio(Dimens.Home.coverRatio).clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-            .bounceClick(onDoubleClick = onDoubleTap) {},
-        contentAlignment = Alignment.BottomStart,
-    ) {
-        thumb?.let {
-            Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)))
-        }
-        Text(
-            "${index + 1}", fontSize = 11.sp, fontWeight = FontWeight.Bold,
-            color = if (thumb != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(6.dp),
-        )
-    }
-}
-
 @Composable
 private fun CoverCard(
     book: Sketchbook, repo: SketchbookRepository?, onOpen: () -> Unit, onEdit: () -> Unit,
-    /** 가로모드 2열 전용 — 더블탭하면 바로 표지 수정 화면으로 들어간다(2026-08-29). 세로모드는
-     *  안 넘겨서(null) 짧은 탭마다 더블탭 판정 대기 시간이 안 생긴다. */
-    onDoubleTap: (() -> Unit)? = null,
 ) {
     // 갤러리에서 고른 표지 이미지가 있으면 그걸, 없으면 (커스텀 지정 시) coverColor, 그것도 없으면
     // 기본색을 보여준다. coverVersion을 키에 넣어야 같은 id라도 표지 사진이 바뀌면 다시 읽어온다.
@@ -683,7 +600,7 @@ private fun CoverCard(
         SketchbookCover(
             modifier = Modifier.fillMaxSize()
                 .shadow(12.dp, SketchbookCoverShape, clip = false, ambientColor = Color.Black, spotColor = Color.Black)
-                .bounceClick(onClick = onOpen, onLongClick = onEdit, onDoubleClick = onDoubleTap),
+                .bounceClick(onClick = onOpen, onLongClick = onEdit),
             coverColor = book.coverColor?.let { Color(it) } ?: DefaultSketchbookCoverColor,
             coverImage = cover?.let { BitmapPainter(it.asImageBitmap()) },
         ) {
@@ -1137,8 +1054,8 @@ fun SketchbookCanvasScreen(
     var eyedropArmed by remember { mutableStateOf(false) }
     var eyedropPreview by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
     val deck = remember {
-        PageDeck(repo, book.id, startPage ?: repo.lastPage(book.id), book.pageCount, scope, { view }, upload = if (myUid.isBlank()) null else { p, bmp ->
-            backup.pushSketchbookPage(myUid, book.id, p, bmp, repo.pageUpdatedAt(book.id, p))
+        PageDeck(repo, book.id, startPage ?: repo.lastPage(book.id), book.pageCount, scope, { view }, upload = if (myUid.isBlank()) null else { p, bmp, turn ->
+            backup.pushSketchbookPage(myUid, book.id, p, bmp, turn, repo.pageUpdatedAt(book.id, p))
         })
     }
     val page = deck.page
@@ -1153,7 +1070,7 @@ fun SketchbookCanvasScreen(
     var toolbarCollapsed by remember { mutableStateOf(false) }
     // 고른 붓·지우개를 한 번 더 누르면 열리는 붓 종류 창. 그리기 시작하면 닫힌다.
     var brushPanelOpen by remember { mutableStateOf(false) }
-    var toolbarDock by remember { mutableStateOf(com.g1.sketchbook.brush.ToolbarDock.TOP) }
+    var toolbarDock by com.g1.sketchbook.brush.rememberToolbarPlace(session, "draw", book.size.pxW().toFloat() / book.size.pxH())
     var toolbarDragPx by remember { mutableStateOf(Offset.Zero) }
     // 버튼바 도킹 판정에 쓰는, 버튼바가 떠 있는 바깥 컨테이너(BoxWithConstraints)의 화면(루트)
     // 좌표 — DragHandle이 손을 뗀 절대 위치를 이 컨테이너 기준 상대 좌표로 바꾸는 데 필요하다.
@@ -1185,7 +1102,7 @@ fun SketchbookCanvasScreen(
                     BrushView(ctx).also { v ->
                         v.paper = BitmapFactory.decodeResource(ctx.resources, bgDrawable(book.bgKey))
                         v.initCanvas(cw, ch)
-                        v.loadContent(repo.loadPage(book.id, page))
+                        v.loadContent(repo.loadPage(book.id, page), repo.pageTurn(book.id, page))
                         view = v
                     }
                 },
@@ -1313,7 +1230,7 @@ fun SketchbookCanvasScreen(
     }
     if (showDownloadSheet) {
         SketchbookDownloadSheet(
-            "sketchbook_${book.id}_p${page}", loadPlain = { view?.exportBitmap() }, loadTransparent = { view?.exportContent() },
+            "sketchbook_${book.id}_p${page}", loadPlain = { view?.uprightBitmap() }, loadTransparent = { view?.uprightContent() },
             onDismiss = { showDownloadSheet = false },
         )
     }

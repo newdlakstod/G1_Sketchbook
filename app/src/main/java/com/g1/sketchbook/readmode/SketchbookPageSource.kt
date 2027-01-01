@@ -8,6 +8,7 @@ import android.graphics.Rect
 import com.gdo.pagecurl.PageCurlBitmapSource
 import com.g1.sketchbook.sketchbook.SketchbookRepository
 import kotlin.math.max
+import kotlin.math.min
 
 internal enum class PageBitmapLayer { PAPER, CONTENT }
 
@@ -17,6 +18,18 @@ internal fun pageBitmapLayers(hasContent: Boolean): List<PageBitmapLayer> =
     } else {
         listOf(PageBitmapLayer.PAPER)
     }
+
+/** 쪽 안에서 그림이 놓일 자리. 종이와 방향이 다른(눕혀 그린) 그림은 늘이지 않고 가운데에 통째로 놓는다. */
+internal fun contentPlace(contentWidth: Int, contentHeight: Int, width: Int, height: Int): IntArray {
+    if ((contentWidth > contentHeight) == (width > height)) return intArrayOf(0, 0, width, height)
+    val scale = min(width.toFloat() / contentWidth, height.toFloat() / contentHeight)
+    val w = (contentWidth * scale).toInt()
+    val h = (contentHeight * scale).toInt()
+    return intArrayOf((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2)
+}
+
+private fun contentRect(contentWidth: Int, contentHeight: Int, width: Int, height: Int) =
+    contentPlace(contentWidth, contentHeight, width, height).let { (l, t, r, b) -> Rect(l, t, r, b) }
 
 /** Flattens the editor's transparent strokes onto the selected paper for OpenGL upload. */
 internal fun composePageBitmap(
@@ -48,7 +61,7 @@ internal fun composePageBitmap(
             }
 
             PageBitmapLayer.CONTENT -> content?.let {
-                canvas.drawBitmap(it, null, Rect(0, 0, width, height), paint)
+                canvas.drawBitmap(it, null, contentRect(it.width, it.height, width, height), paint)
             }
         }
     }

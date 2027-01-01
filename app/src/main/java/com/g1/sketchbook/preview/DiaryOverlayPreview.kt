@@ -9,14 +9,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.tooling.preview.Preview
 import com.g1.sketchbook.diary.CalendarOverlayPlacementScreen
-import com.g1.sketchbook.diary.CleanCalendarScreen
+import com.g1.sketchbook.diary.DiaryDayScreen
 import com.g1.sketchbook.ui.theme.DaymoryTheme
 import com.g1.sketchbook.ui.theme.ThemeMode
 import java.util.Calendar
 
 /** 미리보기 전용 — 실제 기기/저장소 없이도 "일기 상세" 화면과 3번째 다운로드 옵션(달력 오버레이
  *  배치 화면)을 볼 수 있도록, repo가 없어도 쓸 수 있는 오늘 날짜 샘플 스케치 비트맵을 만든다.
- *  CleanCalendarScreen/CleanDetailBody는 previewMode일 때 항상 repo=null이라 실제 그림이 없으면
+ *  DiaryDayScreen는 previewMode일 때 항상 repo=null이라 실제 그림이 없으면
  *  "이 날의 일기가 없어요"만 뜨는데, 그래서는 다운로드 옵션(저장 버튼 자체가 그림이 있을 때만
  *  나타남)을 Preview에서 확인할 방법이 없었다. */
 private fun todayDateString(): String {
@@ -72,15 +72,13 @@ internal fun sampleDiarySketch(): Bitmap {
 private fun DiaryDetailWithSketchPreview() = DaymoryTheme(mode = ThemeMode.LIGHT) {
     val today = remember { todayDateString() }
     val sketch = remember { sampleDiarySketch() }
-    val cal = remember { Calendar.getInstance() }
-    CleanCalendarScreen(
-        year = cal.get(Calendar.YEAR),
-        month = cal.get(Calendar.MONTH),
-        onBack = {},
-        initialDate = today,
-        previewMode = true,
-        previewBitmap = sketch,
-    )
+    DiaryDayScreen(date = today, onBack = {}, previewMode = true, previewBitmap = sketch)
+}
+
+@Preview(name = "20L Diary day detail (landscape)", showBackground = true, widthDp = 1024, heightDp = 768)
+@Composable
+private fun DiaryDetailLandscapePreview() = DaymoryTheme(mode = ThemeMode.LIGHT) {
+    DiaryDayScreen(date = remember { todayDateString() }, onBack = {}, previewMode = true, previewBitmap = remember { sampleDiarySketch() })
 }
 
 @Preview(name = "21 Calendar overlay placement", showBackground = true, widthDp = 475, heightDp = 751)

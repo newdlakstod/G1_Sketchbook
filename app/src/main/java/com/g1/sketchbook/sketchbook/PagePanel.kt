@@ -246,7 +246,8 @@ private fun PageGridItem(
                 .border(if (selected) 2.5.dp else 1.dp,
                     if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)),
         ) {
-            thumb?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+            // 누운 그림은 잘리지 않게 통째로.
+            thumb?.let { Image(it.asImageBitmap(), null, contentScale = if (it.width > it.height) ContentScale.Fit else ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
         }
         Spacer(Modifier.height(4.dp))
         Text(

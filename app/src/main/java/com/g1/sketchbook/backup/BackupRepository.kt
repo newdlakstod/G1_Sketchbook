@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Log
+import com.g1.sketchbook.data.readTurn
+import com.g1.sketchbook.data.turnMark
 import com.g1.sketchbook.data.await
 import com.g1.sketchbook.sketchbook.MAX_PAGES
 import com.g1.sketchbook.sketchbook.Sketchbook
@@ -35,18 +37,21 @@ import org.json.JSONObject
  * sketchbooks are NOT covered here — those already sync live via ShareRepository.
  */
 class BackupRepository {
+    data class RemoteImage(val updatedAt: Long, val bmp: Bitmap, val turn: Int?)
+
     private val root by lazy { FirebaseDatabase.getInstance().reference.child("backups") }
 
     /** [preserveAlpha]는 스케치북 페이지·다이어리 합성본에 사용 — exportContent()로 만든 페이지는 종이 없이 필기만
      *  투명 배경으로 저장되는데, JPEG은 알파 채널이 없어 투명한 곳이 검은색으로 눌러 붙는다(태블릿↔폰
      *  전환 시 배경이 검게 보이던 원인). 다이어리 합성본도 구버전 데이터에 투명 픽셀이 남을 수 있어
      *  PNG로 보존한다. 표지·아바타는 불투명 JPEG로 용량을 아낀다. */
-    private fun encode(bmp: Bitmap, maxSide: Int = 1800, quality: Int = 90, preserveAlpha: Boolean = false): String {
+    private fun encode(bmp: Bitmap, maxSide: Int = 1800, quality: Int = 90, preserveAlpha: Boolean = false, turn: Int? = 0): String {
         val s = min(1f, maxSide.toFloat() / max(bmp.width, bmp.height))
         val scaled = if (s < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt(), (bmp.height * s).toInt(), true) else bmp
         val out = ByteArrayOutputStream()
         if (preserveAlpha) scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
         else scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        out.write(turnMark(turn))
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
@@ -61,6 +66,9 @@ class BackupRepository {
             runCatching { Tasks.await(task, 60, TimeUnit.SECONDS) }
                 .onFailure { Log.w("Backup", "upload failed", it); uploadError = it.cause ?: it }.isSuccess
         }
+
+    /** 올린 그림 끝에 적힌 그린 방향. */
+    fun imageTurn(base64: String): Int? = readTurn(Base64.decode(base64, Base64.NO_WRAP))
 
     fun decodeImage(base64: String): Bitmap? = runCatching {
         val bytes = Base64.decode(base64, Base64.NO_WRAP)
@@ -88,9 +96,9 @@ class BackupRepository {
             .setValue(mapOf("removed" to true, "updatedAt" to updatedAt))
     }
 
-    fun pushSketchbookPage(uid: String, bookId: String, index: Int, bmp: Bitmap, updatedAt: Long): Boolean =
+    fun pushSketchbookPage(uid: String, bookId: String, index: Int, bmp: Bitmap, turn: Int?, updatedAt: Long): Boolean =
         sendImage(root.child(uid).child("sketchbooks").child(bookId).child("pages").child(index.toString())) {
-            mapOf("updatedAt" to updatedAt, "image" to encode(bmp, preserveAlpha = true))
+            mapOf("updatedAt" to updatedAt, "image" to encode(bmp, preserveAlpha = true, turn = turn))
         }
 
     /** No tombstone needed here (unlike [deleteSketchbookCover]): the only caller is a page reorder,
@@ -134,10 +142,10 @@ class BackupRepository {
      *  diary day that predates that feature (or hasn't been redrawn since), same as the local file
      *  possibly not existing. Pushed with [preserveAlpha]=true (like sketchbook pages) since it's a
      *  transparent PNG, not the opaque composite. */
-    fun pushDiaryDay(uid: String, date: String, bmp: Bitmap, updatedAt: Long, contentBmp: Bitmap? = null): Boolean =
+    fun pushDiaryDay(uid: String, date: String, bmp: Bitmap, turn: Int?, updatedAt: Long, contentBmp: Bitmap? = null): Boolean =
         sendImage(root.child(uid).child("diary").child(date)) {
-            val payload = mutableMapOf<String, Any?>("updatedAt" to updatedAt, "image" to encode(bmp, preserveAlpha = true))
-            if (contentBmp != null) payload["content"] = encode(contentBmp, preserveAlpha = true)
+            val payload = mutableMapOf<String, Any?>("updatedAt" to updatedAt, "image" to encode(bmp, preserveAlpha = true, turn = turn))
+            if (contentBmp != null) payload["content"] = encode(contentBmp, preserveAlpha = true, turn = turn)
             payload
         }
 
@@ -186,14 +194,15 @@ class BackupRepository {
         withTimeoutOrNull(wait) { ask() } ?: throw SocketTimeoutException("no answer in ${wait / 1000}s")
 
     /** 그림 한 장과 그 저장 시각. 계정의 그림을 한꺼번에 들고 있지 않도록 필요한 것만 그때 읽는다. */
-    suspend fun pullPage(uid: String, bookId: String, index: Int): Pair<Long, Bitmap>? =
+    suspend fun pullPage(uid: String, bookId: String, index: Int): RemoteImage? =
         readImage(root.child(uid).read("sketchbooks/$bookId/pages/$index", IMAGE_WAIT))
 
-    suspend fun pullCover(uid: String, bookId: String): Pair<Long, Bitmap>? = readImage(root.child(uid).read("sketchbooks/$bookId/cover", IMAGE_WAIT))
+    suspend fun pullCover(uid: String, bookId: String): RemoteImage? = readImage(root.child(uid).read("sketchbooks/$bookId/cover", IMAGE_WAIT))
 
-    private fun readImage(s: DataSnapshot): Pair<Long, Bitmap>? {
+    private fun readImage(s: DataSnapshot): RemoteImage? {
         val at = s.child("updatedAt").getValue(Long::class.java) ?: return null
-        return s.child("image").getValue(String::class.java)?.let(::decodeImage)?.let { at to it }
+        val image = s.child("image").getValue(String::class.java) ?: return null
+        return decodeImage(image)?.let { RemoteImage(at, it, imageTurn(image)) }
     }
 
     suspend fun pullDiaryDay(uid: String, date: String): RemoteDiaryDay? {

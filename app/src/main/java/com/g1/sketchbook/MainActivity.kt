@@ -91,7 +91,7 @@ private fun AppRoot(vm: RootViewModel = viewModel()) {
                 NicknameDialog(onCancel = vm::signOut, onConfirm = vm::saveNickname)
             }
             state.openBookId != null -> com.g1.sketchbook.sketchbook.SketchbookCanvasScreen(
-                bookId = state.openBookId!!, startPage = state.openBookPage, myUid = state.uid ?: "", myName = state.nickname ?: "나",
+                bookId = state.openBookId!!, myUid = state.uid ?: "", myName = state.nickname ?: "나",
                 onBack = { opening.close(vm::closeBook) },
             )
             state.readingBookId != null -> com.g1.sketchbook.readmode.ReadBookScreen(
@@ -100,10 +100,11 @@ private fun AppRoot(vm: RootViewModel = viewModel()) {
             state.openDiaryDate != null -> com.g1.sketchbook.diary.DiaryEditorScreen(
                 date = state.openDiaryDate!!, myUid = state.uid ?: "", onBack = vm::closeDiary,
             )
-            state.cleanCalendar != null -> com.g1.sketchbook.diary.CleanCalendarScreen(
-                year = state.cleanCalendar!!.first, month = state.cleanCalendar!!.second, onBack = vm::closeCleanCalendar,
-                onOpenDiary = vm::openDiary,
-                initialDate = state.calendarDate,
+            state.posterMonth != null -> com.g1.sketchbook.diary.DiaryPosterScreen(
+                year = state.posterMonth!!.first, month = state.posterMonth!!.second, onClose = vm::closePoster,
+            )
+            state.openDay != null -> com.g1.sketchbook.diary.DiaryDayScreen(
+                date = state.openDay!!, onBack = vm::closeDay, onNavigate = vm::openDay, onOpenDiary = vm::openDiary,
             )
             else -> MainScreen(
                 nickname = state.nickname ?: "친구",
@@ -119,11 +120,12 @@ private fun AppRoot(vm: RootViewModel = viewModel()) {
                 onRename = vm::saveNickname,
                 onSetAvatarImage = vm::setAvatarImage,
                 onOpenBook = vm::openBook,
-                onOpenBookAtPage = vm::openBookAtPage,
                 onReadBook = vm::openReader,
                 onOpenDiary = vm::openDiary,
-                onOpenCalendarDay = vm::openCalendarDay,
-                onOpenCalendar = vm::openCleanCalendar,
+                pickedDay = state.pickedDay,
+                onPickDay = vm::pickDay,
+                onOpenDay = vm::openDay,
+                onOpenPoster = vm::openPoster,
             )
         }
         BookOpeningOverlay(opening)

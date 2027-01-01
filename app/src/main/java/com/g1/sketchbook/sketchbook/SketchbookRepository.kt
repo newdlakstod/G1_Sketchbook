@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import org.json.JSONArray
 import org.json.JSONObject
+import com.g1.sketchbook.data.readTurn
+import com.g1.sketchbook.data.turnMark
+import com.g1.sketchbook.data.upright
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.random.Random
@@ -155,22 +158,26 @@ class SketchbookRepository(context: Context, uid: String? = null) {
         return if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
     }
 
-    /** Downsampled page image for the page-list panel — cheap to decode 15 of at once. */
-    fun loadPageThumb(id: String, index: Int, reqPx: Int = 160): Bitmap? {
+    /** 이 쪽을 그린 방향([com.g1.sketchbook.data.readTurn]). 아직 안 그린 쪽은 null. [loadPage]는 돌리지 않은 그림을 준다. */
+    fun pageTurn(id: String, index: Int): Int? = pageFile(id, index).takeIf { it.exists() }?.let { readTurn(it) }
+
+    /** Downsampled page image for the page-list panel — cheap to decode 15 of at once. 그린 방향대로 바로 세운다([upright]). */
+    fun loadPageThumb(id: String, index: Int, reqPx: Int = 160, upright: Boolean = true): Bitmap? {
         val f = pageFile(id, index); if (!f.exists()) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(f.absolutePath, bounds)
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= reqPx) sample *= 2
-        return BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+        val page = BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+        return if (upright) page?.upright(readTurn(f)) else page
     }
 
-    fun savePage(id: String, index: Int, bmp: Bitmap) {
+    fun savePage(id: String, index: Int, bmp: Bitmap, turn: Int?) {
         // 다 쓴 다음에 이름을 바꿔 끼운다. 저장하는 도중에 읽거나 앱이 꺼져도 반쯤 쓰인 그림이 남지 않는다.
         val file = pageFile(id, index)
         val tmp = File.createTempFile("page_", ".tmp", file.parentFile)
         try {
-            val done = FileOutputStream(tmp).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val done = FileOutputStream(tmp).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out).also { out.write(turnMark(turn)) } }
             if (done && !tmp.renameTo(file)) tmp.copyTo(file, overwrite = true)
         } finally { tmp.delete() }
     }

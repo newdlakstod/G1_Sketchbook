@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -104,33 +105,28 @@ fun MainTabPage(
     modifier: Modifier = Modifier,
     contentSidePadding: Dp = Dimens.Screen.sideMargin,
     contentFillsRemaining: Boolean = true,
+    /** 가로 화면에서 본문이 이보다 넓어지지 않고 가운데에 놓인다. */
+    landscapeMaxWidth: Dp = Dp.Unspecified,
     actions: @Composable RowScope.() -> Unit = {},
-    /** 가로모드 전용 3번째 열(서브 컨텐츠) — null이면(기본값) 빈 칸으로만 자리를 잡는다("레이아웃만
-     *  갖추고" 내용은 비워두는 탭들이 이 기본값을 그대로 씀). 세로모드에서는 아예 안 쓰인다. */
-    sidePanel: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    if (landscape) {
-        Row(Modifier.fillMaxSize().then(modifier)) {
-            MainTabPageBody(
-                title = title, modifier = Modifier.weight(Dimens.Landscape.contentWeight).fillMaxHeight(),
-                contentSidePadding = contentSidePadding, contentFillsRemaining = contentFillsRemaining,
-                actions = actions, content = content,
-            )
-            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = Dimens.Landscape.dividerWidth)
-            // 3열은 2열과 같은 배경 위에 surfaceVariant를 살짝 덧칠해서(면 전체, 안쪽 여백은 내용에만)
-            // 미세한 명암차로 구분한다 — 시안처럼 진한 경계선 대신 톤 차이로만 나눔.
-            Box(
-                Modifier.weight(Dimens.Landscape.sidePanelWeight).fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = Dimens.Landscape.sidePanelTintAlpha))
-                    .padding(top = Dimens.Screen.topMargin, bottom = Dimens.Screen.bottomMargin, end = Dimens.Screen.sideMargin, start = 16.dp),
-            ) {
-                sidePanel?.invoke()
-            }
-        }
-    } else {
+    if (LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE) {
         MainTabPageBody(title, modifier, contentSidePadding, contentFillsRemaining, actions, content)
+        return
+    }
+    // 가로 화면은 높이가 모자라므로 제목과 버튼을 한 줄에 둔다.
+    val side = Dimens.Landscape.sideMargin
+    Column(Modifier.fillMaxSize().then(modifier).padding(top = Dimens.Landscape.topMargin, bottom = Dimens.Landscape.bottomMargin)) {
+        Row(Modifier.fillMaxWidth().height(Dimens.Landscape.titleHeight).padding(horizontal = side), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, fontFamily = Cavorting, fontSize = Dimens.Landscape.titleSp, color = DaymoryTeal, maxLines = 1, modifier = Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), content = actions)
+        }
+        Box(
+            Modifier.fillMaxWidth().let { if (contentFillsRemaining) it.weight(1f) else it }.padding(horizontal = minOf(contentSidePadding, side)),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(Modifier.widthIn(max = landscapeMaxWidth).fillMaxWidth().let { if (contentFillsRemaining) it.fillMaxHeight() else it }, content = content)
+        }
     }
 }
 

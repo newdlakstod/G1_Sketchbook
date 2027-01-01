@@ -163,12 +163,12 @@ private suspend fun reconcileSketchbooks(repo: SketchbookRepository, backup: Bac
             val remotePageAt = r?.pages?.get(index)
             when (decideSyncAction(localPageAt, remotePageAt)) {
                 SyncAction.PULL -> misses.attempt {
-                    backup.pullPage(uid, id, index)?.let { (at, bmp) -> repo.savePage(id, index, bmp); repo.setPageUpdatedAt(id, index, at); bmp.recycle() }
+                    backup.pullPage(uid, id, index)?.let { (at, bmp, turn) -> repo.savePage(id, index, bmp, turn); repo.setPageUpdatedAt(id, index, at); bmp.recycle() }
                     true
                 }
                 SyncAction.PUSH -> misses.attempt {
                     repo.loadPage(id, index)?.let { bmp ->
-                        backup.pushSketchbookPage(uid, id, index, bmp, repo.pageUpdatedAt(id, index)).also { bmp.recycle() }
+                        backup.pushSketchbookPage(uid, id, index, bmp, repo.pageTurn(id, index), repo.pageUpdatedAt(id, index)).also { bmp.recycle() }
                     } ?: true
                 }
                 else -> {}
@@ -194,9 +194,10 @@ private suspend fun reconcileDiary(repo: DiaryRepository, backup: BackupReposito
             SyncAction.PULL -> misses.attempt {
                 backup.pullDiaryDay(uid, date)?.let { remoteDay ->
                     backup.decodeImage(remoteDay.image)?.let { composite ->
+                        val turn = backup.imageTurn(remoteDay.image)
                         val content = remoteDay.contentBase64?.let { backup.decodeImage(it) }
-                        repo.save(date, composite); repo.setUpdatedAt(date, remoteDay.updatedAt)
-                        if (content != null) repo.saveContent(date, content)
+                        repo.save(date, composite, turn); repo.setUpdatedAt(date, remoteDay.updatedAt)
+                        if (content != null) repo.saveContent(date, content, turn)
                         else if (shouldDropStaleDiaryContent(remoteHasContent = false, isLockedPastDate = locked)) repo.removeContent(date)
                     }
                 }
@@ -205,7 +206,7 @@ private suspend fun reconcileDiary(repo: DiaryRepository, backup: BackupReposito
             SyncAction.PUSH -> misses.attempt {
                 repo.load(date)?.let { image ->
                     val content = repo.loadContent(date)
-                    backup.pushDiaryDay(uid, date, image, repo.updatedAt(date), content).also { image.recycle(); content?.recycle() }
+                    backup.pushDiaryDay(uid, date, image, repo.turn(date), repo.updatedAt(date), content).also { image.recycle(); content?.recycle() }
                 } ?: true
             }
             SyncAction.DELETE_LOCAL, SyncAction.NOOP -> {} // diary has no delete feature — tombstones never occur
