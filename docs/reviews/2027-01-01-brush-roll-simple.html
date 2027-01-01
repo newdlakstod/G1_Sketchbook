@@ -10,7 +10,7 @@
 .bar svg{width:23px;height:23px;fill:none;stroke:#55524c;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.bar b{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;cursor:pointer}.bar .sel{background:#dceeed}.bar i{width:25px;height:25px;border-radius:50%}
 .draw{position:absolute;left:0;top:236px;cursor:crosshair}
 .roll{position:absolute;left:10px;right:10px;top:70px;height:100px;z-index:4;clip-path:inset(0 -8px -14px -8px);transition:clip-path .38s cubic-bezier(.3,.8,.3,1)}
-.shut .roll{clip-path:inset(0 100% -14px -8px);pointer-events:none;transition-duration:.22s}
+.shut .roll{clip-path:inset(0 100% 0 0);pointer-events:none;transition-duration:.22s}
 .back{position:absolute;inset:24px 0 0;border-radius:16px;background:#f1e7d3;box-shadow:0 3px 10px #0002}
 .cloth{position:absolute;left:0;right:0;bottom:0;height:24px;border-radius:0 0 16px 16px;background:#d9c6a1;pointer-events:none}
 .cloth:before{content:"";position:absolute;left:12px;right:12px;top:6px;border-top:2px dashed #b89d6e}
@@ -20,11 +20,12 @@
 .tools .on svg{bottom:-24px}.shut .tools svg{bottom:-125px}
 .tools .on g.w{animation:w .5s ease-out;transform-origin:22px 110px}@keyframes w{30%{transform:rotate(-5deg)}60%{transform:rotate(4deg)}85%{transform:rotate(-1.5deg)}}
 .side{position:absolute;left:6px;top:184px;width:38px;height:262px;border-radius:19px;background:#ffffffd9;border:1px solid #0001;z-index:3;touch-action:none}.side svg{display:block;cursor:pointer}
+.side.slim{background:none;border-color:#0000;pointer-events:none}.slim u{position:absolute;left:2px;width:2px;height:124px;border-radius:1px;background:#55524c38}.slim s{position:absolute;left:0;width:32px;height:44px;cursor:grab;pointer-events:auto;touch-action:none}.slim s:before{content:"";position:absolute;left:0;width:6px;height:44px;border-radius:3px;background:#55524cb3}.slim .held:before{background:#008484}
 .big{width:760px;height:500px;background:#f1e7d3;border-radius:26px;display:grid;grid-template-columns:repeat(8,1fr);align-items:end;overflow:hidden;position:relative;padding:0 14px}
 .big svg{width:100%;height:auto;display:block;margin-bottom:-20px}.big div{text-align:center;font-size:14px;color:#6a6252;position:relative;height:100%;display:flex;flex-direction:column;justify-content:center}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
-<div class="ink">색 바꾸기 <span id="inks" style="display:flex;gap:8px"></span><span style="color:#5b5852">· 도구를 눌러 고르기 · 붓 아이콘으로 접고 펴기 · 그림 쪽을 누르면 필통만 접힘 · 왼쪽 막대를 끌어 굵기와 투명도 조절</span></div>
+<div class="ink">색 바꾸기 <span id="inks" style="display:flex;gap:8px"></span><span style="color:#5b5852">· 도구를 눌러 고르기 · 붓 아이콘으로 접고 펴기 · 평소엔 왼쪽에 얇은 손잡이(위 굵기, 아래 투명도) · 붓 아이콘을 누르면 필통과 자세한 막대</span></div>
 <div class="all"><section><h2>앱에서 보이는 모습</h2><div class="phone" id="C"></div></section>
 <section><h2>도구를 크게 본 모습 (이름은 앱에 안 나옵니다)</h2><div class="big" id="big"></div></section></div>
 <script>
@@ -59,16 +60,16 @@ const tool=[
 ()=>f('M16 45V8q0-5 4.500-4.500Q31 8 30 30q-.5 9-4 15z',ink)+f('M20 44h4v12h-4z',MT)+f('M16 60q0-4 4-4h4q4 0 4 4v50H16z',WD)];
 const icon=i=>`<svg viewBox="0 0 24 24">${i}</svg>`;
 const big=id=>{const c=cv(372,240,state[id],[[50,170],[130,20],[210,250],[325,80]],6+val[0]*58);c.style.opacity=.08+val[1]*.92;c.style.cssText='width:372px;height:240px';return c};
-const val=[.55,1];
-function side(p){const e=p.querySelector('.side');if(!e)return;const y=k=>k*131+16+(1-val[k])*99;e.innerHTML=`<svg width="36" height="260"><defs><linearGradient id="op" x2="0" y2="1"><stop stop-color="${ink}"/><stop offset="1" stop-color="${ink}" stop-opacity=".06"/></linearGradient><clipPath id="lo"><path d="M0 ${y(0)}h36v140H0z"/></clipPath></defs><path d="M10 16h16l-6.500 99h-3z" fill="#ddd8cd"/><path d="M10 16h16l-6.500 99h-3z" fill="${ink}" clip-path="url(#lo)"/><path d="M10 130h16" stroke="#ddd8cd"/><rect x="10" y="147" width="16" height="99" rx="8" fill="url(#op)" stroke="#0002"/>${[0,1].map(k=>`<circle cx="18" cy="${y(k)}" r="9" fill="#fff" stroke="#008484" stroke-width="3"/>`).join('')}</svg>`;
+const val=[.55,1];let held=-1;
+function side(p){const e=p.querySelector('.side');if(!e)return;const slim=p.classList.contains('shut');e.classList.toggle('slim',slim);if(slim){const gy=k=>k*131+(1-val[k])*80;e.innerHTML=[0,1].map(k=>`<u style="top:${k*131}px"></u><s style="top:${gy(k)}px" class="${held==k?'held':''}"></s>`).join('');e.onpointerdown=null;e.querySelectorAll('s').forEach((g,k)=>g.onpointerdown=a=>{held=k;const v=val[k];window.onpointermove=b=>{val[k]=Math.max(0,Math.min(1,v-(b.clientY-a.clientY)/80));mark()};window.onpointerup=()=>{window.onpointermove=window.onpointerup=null;held=-1;mark()};mark()});return}const y=k=>k*131+16+(1-val[k])*99;e.innerHTML=`<svg width="36" height="260"><defs><linearGradient id="op" x2="0" y2="1"><stop stop-color="${ink}"/><stop offset="1" stop-color="${ink}" stop-opacity=".06"/></linearGradient><clipPath id="lo"><path d="M0 ${y(0)}h36v140H0z"/></clipPath></defs><path d="M10 16h16l-6.500 99h-3z" fill="#ddd8cd"/><path d="M10 16h16l-6.500 99h-3z" fill="${ink}" clip-path="url(#lo)"/><path d="M10 130h16" stroke="#ddd8cd"/><rect x="10" y="147" width="16" height="99" rx="8" fill="url(#op)" stroke="#0002"/>${[0,1].map(k=>`<circle cx="18" cy="${y(k)}" r="9" fill="#fff" stroke="#008484" stroke-width="3"/>`).join('')}</svg>`;
  e.onpointerdown=a=>{const k=a.clientY-e.getBoundingClientRect().top>131?1:0,mv=b=>{val[k]=Math.max(0,Math.min(1,1-(b.clientY-e.getBoundingClientRect().top-k*131-16)/99));mark()};mv(a);window.onpointermove=mv;window.onpointerup=()=>window.onpointermove=null}}
 function mark(){const p=C;p.querySelectorAll('.tools button').forEach((b,k)=>{b.classList.toggle('on',k==state.C);b.setAttribute('aria-pressed',k==state.C)});p.querySelector('.draw').replaceChildren(big('C'));side(p)}
 function build(){const p=C;p.innerHTML=`<div class="bar"><b>${icon('<path d="M8 6L4 10l4 4M4 10h10a5 5 0 010 10h-3"/>')}</b><b>${icon('<path d="M16 6l4 4-4 4M20 10H10a5 5 0 000 10h3"/>')}</b><b class="sel" data-b>${icon('<path d="M4 20c0-4 2-5 4-5s3 2 2 4-4 2-6 1zM10 14L19 4l1 1-9 10"/>')}</b><b>${icon('<path d="M4 15l9-9 6 6-7 7H8z"/>')}</b><b>${icon('<ellipse cx="12" cy="10" rx="8" ry="5"/><path d="M7 14q-1 4 2 6"/>')}</b><b>${icon('<path d="M5 12l7-7 7 7-7 7z"/>')}</b><b><i style="background:${ink}"></i></b></div>
 <div class="roll"><div class="back"></div><div class="tools">${N.map((n,k)=>`<button aria-label="${n}"><svg viewBox="0 0 44 110">${D}<g class="w">${tool[k]()}</g></svg></button>`).join('')}</div><div class="cloth"></div></div><div class="side"></div><div class="draw"></div>`;side(p);
- const roll=shut=>{const v=p.querySelectorAll('.tools svg');v.forEach((s,k)=>s.style.transitionDelay=shut?'0s':.1+k*.035+'s');p.classList.toggle('shut',shut);setTimeout(()=>v.forEach(s=>s.style.transitionDelay='0s'),700)};
+ const roll=shut=>{const v=p.querySelectorAll('.tools svg');v.forEach((s,k)=>s.style.transitionDelay=shut?'0s':.1+k*.035+'s');p.classList.toggle('shut',shut);side(p);setTimeout(()=>v.forEach(s=>s.style.transitionDelay='0s'),700)};
  p.querySelector('[data-b]').onclick=()=>roll(!p.classList.contains('shut'));p.querySelector('.draw').onclick=()=>roll(true);
  p.querySelectorAll('.tools button').forEach((b,k)=>b.onclick=()=>{state.C=k;mark()});mark();
  document.getElementById('big').innerHTML=N.map((n,k)=>`<div><svg viewBox="0 0 44 110" style="margin-bottom:14px">${D}${tool[k]()}</svg>${n}</div>`).join('')}
 const C=document.getElementById('C');function all(){build();inks.replaceChildren(...INK.map(c=>{const b=document.createElement('button');b.style.background=c;b.className=c==ink?'on':'';b.onclick=()=>{ink=c;all()};return b}))}
-const h=new URLSearchParams(location.search).get('ink');if(h)ink=INK[h];all();
+const h=new URLSearchParams(location.search).get('ink');if(h)ink=INK[h];all();if(!new URLSearchParams(location.search).has('open')){C.classList.add('shut');side(C)}
 </script></html>

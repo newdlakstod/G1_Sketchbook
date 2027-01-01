@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -371,8 +372,8 @@ fun BrushControls(
     /** 버튼바가 지금 어느 가장자리에 붙어있는지 — 좌/우면 세로로 눕고(내부 배치·스크롤 방향 전환),
      *  팝업(브러시 패널·색상휠·즐겨찾기 편집)도 화면 밖으로 안 나가는 쪽으로 열린다. */
     dock: ToolbarDock = ToolbarDock.TOP,
-    /** 선택된 붓·지우개를 한 번 더 누르면 열리는 붓 종류(지우개는 경계 블러) 창. 그리기 시작하면 닫아야 하므로
-     *  호출부가 상태를 갖고 [BrushView.onTouchDown]에서 끈다. */
+    /** 선택된 붓·지우개를 한 번 더 누르면 열리는 붓 종류(지우개는 경계 블러) 창. 열려 있는 동안 옆의 굵기/불투명도
+     *  손잡이도 자세한 막대로 바뀐다. 그리기 시작하면 닫아야 하므로 호출부가 상태를 갖고 [BrushView.onTouchDown]에서 끈다. */
     panelOpen: Boolean = false,
     onPanelOpen: (Boolean) -> Unit = {},
     /** 굵기/불투명도 막대를 가운데 대신 아래쪽 절반에 둔다 — 위쪽에 친구 그림창이 있는 공유 화면용. */
@@ -592,7 +593,8 @@ fun BrushControls(
         trailing()
     }
 
-    // 굵기/불투명도 막대는 붓이나 지우개를 쥐고 있는 동안 늘 떠 있다. 버튼바를 접으면 화면을 비우려는 것이라 함께 숨는다.
+    // 굵기/불투명도는 붓이나 지우개를 쥐고 있는 동안 늘 옆에 떠 있다. 평소에는 얇은 손잡이, 붓을 한 번 더 누르면 자세한 막대.
+    // 버튼바를 접으면 화면을 비우려는 것이라 함께 숨는다.
     // 팝업이 아니라 버튼바와 같은 바탕에 놓아야 저장 창이나 메뉴를 가리지 않는다.
     if (toolSelected && !eyedropArmed && (!collapsed || panelOpen)) {
         val full = if (containerHeightPx <= 0f) SliderPanelHeight + SliderBarRoom * 2 else with(density) { containerHeightPx.toDp() }
@@ -611,6 +613,7 @@ fun BrushControls(
                 sizeDp, sizeRange, opacity,
                 tint = if (erasing) MaterialTheme.colorScheme.onSurfaceVariant else Color(color),
                 onSize = onSize, onOpacity = onOpacity, height = room.coerceIn(150.dp, SliderPanelHeight), bubbleFirst = atEnd,
+                compact = !panelOpen,
             )
         }
     }
@@ -656,11 +659,12 @@ private val SliderPanelHeight = 300.dp
 private val SliderBarRoom = 76.dp
 
 /** 세로 슬라이더 두 개 — 위는 굵기(위로 갈수록 굵어지는 모양), 아래는 불투명도(위로 갈수록 진해지는 색).
+ *  [compact]면 바탕 없이 얇은 손잡이 두 개만 보여 준다.
  *  움직이는 동안에만 옆에 지금 굵기와 진하기를 점으로 보여 준다. */
 @Composable
 private fun BrushSliderPanel(
     sizeDp: Float, sizeRange: ClosedFloatingPointRange<Float>, opacity: Float, tint: Color,
-    onSize: (Float) -> Unit, onOpacity: (Float) -> Unit, height: Dp, bubbleFirst: Boolean,
+    onSize: (Float) -> Unit, onOpacity: (Float) -> Unit, height: Dp, bubbleFirst: Boolean, compact: Boolean,
 ) {
     var active by remember { mutableIntStateOf(-1) } // -1 없음, 0 굵기, 1 불투명도
     val sizeFraction = ((sizeDp - sizeRange.start) / (sizeRange.endInclusive - sizeRange.start)).coerceIn(0f, 1f)
@@ -687,8 +691,14 @@ private fun BrushSliderPanel(
     }
     Row(Modifier.height(height)) {
         if (bubbleFirst) bubble()
-        // 늘 떠 있으므로 가늘고 살짝 비치게, 그림자 대신 얇은 테두리로 그린다.
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+        if (compact) Column(Modifier.width(GripTouchWidth), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            GripSlider(sizeFraction, "굵기", { onSize(sizeRange.start + it * (sizeRange.endInclusive - sizeRange.start)) },
+                { active = if (it) 0 else -1 }, active == 0, bubbleFirst, Modifier.weight(1f))
+            GripSlider(opacityFraction, "불투명도", { onOpacity(it * 100f) },
+                { active = if (it) 1 else -1 }, active == 1, bubbleFirst, Modifier.weight(1f))
+        }
+        // 그림을 덜 가리게 가늘고 살짝 비치게, 그림자 대신 얇은 테두리로 그린다.
+        else Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))) {
             Column(Modifier.width(38.dp).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 VerticalSlider(sizeFraction, "굵기", { onSize(sizeRange.start + it * (sizeRange.endInclusive - sizeRange.start)) },
@@ -713,6 +723,58 @@ private fun BrushSliderPanel(
         if (!bubbleFirst) bubble()
     }
 }
+
+/** 평소에 보이는 얇은 손잡이. 지금 값 높이에 떠 있고, 잡아서 위로 끌면 커진다. 터치는 손잡이에서만 받아
+ *  나머지 자리에서는 그대로 그릴 수 있다. */
+@Composable
+private fun GripSlider(
+    fraction: Float, label: String, onFraction: (Float) -> Unit, onActive: (Boolean) -> Unit,
+    held: Boolean, atEnd: Boolean, modifier: Modifier,
+) {
+    val value by rememberUpdatedState(fraction)
+    val change by rememberUpdatedState(onFraction)
+    val active by rememberUpdatedState(onActive)
+    val idle = MaterialTheme.colorScheme.onSurfaceVariant
+    val placed = remember { IntArray(1) } // 손잡이가 실제로 놓인 높이(px)
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = if (atEnd) Alignment.TopEnd else Alignment.TopStart) {
+        val travel = with(LocalDensity.current) { (maxHeight - GripLength).toPx() }.coerceAtLeast(1f)
+        Box(Modifier.padding(horizontal = 2.dp).width(2.dp).fillMaxHeight().background(idle.copy(alpha = 0.22f), CircleShape))
+        Box(
+            Modifier.offset { IntOffset(0, ((1f - fraction) * travel).roundToInt().also { placed[0] = it }) }
+                .size(GripTouchWidth, GripLength).systemGestureExclusion()
+                .semantics {
+                    contentDescription = label
+                    progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                    setProgress { change(it.coerceIn(0f, 1f)); true }
+                }
+                .pointerInput(travel) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        active(true)
+                        try {
+                            // 터치 좌표는 움직이는 손잡이 기준이라, 손잡이가 놓인 높이를 더해 제자리 기준으로 바꾼다.
+                            val from = value
+                            val startY = placed[0] + down.position.y
+                            while (true) {
+                                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                if (!c.pressed) break
+                                change((from - (placed[0] + c.position.y - startY) / travel).coerceIn(0f, 1f))
+                                c.consume()
+                            }
+                        } finally { active(false) }
+                    }
+                },
+            contentAlignment = if (atEnd) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            Box(Modifier.size(6.dp, GripLength).background(if (held) MaterialTheme.colorScheme.primary else idle.copy(alpha = 0.7f), CircleShape))
+        }
+    }
+}
+
+private val GripLength = 44.dp
+/** 보이는 손잡이(6dp)보다 넓게 잡아야 손가락으로 잡기 쉽다. */
+private val GripTouchWidth = 32.dp
 
 /** 위로 갈수록 커지는 세로 슬라이더. 누른 자리로 바로 옮겨 가고 끌면 따라온다. */
 @Composable
