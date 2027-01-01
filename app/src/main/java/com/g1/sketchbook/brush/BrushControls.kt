@@ -1,5 +1,10 @@
 package com.g1.sketchbook.brush
 
+import com.g1.sketchbook.data.paletteSlot
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.net.Uri
@@ -389,6 +394,9 @@ fun BrushControls(
     var colorWheelOpen by remember { mutableStateOf(false) }
     var editFavAt by remember { mutableIntStateOf(-1) } // -1 none, else favourites index being edited
     var favoritesGridOpen by remember { mutableStateOf(false) }
+    // 팔레트에서 꾹 눌러 바꾸는 중인 칸(-1이면 없음)과, 그 칸이 지금 칠하던 색이었는지.
+    var paletteEditAt by remember { mutableIntStateOf(-1) }
+    var paletteEditInUse by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var colorMenuOpen by remember { mutableStateOf(false) }
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
@@ -539,7 +547,20 @@ fun BrushControls(
             if (favoritesGridOpen) Popup(popupAnchor, { favoritesGridOpen = false }, PopupProperties(focusable = true)) {
                 FavoritesGridPopup(palette, color, erasing, onColor,
                     onEyedrop = { favoritesGridOpen = false; onToggleEyedrop() },
-                    onManage = { favoritesGridOpen = false; libraryManagerOpen = true })
+                    onManage = { favoritesGridOpen = false; libraryManagerOpen = true },
+                    onEdit = { i -> paletteEditInUse = !erasing && palette.getOrNull(i) == color; paletteEditAt = i })
+            }
+            // 팔레트 위에 겹쳐 연다. 닫으면 바뀐 팔레트가 그대로 보인다.
+            paletteSlot(libraries, activeLibraryIds, paletteEditAt)?.let { (id, at) ->
+                val lib = libraries.first { it.id == id }
+                Popup(popupAnchor, { paletteEditAt = -1 }, PopupProperties(focusable = true)) {
+                    ColorPickerCard(lib.colors[at],
+                        onColor = { c -> onEditLibraryColor(id, at, c); if (paletteEditInUse) onColor(c) },
+                        onEyedrop = { paletteEditAt = -1; favoritesGridOpen = false; onToggleEyedrop() },
+                        librarySwatch = LibrarySwatchContext(lib, at) { i, c ->
+                            onEditLibraryColor(id, i, c); if (i == at && paletteEditInUse) onColor(c)
+                        })
+                }
             }
             if (libraryManagerOpen) Popup(popupAnchor, { libraryManagerOpen = false }, PopupProperties(focusable = true)) {
                 ColorLibraryManagerPopup(libraries, activeLibraryIds,
@@ -1472,16 +1493,18 @@ private fun hslToRgb(h: Float, s: Float, l: Float): Triple<Int, Int, Int> {
 }
 
 /** 팔레트(활성 라이브러리 최대 3개를 이어붙인 색상)를 흰 칸막이 팔레트에 짜 놓은 물감으로
- *  보여주는 팝업 — 탭하면 그 색을 고른다. 색상 자체를 편집하거나 어떤 라이브러리를
- *  쓸지 고르려면 위쪽 "관리" 버튼으로 [ColorLibraryManagerPopup]을 연다(2026-09-08, 예전엔 이
- *  팝업 안에서 칸을 다시 탭해 바로 편집했는데, 라이브러리 개념이 생기면서 편집은 그쪽으로 옮김). */
+ *  보여주는 팝업 — 탭하면 그 색을 고르고, 꾹 누르면 [onEdit]으로 그 칸의 색을 바꾼다. 어떤 라이브러리를
+ *  쓸지 고르려면 위쪽 "관리" 버튼으로 [ColorLibraryManagerPopup]을 연다. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FavoritesGridPopup(
     palette: List<Long>, color: Long, erasing: Boolean,
     onColor: (Long) -> Unit, onEyedrop: () -> Unit = {},
     /** null이면 "관리" 버튼을 숨긴다(색만 고르는 폴라로이드 꾸미기 화면). */
     onManage: (() -> Unit)?,
+    onEdit: ((Int) -> Unit)? = null,
 ) {
+    val haptics = LocalHapticFeedback.current
     PaletteBoard {
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp)) {
             Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1493,7 +1516,10 @@ internal fun FavoritesGridPopup(
             } else {
                 FavoritesGrid(palette) { i, c, width ->
                     PaintWell(Color(c), i, selected = !erasing && c == color,
-                        Modifier.size(width, WellHeight.dp).clickable(onClickLabel = "팔레트 색상 ${i + 1}") { onColor(c) })
+                        Modifier.size(width, WellHeight.dp).combinedClickable(
+                            onClickLabel = "팔레트 색상 ${i + 1}", onLongClickLabel = "색 바꾸기",
+                            onLongClick = onEdit?.takeIf { i < palette.size }?.let { edit -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); edit(i) } },
+                        ) { onColor(c) })
                 }
             }
         }

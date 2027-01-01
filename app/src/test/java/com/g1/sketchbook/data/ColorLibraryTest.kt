@@ -88,4 +88,18 @@ class ColorLibraryTest {
     @Test fun parseLibrariesReturnsNullForNonNumericColor() {
         assertEquals(null, parseLibraries("x이름not,a,number,4,5,6,7"))
     }
+
+    @Test
+    fun paletteSlotPointsAtTheColorShownInThatWell() {
+        val libs = listOf("a", "b", "c").mapIndexed { n, id -> ColorLibrary(id, id, List(LibraryColorCount) { (n * 10 + it).toLong() }) }
+        val active = listOf("c", "gone", "a")
+        val palette = deriveLibraryPalette(libs, active)
+        palette.forEachIndexed { i, color ->
+            val (id, at) = paletteSlot(libs, active, i)!!
+            assertEquals(color, libs.first { it.id == id }.colors[at])
+            assertEquals(99L, deriveLibraryPalette(updateLibraryColor(libs, id, at, 99L), active)[i])
+        }
+        assertEquals(null, paletteSlot(libs, active, palette.size))
+        assertEquals(null, paletteSlot(libs, active, -1))
+    }
 }

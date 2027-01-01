@@ -24,6 +24,12 @@ fun deriveLibraryPalette(libraries: List<ColorLibrary>, activeIds: List<String>)
     return activeIds.mapNotNull { byId[it] }.flatMap { it.colors }
 }
 
+/** [deriveLibraryPalette]의 [at]번째 칸이 어느 라이브러리의 몇 번째 색인지. 없는 칸이면 null. */
+fun paletteSlot(libraries: List<ColorLibrary>, activeIds: List<String>, at: Int): Pair<String, Int>? {
+    val byId = libraries.associateBy { it.id }
+    return activeIds.mapNotNull { byId[it] }.flatMap { lib -> lib.colors.indices.map { lib.id to it } }.getOrNull(at)
+}
+
 /** 라이브러리 [id]를 활성 목록에서 토글한다 — 이미 들어있으면 빼고, 없으면 맨 뒤에 추가하되 이미
  *  [maxActive]개가 차 있으면 가장 먼저 선택했던(맨 앞) 것부터 밀어낸다(선입선출). */
 fun toggleActiveLibrary(activeIds: List<String>, id: String, maxActive: Int = ActiveLibraryCount): List<String> {
