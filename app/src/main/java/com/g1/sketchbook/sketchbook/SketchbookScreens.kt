@@ -1119,6 +1119,7 @@ fun SketchbookCanvasScreen(
     var eyedropPreview by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
     var page by remember { mutableIntStateOf((startPage ?: repo.lastPage(book.id)).coerceIn(0, book.pageCount - 1)) }
     LaunchedEffect(page) { repo.setLastPage(book.id, page) }
+    var pageTurns by remember { mutableIntStateOf(0) }
     val pageCount = book.pageCount   // fixed at MAX_PAGES from creation — no add/remove anymore
     var pagesOpen by remember { mutableStateOf(false) }
     var readModeOpen by remember { mutableStateOf(false) }
@@ -1187,7 +1188,7 @@ fun SketchbookCanvasScreen(
                     }
                     v.onEyedropCancel = { eyedropArmed = false; eyedropPreview = null }
                     v.onToggleToolbars = { toolbarCollapsed = !toolbarCollapsed }
-                    v.onThreeFingerSwipe = { dir -> goTo(page + dir) }
+                    v.onThreeFingerSwipe = if (session.swipePages) { dir -> goTo(page + dir); pageTurns++ } else null
                     v.onLassoTapOutside = { lassoActive = false; erasing = preLassoErasing; fillActive = preLassoFillActive }
                     v.onStylusButtonChanged = { pressed ->
                         if (pressed) {
@@ -1200,6 +1201,7 @@ fun SketchbookCanvasScreen(
                     v.onStrokeEnd = { val pg = page; v.exportContent()?.let { b -> savePageSynced(scope, repo, backup, myUid, book.id, pg, b) } }
                 },
             )
+            com.g1.sketchbook.ui.PageTurnNotice(pageTurns, page, pageCount)
             eyedropPreview?.let { (c, x, y) -> com.g1.sketchbook.brush.EyedropFloatingPreview(c, x, y) }
             lassoDeleteAt?.let { p -> com.g1.sketchbook.brush.LassoDeleteButton(p.x, p.y, onDelete = { view?.deleteLassoSelection() }) }
             // 올가미로 선택한 영역만 투명 배경 PNG로 갤러리에 저장(2026-08-30 요청) — 원본 캔버스는

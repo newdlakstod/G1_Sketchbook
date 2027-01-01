@@ -91,6 +91,11 @@ class SessionStore(context: Context, uid: String? = null) {
         get() = readGesture(KEY_GESTURE_LONGPRESS)
         set(value) = prefs.edit().putString(KEY_GESTURE_LONGPRESS, value.name).apply()
 
+    /** 세 손가락으로 밀어 스케치북 페이지를 넘길지. 처음에는 켜져 있고, 이 기기에만 저장한다. */
+    var swipePages: Boolean
+        get() = prefs.getBoolean("gesture_swipe_pages", true)
+        set(value) = prefs.edit().putBoolean("gesture_swipe_pages", value).apply()
+
     private fun readGesture(key: String, default: GestureAction = GestureAction.NONE): GestureAction =
         prefs.getString(key, null)?.let { runCatching { GestureAction.valueOf(it) }.getOrNull() } ?: default
 

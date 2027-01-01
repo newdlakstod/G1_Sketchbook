@@ -11,7 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -37,16 +36,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -84,7 +78,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -93,7 +86,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.g1.sketchbook.brush.GestureAction
 import com.g1.sketchbook.data.SessionStore
 import com.g1.sketchbook.sketchbook.Catalog
 import com.g1.sketchbook.sketchbook.DefaultSketchbookCoverColor
@@ -544,9 +536,6 @@ private fun SettingsTab(nickname: String, avatarVersion: Int, theme: ThemeMode, 
     val context = LocalContext.current
     val session = remember { SessionStore(context) }
     val scope = rememberCoroutineScope()
-    var gesture2Tap by remember { mutableStateOf(session.twoFingerTapAction) }
-    var gesture3Tap by remember { mutableStateOf(session.threeFingerTapAction) }
-    var gestureLongPress by remember { mutableStateOf(session.longPressAction) }
     // 계정 이미지 — 갤러리에서 골라 512px로 다운샘플 디코드 후 저장(표지 사진 선택과 동일 패턴).
     val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) scope.launch {
@@ -604,16 +593,7 @@ private fun SettingsTab(nickname: String, avatarVersion: Int, theme: ThemeMode, 
         }
         Spacer(Modifier.height(18.dp))
         SettingLabel("제스처")
-        Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Column(Modifier.padding(18.dp)) {
-                GestureActionRow("두 손가락 탭", gesture2Tap) { gesture2Tap = it; session.twoFingerTapAction = it }
-                Spacer(Modifier.height(16.dp))
-                GestureActionRow("세 손가락 탭", gesture3Tap) { gesture3Tap = it; session.threeFingerTapAction = it }
-                Spacer(Modifier.height(16.dp))
-                GestureActionRow("화면 길게 누르기", gestureLongPress) { gestureLongPress = it; session.longPressAction = it }
-            }
-        }
+        GestureSettings(session)
         Spacer(Modifier.height(18.dp))
         SettingLabel("정보")
         Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
@@ -664,64 +644,6 @@ private fun SettingLabel(text: String) {
     Text(text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
-}
-
-private fun gestureActionLabel(a: GestureAction) = when (a) {
-    GestureAction.NONE -> "없음"
-    GestureAction.UNDO -> "되돌리기"
-    GestureAction.REDO -> "다시 실행"
-    GestureAction.EYEDROP -> "색상 스포이드"
-    GestureAction.TOGGLE_TOOLBARS -> "브러시바 최소화/펼치기"
-}
-
-private fun gestureActionIcon(a: GestureAction): ImageVector = when (a) {
-    GestureAction.NONE -> Icons.Filled.Block
-    GestureAction.UNDO -> Icons.AutoMirrored.Filled.Undo
-    GestureAction.REDO -> Icons.AutoMirrored.Filled.Redo
-    GestureAction.EYEDROP -> Icons.Filled.Colorize
-    GestureAction.TOGGLE_TOOLBARS -> Icons.Filled.UnfoldLess
-}
-
-/** One gesture's mapping: a label plus a row of circular icon buttons (시안: Procreate 제스처 설정
- *  화면처럼 원형 버튼 + 아래 라벨, 선택된 것만 굵은 테두리). 5개가 좁은 화면에서 다 안 들어갈 수
- *  있어 가로 스크롤 허용(시안도 마지막 항목이 화면 밖으로 살짝 잘려 스크롤되는 형태였음). */
-@Composable
-private fun GestureActionRow(label: String, selected: GestureAction, onSelect: (GestureAction) -> Unit) {
-    Column {
-        Text(label, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        Spacer(Modifier.height(10.dp))
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            GestureAction.entries.forEach { a -> GestureCircleButton(a, selected == a) { onSelect(a) } }
-        }
-    }
-}
-
-@Composable
-private fun GestureCircleButton(action: GestureAction, selected: Boolean, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(58.dp)) {
-        Box(
-            Modifier.size(48.dp).clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .border(
-                    if (selected) 2.dp else 1.dp,
-                    if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
-                    CircleShape,
-                )
-                .clickable(onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(gestureActionIcon(action), gestureActionLabel(action), modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            gestureActionLabel(action), fontSize = 10.sp, textAlign = TextAlign.Center, maxLines = 2,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
 }
 
 /** 계정 이미지 — 한 번이라도 갤러리에서 골랐으면 그 사진(원형 크롭), 아니면 로그인 실루엣
