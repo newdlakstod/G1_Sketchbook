@@ -11,8 +11,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,23 +27,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Opacity
@@ -58,11 +59,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,10 +88,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -104,7 +106,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlin.math.roundToInt
 import com.g1.sketchbook.R
 import com.g1.sketchbook.brush.BrushControls
 import com.g1.sketchbook.brush.BrushType
@@ -112,21 +113,23 @@ import com.g1.sketchbook.brush.BrushView
 import com.g1.sketchbook.brush.ColorPickerCard
 import com.g1.sketchbook.brush.IconSliderRow
 import com.g1.sketchbook.brush.alignment
-import com.g1.sketchbook.diary.export.FrameScreen
+import com.g1.sketchbook.diary.export.FrameStrip
+import com.g1.sketchbook.diary.export.FrameStyle
 import com.g1.sketchbook.diary.export.MonthPosterScreen
 import com.g1.sketchbook.diary.export.PolaroidScreen
 import com.g1.sketchbook.diary.export.PosterDay
-import com.g1.sketchbook.diary.export.renderPolaroid
-import com.g1.sketchbook.diary.export.renderFrame
-import com.g1.sketchbook.diary.export.loadFrameImage
 import com.g1.sketchbook.diary.export.handwriting
-import com.g1.sketchbook.diary.export.FrameStyle
+import com.g1.sketchbook.diary.export.loadFrameImage
+import com.g1.sketchbook.diary.export.rememberExporter
+import com.g1.sketchbook.diary.export.renderFrame
+import com.g1.sketchbook.diary.export.renderPolaroid
 import com.g1.sketchbook.sketchbook.Catalog
 import com.g1.sketchbook.ui.IconSaveCalendar
 import com.g1.sketchbook.ui.IconSaveFrame
 import com.g1.sketchbook.ui.IconSavePolaroid
 import com.g1.sketchbook.ui.IconSaveSketch
 import com.g1.sketchbook.ui.IconSaveTransparent
+import com.g1.sketchbook.ui.SaveChip
 import com.g1.sketchbook.ui.SaveOption
 import com.g1.sketchbook.ui.SaveSheet
 import com.g1.sketchbook.ui.bounceClick
@@ -138,14 +141,14 @@ import com.g1.sketchbook.ui.theme.BodoniMTBlack
 import com.g1.sketchbook.ui.theme.Cavorting
 import com.g1.sketchbook.ui.theme.Dimens
 import com.g1.sketchbook.ui.theme.Pretendard
+import java.util.Calendar
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.withContext
-import java.util.Calendar
 
 // ---------------- 그림일기 편집 (full-screen A4 editor for one date) ----------------
 
@@ -675,8 +678,7 @@ fun CleanCalendarScreen(
         }
         val close = { export = null }
         when (val e = export) {
-            is DiaryExport.Frame -> FrameScreen(e.date, e.bitmap, { loadFullDiary(repo, e.date) }, close)
-            is DiaryExport.Polaroid -> PolaroidScreen(e.date, e.bitmap, { loadFullDiary(repo, e.date) }, close, previewMode)
+            is DiaryExport.Polaroid -> PolaroidScreen(e.date, e.bitmap, { loadFullDiary(repo, e.date) }, close, previewMode, e.showDate)
             is DiaryExport.Poster -> MonthPosterScreen(e.year, e.month, { posterDay(repo, it) }, close)
             null -> {}
         }
@@ -685,8 +687,7 @@ fun CleanCalendarScreen(
 
 /** 달력 위에 띄우는 내보내기 화면. */
 private sealed interface DiaryExport {
-    class Polaroid(val date: String, val bitmap: Bitmap) : DiaryExport
-    class Frame(val date: String, val bitmap: Bitmap) : DiaryExport
+    class Polaroid(val date: String, val bitmap: Bitmap, val showDate: Boolean) : DiaryExport
     class Poster(val year: Int, val month: Int) : DiaryExport
 }
 
@@ -786,6 +787,8 @@ private fun CleanDetailBody(
     val ctx = LocalContext.current
     val savedPhotos = com.g1.sketchbook.ui.LocalSavedPhotos.current
     var showDownloadSheet by remember { mutableStateOf(false) }
+    // 저장하는 동안 창을 닫아도 저장은 끝까지 되도록 창이 아니라 여기에 둔다.
+    val exporter = rememberExporter { showDownloadSheet = false }
     var showOverlayPlacement by remember(date) { mutableStateOf(false) }
     // 보기 전용 확대/축소 — 그림 자체는 수정하지 않으므로 BrushView의 캔버스가 아니라 표준 Compose
     // 제스처로 충분(1x~5x, 다 축소하면 팬도 원점으로 되돌림).
@@ -865,15 +868,25 @@ private fun CleanDetailBody(
                                 content.recycle()
                             }
                         },
-                        onPolaroid = {
-                            showDownloadSheet = false
-                            onExport(DiaryExport.Polaroid(date, displayBitmap))
+                        saving = exporter.saving,
+                        onPolaroid = { showDate ->
+                            exporter.save("daymory_${date}_polaroid") {
+                                renderPolaroid(loadFullDiary(repo, date) ?: displayBitmap, null, date.takeIf { showDate }, handwriting(ctx))
+                            }
                         },
-                        onFramed = {
-                            showDownloadSheet = false
-                            onExport(DiaryExport.Frame(date, displayBitmap))
+                        onFramed = { style, showDate ->
+                            exporter.save("daymory_${date}_frame") {
+                                renderFrame(loadFrameImage(ctx, style, 1), style, loadFullDiary(repo, date) ?: displayBitmap, date.takeIf { showDate }, handwriting(ctx))
+                            }
                         },
-                        onOverlay = {
+                        onCalendar = {
+                            exporter.save("daymory_${date}_calendar") { renderCalendarOverlayDiaryBitmap(ctx, displayBitmap, date, DefaultOverlayPlacement) }
+                        },
+                        onWriteOnPolaroid = { showDate ->
+                            showDownloadSheet = false
+                            onExport(DiaryExport.Polaroid(date, displayBitmap, showDate))
+                        },
+                        onEditCalendar = {
                             showDownloadSheet = false
                             showOverlayPlacement = true
                         },
@@ -928,38 +941,55 @@ private fun CleanDetailBody(
     }
 }
 
-/** 일기 저장 창 — 다섯 가지 중 하나를 고른다. 미리보기는 그날 일기로 만든 실제 결과의 작은 그림이고,
- *  폴라로이드·액자·달력은 꾸미는 화면을 처음 열었을 때의 모습이다. */
+/** 일기 저장 창 — 다섯 가지 중 하나를 고르고, 액자 모양도 여기서 바로 고른다. "저장"은 어느 종류든 보이는 그대로
+ *  바로 저장하고, 글씨 쓰기와 달력 꾸미기는 원할 때만 따로 연다(2027-01-01). */
 @Composable
 private fun DownloadOptionsSheet(
-    bitmap: Bitmap, date: String, loadContent: () -> Bitmap?,
+    bitmap: Bitmap, date: String, loadContent: () -> Bitmap?, saving: Boolean,
     onDismiss: () -> Unit,
     onPlain: () -> Unit,
     onTransparent: () -> Unit,
-    onPolaroid: () -> Unit,
-    onFramed: () -> Unit,
-    onOverlay: () -> Unit,
+    onPolaroid: (showDate: Boolean) -> Unit,
+    onFramed: (FrameStyle, showDate: Boolean) -> Unit,
+    onCalendar: () -> Unit,
+    onWriteOnPolaroid: (showDate: Boolean) -> Unit,
+    onEditCalendar: () -> Unit,
 ) {
     val ctx = LocalContext.current
+    var style by remember { mutableStateOf(FrameStyle.ANTIQUE) }
+    var showDate by remember { mutableStateOf(true) }
     suspend fun make(block: () -> Bitmap?) = withContext(Dispatchers.Default) { block() }
+    val dateChip: @Composable () -> Unit = { SaveChip("날짜", checked = showDate) { if (!saving) showDate = !showDate } }
     SaveSheet(
         listOf(
             SaveOption("스케치", IconSaveSketch, { make { previewSized(bitmap) } }, onPlain),
             SaveOption("투명 배경", IconSaveTransparent, { make { loadContent()?.let(::onCheckerboard) } }, onTransparent),
-            SaveOption("폴라로이드", IconSavePolaroid, {
-                make { previewSized(renderPolaroid(bitmap, null, date, handwriting(ctx))) }
-            }, onPolaroid),
-            SaveOption("액자", IconSaveFrame, {
-                make {
-                    val style = FrameStyle.ANTIQUE
-                    previewSized(renderFrame(loadFrameImage(ctx, style, 2), style, bitmap, date, handwriting(ctx)))
-                }
-            }, onFramed),
-            SaveOption("달력", IconSaveCalendar, {
-                make { previewSized(renderCalendarOverlayDiaryBitmap(ctx, bitmap, date, DefaultOverlayPlacement)) }
-            }, onOverlay),
+            SaveOption(
+                "폴라로이드", IconSavePolaroid,
+                { make { previewSized(renderPolaroid(bitmap, null, date.takeIf { showDate }, handwriting(ctx))) } },
+                onClick = { onPolaroid(showDate) }, key = showDate,
+                controls = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SaveChip("글씨 쓰기", icon = Icons.Filled.Edit) { if (!saving) onWriteOnPolaroid(showDate) }
+                        dateChip()
+                    }
+                },
+            ),
+            SaveOption(
+                "액자", IconSaveFrame,
+                { make { previewSized(renderFrame(loadFrameImage(ctx, style, 2), style, bitmap, date.takeIf { showDate }, handwriting(ctx))) } },
+                onClick = { onFramed(style, showDate) }, key = style to showDate,
+                corner = dateChip,
+                controls = { FrameStrip(bitmap, style) { if (!saving) style = it } },
+            ),
+            SaveOption(
+                "달력", IconSaveCalendar,
+                { make { previewSized(renderCalendarOverlayDiaryBitmap(ctx, bitmap, date, DefaultOverlayPlacement)) } },
+                onClick = onCalendar,
+                controls = { SaveChip("달력 꾸미기", icon = Icons.Filled.Edit) { if (!saving) onEditCalendar() } },
+            ),
         ),
-        onDismiss,
+        onDismiss, saving,
     )
 }
 

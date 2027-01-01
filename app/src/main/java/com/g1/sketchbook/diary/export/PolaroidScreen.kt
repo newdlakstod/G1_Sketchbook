@@ -86,7 +86,7 @@ private val CardRatio = PolaroidSpec.card.width / PolaroidSpec.card.height
 /** 폴라로이드 꾸미기 화면. 사진 아래 흰 칸에만 쓰고 그릴 수 있고, 꾸민 내용은 저장된 이미지에만 남는다.
  *  [bitmap]은 화면에 쓰는 일기 그림이고, 저장할 때는 [loadFull]로 원래 크기를 다시 읽는다. */
 @Composable
-internal fun PolaroidScreen(date: String, bitmap: Bitmap, loadFull: () -> Bitmap?, onClose: () -> Unit, previewMode: Boolean = false) {
+internal fun PolaroidScreen(date: String, bitmap: Bitmap, loadFull: () -> Bitmap?, onClose: () -> Unit, previewMode: Boolean = false, startWithDate: Boolean = true) {
     val ctx = LocalContext.current
     val typeface = remember(ctx) { handwriting(ctx) }
     val photoPaint = remember(bitmap) { coverPaint(bitmap, PolaroidSpec.photo) }
@@ -95,7 +95,7 @@ internal fun PolaroidScreen(date: String, bitmap: Bitmap, loadFull: () -> Bitmap
     val palette = remember(session) { session?.let { deriveLibraryPalette(it.libraries, it.activeLibraryIds) } ?: SessionStore.DefaultFavorites }
 
     var view by remember { mutableStateOf<BrushView?>(null) }
-    var showDate by remember { mutableStateOf(true) }
+    var showDate by remember { mutableStateOf(startWithDate) }
     var whole by remember { mutableStateOf(false) }   // 전체 보기(그리기 꺼짐) / 크게 쓰기
     var brush by remember { mutableStateOf(BrushType.PEN) }
     var erasing by remember { mutableStateOf(false) }
