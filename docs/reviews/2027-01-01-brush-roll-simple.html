@@ -1,0 +1,74 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>단순한 도구와 늘 떠 있는 조절 막대</title>
+<style>
+@font-face{font-family:P;src:url(../../app/src/main/res/font/pretendard_regular.otf);font-weight:400}
+@font-face{font-family:P;src:url(../../app/src/main/res/font/pretendard_bold.otf);font-weight:700}
+*{box-sizing:border-box}body{margin:0;background:#e9e6df;font-family:P,sans-serif;color:#2b2a28;padding:28px;word-break:keep-all}button{font-family:inherit}
+.ink{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 20px;font-size:15px}.ink button{width:30px;height:30px;border-radius:50%;border:2px solid #fff;cursor:pointer}.ink button.on{outline:2px solid #008484}
+.all{display:flex;gap:32px;flex-wrap:wrap}h2{font-size:18px;margin:0 0 12px}
+.phone{width:372px;height:500px;background:#fffdf8;border-radius:26px;overflow:hidden;position:relative;box-shadow:0 6px 24px #0002}
+.bar{position:absolute;top:12px;left:10px;right:10px;height:52px;border-radius:26px;background:#fff;box-shadow:0 3px 12px #0002;display:flex;align-items:center;justify-content:space-around;padding:0 8px;z-index:5}
+.bar svg{width:23px;height:23px;fill:none;stroke:#55524c;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.bar b{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;cursor:pointer}.bar .sel{background:#dceeed}.bar i{width:25px;height:25px;border-radius:50%}
+.draw{position:absolute;left:0;top:236px;cursor:crosshair}
+.roll{position:absolute;left:10px;right:10px;top:70px;height:100px;z-index:4;clip-path:inset(0 -8px -14px -8px);transition:clip-path .38s cubic-bezier(.3,.8,.3,1)}
+.shut .roll{clip-path:inset(0 100% -14px -8px);pointer-events:none;transition-duration:.22s}
+.back{position:absolute;inset:24px 0 0;border-radius:16px;background:#f1e7d3;box-shadow:0 3px 10px #0002}
+.cloth{position:absolute;left:0;right:0;bottom:0;height:24px;border-radius:0 0 16px 16px;background:#d9c6a1;pointer-events:none}
+.cloth:before{content:"";position:absolute;left:12px;right:12px;top:6px;border-top:2px dashed #b89d6e}
+.tools{position:absolute;inset:0 4px;display:flex;overflow:hidden;border-radius:0 0 16px 16px}
+.tools button{flex:1;border:0;background:none;padding:0;position:relative;cursor:pointer}
+.tools svg{position:absolute;left:50%;width:50px;height:125px;margin-left:-25px;bottom:-47px;transition:bottom .34s cubic-bezier(.2,1.7,.4,1)}
+.tools .on svg{bottom:-24px}.shut .tools svg{bottom:-125px}
+.tools .on g.w{animation:w .5s ease-out;transform-origin:22px 110px}@keyframes w{30%{transform:rotate(-5deg)}60%{transform:rotate(4deg)}85%{transform:rotate(-1.5deg)}}
+.side{position:absolute;left:6px;top:184px;width:38px;height:262px;border-radius:19px;background:#ffffffd9;border:1px solid #0001;z-index:3;touch-action:none}.side svg{display:block;cursor:pointer}
+.big{width:760px;height:500px;background:#f1e7d3;border-radius:26px;display:grid;grid-template-columns:repeat(8,1fr);align-items:end;overflow:hidden;position:relative;padding:0 14px}
+.big svg{width:100%;height:auto;display:block;margin-bottom:-20px}.big div{text-align:center;font-size:14px;color:#6a6252;position:relative;height:100%;display:flex;flex-direction:column;justify-content:center}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+<div class="ink">색 바꾸기 <span id="inks" style="display:flex;gap:8px"></span><span style="color:#5b5852">· 도구를 눌러 고르기 · 붓 아이콘으로 접고 펴기 · 그림 쪽을 누르면 필통만 접힘 · 왼쪽 막대를 끌어 굵기와 투명도 조절</span></div>
+<div class="all"><section><h2>앱에서 보이는 모습</h2><div class="phone" id="C"></div></section>
+<section><h2>도구를 크게 본 모습 (이름은 앱에 안 나옵니다)</h2><div class="big" id="big"></div></section></div>
+<script>
+const N=['볼펜','연필','크레파스','수채화','리소 거친','리소 젖은','과슈','유화'],INK=['#28508f','#c8473d','#2f6b4f','#e2a63a','#222222'];let ink=INK[0];
+const state={C:6},rnd=s=>()=>(s=(s*16807)%2147483647)/2147483647;
+const hex=c=>[1,3,5].map(i=>parseInt(c.substr(i,2),16)),shade=(c,k,a=1)=>{const v=hex(c).map(x=>k<0?x*(1+k):x+(255-x)*k);return`rgba(${v.map(Math.round)},${a})`};
+function stroke(g,t,pts,w,seed){const r=rnd(seed+77),P=[];for(let i=0;i<=160;i++){const u=i/160,[a,b,c,d]=pts,v=1-u,f=k=>v*v*v*a[k]+3*v*v*u*b[k]+3*v*u*u*c[k]+u*u*u*d[k];P.push([f(0),f(1)])}
+ const nor=i=>{const a=P[Math.max(0,i-1)],b=P[Math.min(160,i+1)],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return[-(b[1]-a[1])/l,(b[0]-a[0])/l]};
+ const path=(o,i0=0,i1=160)=>{g.beginPath();for(let i=i0;i<=i1;i++){const n=nor(i);g.lineTo(P[i][0]+n[0]*o,P[i][1]+n[1]*o)}g.stroke()};g.lineCap='round';g.lineJoin='round';g.globalAlpha=1;
+ if(t==0){g.strokeStyle=ink;g.lineWidth=w*.13;path(0)}
+ if(t==1)for(let i=0;i<w*60;i++){const k=r()*160|0,n=nor(k),o=(r()-.5)*w*.3;g.fillStyle=shade(ink,.1,.45);g.fillRect(P[k][0]+n[0]*o,P[k][1]+n[1]*o,1,1)}
+ if(t==2||t==4)for(let i=0;i<w*(t==2?75:42);i++){const k=r()*160|0,n=nor(k),o=(r()-.5)*w*.8;g.fillStyle=shade(ink,r()*.2,t==2?.7:.9);const s=t==2?1.3:.8+r()*1.9;g.beginPath();g.arc(P[k][0]+n[0]*o,P[k][1]+n[1]*o,s*.7,0,7);g.fill()}
+ if(t==3){const c=document.createElement('canvas');c.width=g.canvas.width;c.height=g.canvas.height;const h=c.getContext('2d');h.setTransform(g.getTransform());h.lineCap='round';h.lineJoin='round';const keep=g;for(const[a,l]of[[.35,w*.95],[.55,w*.8]]){h.globalCompositeOperation='source-over';h.strokeStyle=shade(ink,.25,a);h.lineWidth=l;h.beginPath();P.forEach(p=>h.lineTo(...p));h.stroke();if(a<.5){h.globalCompositeOperation='destination-out';h.strokeStyle='#0005';h.lineWidth=w*.84;h.stroke()}}keep.save();keep.setTransform(1,0,0,1,0,0);keep.globalAlpha=.75;keep.drawImage(c,0,0);keep.restore()}
+ if(t==5){g.strokeStyle=shade(ink,.06,.88);g.lineWidth=w*.75;path(0);for(let i=0;i<w*3;i++){const k=r()*160|0,n=nor(k),o=(r()-.5)*w*.7;g.fillStyle=shade(ink,.3,.35);g.beginPath();g.arc(P[k][0]+n[0]*o,P[k][1]+n[1]*o,1+r()*1.5,0,7);g.fill()}}
+ if(t>=6){const n=Math.round(w*1.2);g.lineCap='butt';for(let i=0;i<n;i++){const o=(i/(n-1)-.5)*w,b=r();g.strokeStyle=shade(ink,(b-.5)*(t==6?.34:.3));g.lineWidth=w/n*1.9;path(o,r()*5|0,160-(r()*6|0))}
+  if(t==6)for(let i=0;i<w*55;i++){const k=3+r()*154|0,m=nor(k),o=(r()-.5)*w*.94;g.fillStyle=shade(ink,r()>.5?.35:-.3,.3);g.fillRect(P[k][0]+m[0]*o,P[k][1]+m[1]*o,1.1,1.1)}
+  else{for(let i=0;i<4;i++){const o=(r()-.5)*w*.7;g.lineWidth=w*.05;g.strokeStyle=shade(ink,.45,.55);path(o,6,152);g.strokeStyle=shade(ink,-.45,.5);path(o+w*.055,6,152)}g.lineWidth=w*.08;g.strokeStyle=shade(ink,.45,.8);path(-w*.45,3,157);g.strokeStyle=shade(ink,-.5,.7);path(w*.47,3,157)}}}
+function cv(w,h,t,pts,sw){const c=document.createElement('canvas');c.width=w*3;c.height=h*3;const g=c.getContext('2d');g.scale(3,3);stroke(g,t,pts,sw,t*9+3);return c}
+
+
+// 색면은 셋뿐: 지금 색, 금속, 손잡이.
+const D='',MT='#b9bdb9',WD='#d3a066',DK='#4a525c',WH='#fffaf0';
+const f=(d,c)=>`<path d="${d}" fill="${c}"/>`;
+const tool=[
+()=>f('M20 12V6a2 2 0 014 0v6z',ink)+f('M15 32l4.500-20h5L29 32z',MT)+f('M14 32h16v78H14z',DK),
+()=>f('M13 34L20.300 8q1.700-4 3.400 0L31 34z','#f6dcae')+f('M17.500 18L20.300 8q1.700-4 3.400 0l2.800 10z',ink)+f('M13 34h18v76H13z',WD),
+()=>f('M15 27l2-17q.8-6 5-6t5 6l2 17z',ink)+f('M12 27h20v83H12z',WH)+f('M12 36h20v5H12z',ink),
+()=>f('M15 38Q8 24 22 3q14 21 7 35z',ink)+f('M15 38h14l-2 16H17z',MT)+f('M17 54h10l1 56H16z',WD),
+()=>f('M20 24h4v18h-4z',MT)+f('M6 9q0-4 4-4h24q4 0 4 4v15q0 4-4 4H10q-4 0-4-4z',ink)+f('M16 46q0-4 4-4h4q4 0 4 4v64H16z',WD),
+()=>f('M10 16.500q0-1.500 1.500-2.200L32 5.500q2-.8 2 1.500v25H10z',ink)+f('M12 32h20v11H12z',MT)+f('M17 43h10l1 67H16z',WD),
+()=>f('M9 34V10q0-5 5-5h16q5 0 5 5v24z',ink)+f('M9 34h26v14H9z',MT)+f('M9 48h26l-7 16v46H16V64z',WD),
+()=>f('M16 45V8q0-5 4.500-4.500Q31 8 30 30q-.5 9-4 15z',ink)+f('M20 44h4v12h-4z',MT)+f('M16 60q0-4 4-4h4q4 0 4 4v50H16z',WD)];
+const icon=i=>`<svg viewBox="0 0 24 24">${i}</svg>`;
+const big=id=>{const c=cv(372,240,state[id],[[50,170],[130,20],[210,250],[325,80]],6+val[0]*58);c.style.opacity=.08+val[1]*.92;c.style.cssText='width:372px;height:240px';return c};
+const val=[.55,1];
+function side(p){const e=p.querySelector('.side');if(!e)return;const y=k=>k*131+16+(1-val[k])*99;e.innerHTML=`<svg width="36" height="260"><defs><linearGradient id="op" x2="0" y2="1"><stop stop-color="${ink}"/><stop offset="1" stop-color="${ink}" stop-opacity=".06"/></linearGradient><clipPath id="lo"><path d="M0 ${y(0)}h36v140H0z"/></clipPath></defs><path d="M10 16h16l-6.500 99h-3z" fill="#ddd8cd"/><path d="M10 16h16l-6.500 99h-3z" fill="${ink}" clip-path="url(#lo)"/><path d="M10 130h16" stroke="#ddd8cd"/><rect x="10" y="147" width="16" height="99" rx="8" fill="url(#op)" stroke="#0002"/>${[0,1].map(k=>`<circle cx="18" cy="${y(k)}" r="9" fill="#fff" stroke="#008484" stroke-width="3"/>`).join('')}</svg>`;
+ e.onpointerdown=a=>{const k=a.clientY-e.getBoundingClientRect().top>131?1:0,mv=b=>{val[k]=Math.max(0,Math.min(1,1-(b.clientY-e.getBoundingClientRect().top-k*131-16)/99));mark()};mv(a);window.onpointermove=mv;window.onpointerup=()=>window.onpointermove=null}}
+function mark(){const p=C;p.querySelectorAll('.tools button').forEach((b,k)=>{b.classList.toggle('on',k==state.C);b.setAttribute('aria-pressed',k==state.C)});p.querySelector('.draw').replaceChildren(big('C'));side(p)}
+function build(){const p=C;p.innerHTML=`<div class="bar"><b>${icon('<path d="M8 6L4 10l4 4M4 10h10a5 5 0 010 10h-3"/>')}</b><b>${icon('<path d="M16 6l4 4-4 4M20 10H10a5 5 0 000 10h3"/>')}</b><b class="sel" data-b>${icon('<path d="M4 20c0-4 2-5 4-5s3 2 2 4-4 2-6 1zM10 14L19 4l1 1-9 10"/>')}</b><b>${icon('<path d="M4 15l9-9 6 6-7 7H8z"/>')}</b><b>${icon('<ellipse cx="12" cy="10" rx="8" ry="5"/><path d="M7 14q-1 4 2 6"/>')}</b><b>${icon('<path d="M5 12l7-7 7 7-7 7z"/>')}</b><b><i style="background:${ink}"></i></b></div>
+<div class="roll"><div class="back"></div><div class="tools">${N.map((n,k)=>`<button aria-label="${n}"><svg viewBox="0 0 44 110">${D}<g class="w">${tool[k]()}</g></svg></button>`).join('')}</div><div class="cloth"></div></div><div class="side"></div><div class="draw"></div>`;side(p);
+ const roll=shut=>{const v=p.querySelectorAll('.tools svg');v.forEach((s,k)=>s.style.transitionDelay=shut?'0s':.1+k*.035+'s');p.classList.toggle('shut',shut);setTimeout(()=>v.forEach(s=>s.style.transitionDelay='0s'),700)};
+ p.querySelector('[data-b]').onclick=()=>roll(!p.classList.contains('shut'));p.querySelector('.draw').onclick=()=>roll(true);
+ p.querySelectorAll('.tools button').forEach((b,k)=>b.onclick=()=>{state.C=k;mark()});mark();
+ document.getElementById('big').innerHTML=N.map((n,k)=>`<div><svg viewBox="0 0 44 110" style="margin-bottom:14px">${D}${tool[k]()}</svg>${n}</div>`).join('')}
+const C=document.getElementById('C');function all(){build();inks.replaceChildren(...INK.map(c=>{const b=document.createElement('button');b.style.background=c;b.className=c==ink?'on':'';b.onclick=()=>{ink=c;all()};return b}))}
+const h=new URLSearchParams(location.search).get('ink');if(h)ink=INK[h];all();
+</script></html>
