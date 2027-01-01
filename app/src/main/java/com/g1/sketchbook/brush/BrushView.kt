@@ -2,7 +2,6 @@ package com.g1.sketchbook.brush
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.BlendMode
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
@@ -13,7 +12,6 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Shader
 import android.os.Build
 import android.os.SystemClock
 import android.util.AttributeSet
@@ -22,18 +20,15 @@ import android.view.View
 import com.g1.sketchbook.ui.theme.Dimens
 import kotlin.math.atan2
 import kotlin.math.ceil
-import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlin.random.Random
-import java.nio.ByteBuffer
 
-enum class BrushType { PEN, PENCIL, CRAYON, WATER, LITHO_ROUGH, LITHO_WET, GOUACHE, OIL }
+enum class BrushType { PEN, PENCIL, CRAYON, WATER, GOUACHE, OIL }
 
 /** Action a gesture can trigger — mapped per-gesture in Settings, off (NONE) by default. */
 enum class GestureAction { NONE, UNDO, REDO, EYEDROP, TOGGLE_TOOLBARS }
@@ -49,11 +44,6 @@ enum class GestureAction { NONE, UNDO, REDO, EYEDROP, TOGGLE_TOOLBARS }
 class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
 
     var brush = BrushType.PEN
-        set(value) {
-            // 종이 결은 처음 한 번만 만든다 — 첫 선이 멈칫하지 않게 붓을 고를 때 뒤에서 미리 해 둔다.
-            if (value != field && (value == BrushType.GOUACHE || value == BrushType.OIL)) kotlin.concurrent.thread { PaintNoise.prepare() }
-            field = value
-        }
     var color = 0xFF1E2D4C.toInt()
     // 캔버스 픽셀 기준 고정 지름 — 화면 밀도/줌(fitScale)과 무관하게 항상 같은 실제(종이 기준 mm) 굵기로
     // 찍힌다. 그래서 같은 단계라도 큰 캔버스(A3 등)에서는 화면에 맞춰 더 축소해서 보여주는 만큼
@@ -170,7 +160,14 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     private var content: Canvas? = null
     private var strokeBmp: Bitmap? = null
     private var strokeLayer: Canvas? = null
+    /** 이번 선을 긋기 전의 그림. 선이 끝나면 바뀐 자리만 맞추고, 선이 아닌 일(채우기, 되돌리기, 라소 등)로 그림이 바뀌면
+     *  [baseStale]을 켜서 다음 선을 시작할 때 한 번 통째로 맞춘다. 선마다 캔버스 전체를 복사하면 큰 종이에서 버벅거린다. */
     private var base: Bitmap? = null
+    private var baseLayer: Canvas? = null
+    private var baseStale = true
+    /** [TipStroke]가 픽셀마다 칠한 깊이를 적는 자리. 선이 끝나면 지나간 자리만 0으로 되돌린다. */
+    private var cover = ByteArray(0)
+    private val copyP = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
     private var pendingContent: Bitmap? = null
 
     /** [rect] is in canvas px, already clamped to the canvas bounds. Undo used to snapshot the
@@ -268,49 +265,10 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     private val path = Path()
     private val rnd = Random(7)
 
-    // 리소 브러시(거친/젖은) 전용 질감 타일 — 인스턴스당 한 번만 만들어 재사용한다. 시드는
-    // 세션마다 새로 뽑되(기기 간·재실행 간 동일함은 요구 안 됨), 한 번 뽑으면 이 BrushView가
-    // 살아있는 동안 고정이라 캔버스 위 같은 자리를 두 번 칠하면 항상 같은 무늬가 겹쳐 보인다
-    // ("리소그래피 판" 느낌, 2026-09-17).
-    private val lithoRoughSeed = Random.nextLong()
-    private val lithoWetSeed = Random.nextLong()
-    private val LithoTileSize = 256
-    private val LithoWetBlurRadius = 8
-
-    /** 극단적 저메모리로 타일 생성(`Bitmap.createBitmap`)이 실패하면 null — 이 경우 스탬프
-     *  함수가 셰이더 없는 단색 채우기로 대체한다. */
-    private val lithoRoughTile: Bitmap? by lazy { runCatching { grainBitmap(lithoRoughSeed, 0) }.getOrNull() }
-    private val lithoWetTile: Bitmap? by lazy { runCatching { grainBitmap(lithoWetSeed, LithoWetBlurRadius) }.getOrNull() }
-
-    private fun grainBitmap(seed: Long, blurRadius: Int): Bitmap {
-        val bytes = generateGrainTexture(LithoTileSize, seed, blurRadius)
-        val bmp = Bitmap.createBitmap(LithoTileSize, LithoTileSize, Bitmap.Config.ALPHA_8)
-        bmp.copyPixelsFromBuffer(ByteBuffer.wrap(bytes))
-        return bmp
-    }
-
-    // 현재 색으로 입힌 셰이더 Paint 캐시 — color가 바뀔 때만 다시 만든다(256x256 비트맵이라
-    // 매번 새로 만들어도 가볍지만, 스탬프마다 다시 만들 이유는 없음).
-    private var lithoRoughPaint: Paint? = null
-    private var lithoRoughPaintColor = 0
-    private var lithoWetPaint: Paint? = null
-    private var lithoWetPaintColor = 0
-
-    /** [tile](ALPHA_8, 흑백 질감)을 지금 [color]로 입힌 뒤 반복 타일링 셰이더를 건 Paint를
-     *  새로 만든다 — ALPHA_8 비트맵을 그리면 Paint의 색이 RGB로, 비트맵의 알파가 마스크로
-     *  쓰이는 표준 동작을 이용한다. */
-    private fun shaderPaintFor(tile: Bitmap): Paint {
-        val colored = Bitmap.createBitmap(tile.width, tile.height, Bitmap.Config.ARGB_8888)
-        val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = this@BrushView.color or (0xFF shl 24) }
-        Canvas(colored).drawBitmap(tile, 0f, 0f, tintPaint)
-        return Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            shader = BitmapShader(colored, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-        }
-    }
-
-    // 물감 붓(과슈, 유화)으로 긋고 있는 선. 선은 strokeBmp에 쌓고, 새로 칠한 범위([paintFresh])만 화면 그림에 합친다.
-    private var paintStroke: PaintStroke? = null
+    // 지금 긋고 있는 선. 선은 strokeBmp에 쌓고, 새로 칠한 범위([paintFresh])만 화면 그림에 합친다.
+    private var liveStroke: LiveStroke? = null
+    /** 이번 선이 지우개로 시작했는지. 긋는 중에 S펜 버튼으로 바뀌면 거기서 선을 나눈다. */
+    private var strokeErasing = false
     private val paintFresh = Rect()
     private val paintBoard = object : PixelBoard {
         override val width get() = cw
@@ -320,7 +278,6 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     }
 
     private var strokeStarted = false
-    private var acc = 0f
     private var lx = 0f; private var ly = 0f; private var lt = 0L
     // 터치 이벤트 사이 순간속도(dd/dt)는 샘플링 간격이 들쭉날쭉해서 프레임마다 크게 튄다 — 그대로
     // 굵기에 매핑하면 세그먼트마다 굵기가 뚝뚝 끊겨 소세지처럼 보인다(캡슐 모양 선분이 이웃과
@@ -339,6 +296,9 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         content = Canvas(contentBmp!!)
         pendingContent?.let { content!!.drawBitmap(it, null, RectF(0f, 0f, cw.toFloat(), ch.toFloat()), null); pendingContent = null }
         strokeBmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888); strokeLayer = Canvas(strokeBmp!!)
+        base = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888); baseLayer = Canvas(base!!); baseStale = true
+        cover = ByteArray(cw * ch)
+        kotlin.concurrent.thread { PaintNoise.prepare() }   // 첫 선이 멈칫하지 않게 종이 결을 뒤에서 미리 만든다
         undo.clear(); redo.clear()
         clearSelection()
         resetZoom(); computeDisplay(); invalidate()
@@ -504,6 +464,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     /** Clears+redraws only [e]'s rect — a whole-canvas entry (rect = full canvas, from [pushUndo])
      *  still works, since clipping to the full canvas rect is a no-op. */
     private fun restore(e: UndoEntry) {
+        baseStale = true
         content?.let { c ->
             c.save(); c.clipRect(e.rect); c.drawColor(0, PorterDuff.Mode.CLEAR)
             c.drawBitmap(e.patch, e.rect.left.toFloat(), e.rect.top.toFloat(), null); c.restore()
@@ -528,22 +489,22 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     // Only whole-canvas ops (clear, lasso move/delete, flood fill) call this now — regular strokes
     // commit a small dirty-rect patch instead, see [commitStrokeUndo].
     private fun pushUndo() {
+        baseStale = true
         val cb = contentBmp ?: return
         pushTo(undo, UndoEntry(cb.copy(Bitmap.Config.ARGB_8888, false), Rect(0, 0, cw, ch)))
     }
-    /** Called once per committed stroke (from [endStroke], before [base] is cleared) — crops the
+    /** Called once per committed stroke (from [endStroke], before [base] catches up) — crops the
      *  pre-stroke pixels out of [base] within [dirtyRect] instead of snapshotting the whole canvas. */
     private fun commitStrokeUndo() {
         val b = base ?: return
-        val dr = dirtyRect ?: return
-        val r = Rect(floor(dr.left).toInt(), floor(dr.top).toInt(), ceil(dr.right).toInt(), ceil(dr.bottom).toInt())
-        if (!r.intersect(0, 0, cw, ch) || r.width() <= 0 || r.height() <= 0) return
+        val r = dirtyBounds() ?: return
         pushTo(undo, UndoEntry(Bitmap.createBitmap(b, r.left, r.top, r.width(), r.height()), r))
     }
 
     fun loadContent(saved: Bitmap?) {
         undo.clear(); redo.clear()
         clearSelection()
+        baseStale = true
         val c = content
         if (c != null && cw > 0) {
             c.drawColor(0, PorterDuff.Mode.CLEAR)
@@ -694,7 +655,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 pinching = false
-                val p = mapPoint(e.x, e.y); acc = 0f; lx = p[0]; ly = p[1]; lt = now; smoothedSpeed = 0f
+                val p = mapPoint(e.x, e.y); lx = p[0]; ly = p[1]; lt = now; smoothedSpeed = 0f
                 downX = e.x; downY = e.y
                 beginStroke(lx, ly)
                 if (longPressAction != GestureAction.NONE) {
@@ -767,14 +728,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
                         processMovePoint(e.getHistoricalX(i), e.getHistoricalY(i), e.getHistoricalEventTime(i))
                     }
                     processMovePoint(e.x, e.y, now)
-                    // PEN/WATER는 strokeMove 안에서 매번 composite()(전체 캔버스 clear + 비트맵 2장
-                    // drawBitmap)를 불렀었는데, 태블릿/S펜처럼 historySize가 큰 기기에서는 ACTION_MOVE
-                    // 한 번에 그 무거운 composite()가 historySize+1번 반복되어 워터브러시 렉의 주범이었다
-                    // (2026-08-30, "태블릿에서 수채화 브러쉬 렉이 너무 심함" 리포트로 확인). 스탬프는
-                    // strokeMove 안에서 그대로 다 찍되, 화면에 보여주는 composite()는 이 배치 전체가
-                    // 끝난 뒤 딱 한 번만 부른다 — 최종적으로 그려지는 픽셀은 동일하고, 중간 프레임을
-                    // 안 보여주는 것뿐이라 시각적 차이는 없다.
-                    if (strokeStarted && (brush == BrushType.PEN || brush == BrushType.WATER) && !effectiveErasing) composite()
+                    // 묶여 온 점을 모두 그린 뒤 화면에는 한 번만 합친다.
                     compositePaint()
                     invalidate()
                     if (longPressPending && hypot(e.x - downX, e.y - downY) > tapSlopPx) {
@@ -825,8 +779,8 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
      *  so there's nothing to undo here — just drop the pending tap. */
     private fun discardStroke() {
         if (fillMode) { strokeStarted = false; invalidate(); return }
-        base?.let { b -> content?.let { it.drawColor(0, PorterDuff.Mode.CLEAR); it.drawBitmap(b, 0f, 0f, null) } }
-        strokeStarted = false; base = null; dirtyRect = null; invalidate()
+        dirtyBounds()?.let { r -> base?.let { content?.drawBitmap(it, r, r, copyP) }; wipeStroke(r) }
+        liveStroke = null; strokeStarted = false; dirtyRect = null; invalidate()
     }
 
     /** [dir] is only meaningful for PAGE_TURN (a tap gesture has no direction, so it defaults to
@@ -886,6 +840,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     /** 선택 경로 안쪽 픽셀만 복사해 새 비트맵으로 떼어내고, 원본 캔버스에서는 그 자리를 지운다
      *  (드래그 중엔 이 떼어낸 비트맵을 화면 오프셋만큼 옮겨 그리다가, 손을 떼면 실제 위치에 합성). */
     private fun liftSelection(path: Path): Bitmap {
+        baseStale = true
         val cb = contentBmp!!
         val out = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
         val oc = Canvas(out)
@@ -917,6 +872,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         val sb = selectionBmp
         if (sb == null) { movingSelection = false; selTransforming = false; return }
         val m = Matrix(disp); m.postConcat(selectionTransform); m.postConcat(inv)
+        baseStale = true
         content?.drawBitmap(sb, m, null)
         selectionPath?.transform(m)
         selectionPath?.let { sp -> selectionRegion = android.graphics.Region().apply { setPath(sp, android.graphics.Region(0, 0, cw, ch)) } }
@@ -1033,16 +989,28 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     }
     private fun endStroke() {
         strokeStarted = false
-        if (fillMode) { base = null; floodFillAt(downX, downY); return }   // floodFillAt이 자체적으로 pushUndo/redo.clear/invalidate/onStrokeEnd 처리
-        paintStroke?.let { it.finish(); if (brush == BrushType.OIL) dropPaintShadow(); compositePaint(); paintStroke = null }
-        commitStrokeUndo(); base = null
+        if (fillMode) { floodFillAt(downX, downY); return }   // floodFillAt이 자체적으로 pushUndo/redo.clear/invalidate/onStrokeEnd 처리
+        liveStroke?.let { it.finish(); compositePaint(); liveStroke = null }
+        commitStrokeUndo()
+        dirtyBounds()?.let { r -> contentBmp?.let { baseLayer?.drawBitmap(it, r, r, copyP) }; wipeStroke(r) }
+        dirtyRect = null
         redo.clear(); onStrokeEnd?.invoke(); invalidate()
     }
     private fun strokePrep() {
-        strokeLayer?.drawColor(0, PorterDuff.Mode.CLEAR)
-        base = contentBmp?.copy(Bitmap.Config.ARGB_8888, false)
+        if (baseStale) { contentBmp?.let { baseLayer?.drawBitmap(it, 0f, 0f, copyP) }; baseStale = false }
         dirtyRect = null
-        paintStroke = null; paintFresh.setEmpty()
+        liveStroke = null; paintFresh.setEmpty()
+    }
+    /** 이번 선이 바꾼 범위(캔버스 안쪽 px). 없으면 null. */
+    private fun dirtyBounds(): Rect? {
+        val d = dirtyRect ?: return null
+        val r = Rect(floor(d.left).toInt(), floor(d.top).toInt(), ceil(d.right).toInt(), ceil(d.bottom).toInt())
+        return if (r.intersect(0, 0, cw, ch) && !r.isEmpty) r else null
+    }
+    /** 다음 선을 위해 이번 선이 쓰던 자리를 비운다. */
+    private fun wipeStroke(r: Rect) {
+        strokeLayer?.let { it.save(); it.clipRect(r); it.drawColor(0, PorterDuff.Mode.CLEAR); it.restore() }
+        for (y in r.top until r.bottom) cover.fill(0, y * cw + r.left, y * cw + r.right)
     }
     /** 수채화는 밑그림을 덮어 가리는 게 아니라 포토샵 Multiply처럼 아래 색을 어둡게 물들여야 한다는
      *  피드백(2026-09-09) — [content]는 투명 배경 잉크 레이어라(paper는 [onDraw]에서 따로 밑에
@@ -1062,43 +1030,25 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     }
 
     private fun startPaint(x: Float, y: Float) {
-        val look = if (brush == BrushType.OIL) PaintLook.OIL else PaintLook.GOUACHE
-        paintStroke = PaintStroke(look, strokeSize * scaleFor(), color, rnd.nextInt(), paintBoard) { l, t, r, b ->
+        val painted = { l: Int, t: Int, r: Int, b: Int ->
             paintFresh.union(l, t, r, b)
             val area = dirtyRect
             if (area == null) dirtyRect = RectF(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat())
             else area.union(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat())
-        }.apply { moveTo(x, y) }
-    }
-
-    /** 방금 그은 유화 선 뒤에 그림자를 깐다. 긋는 동안이 아니라 손을 뗄 때 선이 지나간 범위에서만 한 번 한다. */
-    private fun dropPaintShadow() {
-        val sb = strokeBmp ?: return
-        val layer = strokeLayer ?: return
-        val area = dirtyRect ?: return
-        val reach = PaintShadow.reach(strokeSize * scaleFor())
-        area.right += reach + 1f; area.bottom += reach + 1f
-        val r = Rect(floor(area.left).toInt(), floor(area.top).toInt(), ceil(area.right).toInt(), ceil(area.bottom).toInt())
-        if (!r.intersect(0, 0, cw, ch)) return
-        val shape = Bitmap.createBitmap(r.width(), r.height(), Bitmap.Config.ALPHA_8)
-        Canvas(shape).drawBitmap(sb, -r.left.toFloat(), -r.top.toFloat(), null)
-        PaintShadow.steps.forEach { (far, alpha) ->
-            shadowP.color = (alpha shl 24) or PaintShadow.COLOR
-            layer.drawBitmap(shape, r.left + reach * far, r.top + reach * far, shadowP)
         }
-        shape.recycle()
-        paintFresh.union(r)
+        val width = strokeSize * scaleFor()
+        val tip = TipLook.of(brush)
+        liveStroke = (if (tip != null) TipStroke(tip, width, color, rnd.nextInt(), grainPx(), cover, paintBoard, painted)
+        else PaintStroke(if (brush == BrushType.OIL) PaintLook.OIL else PaintLook.GOUACHE, width, color, rnd.nextInt(), paintBoard, painted))
+            .apply { moveTo(x, y) }
     }
-    private val shadowP = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER) }
 
-    /** [composite]와 같지만 물감 붓이 새로 칠한 범위만 다시 합친다. */
+    /** [composite]를 새로 칠한 범위에서만 한다. */
     private fun compositePaint() {
         if (paintFresh.isEmpty) return
         content?.let { it.save(); it.clipRect(paintFresh); composite(); it.restore() }
         paintFresh.setEmpty()
     }
-
-    private fun r0() = strokeSize / 2f   // base radius in canvas px — already canvas-px, no fitScale
 
     /** 지우개 페인트에 현재 불투명도·블러를 반영 — DST_OUT이라 alpha가 낮을수록 덜 지워지고,
      *  eraserBlur가 0보다 크면 경계가 부드러워짐(선명하게 딱 잘리지 않음). */
@@ -1119,6 +1069,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         // 지수이동평균(EMA) — 0.35는 반응성:부드러움 비율. 올리면 순간속도에 더 민감하게
         // (더 소세지스럽게), 내리면 더 뭉근하게(더 느리게 두께가 따라옴) 반응한다.
         smoothedSpeed += (vRaw - smoothedSpeed) * 0.05f
+        if (!fillMode && strokeErasing != effectiveErasing) { endStroke(); beginStroke(lx, ly) }
         strokeMove(lx, ly, rawX, rawY, smoothedSpeed); lx = rawX; ly = rawY; lt = eventTimeMs
     }
 
@@ -1127,15 +1078,13 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     private fun eraserDirtyRadius() = max(1f, eraserDiameter() / 2f) + eraserBlur * 2f
 
     private fun strokeStart(x: Float, y: Float) {
+        strokeErasing = effectiveErasing
         when {
             effectiveErasing -> {
                 applyEraseStyle(eraseFill); content?.drawCircle(x, y, max(1f, eraserDiameter() / 2f), eraseFill)
                 markDirty(x, y, eraserDirtyRadius())
             }
-            brush == BrushType.PEN -> { penDot(x, y); composite() }
-            brush == BrushType.WATER -> { stampWater(x, y, r0() * scaleFor()); composite() }
-            brush == BrushType.GOUACHE || brush == BrushType.OIL -> startPaint(x, y)
-            else -> stampDispatch(x, y, r0() * scaleFor())
+            else -> startPaint(x, y)
         }
     }
     private fun strokeMove(x0: Float, y0: Float, x1: Float, y1: Float, speed: Float) {
@@ -1147,28 +1096,15 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
                 content?.drawLine(x0, y0, x1, y1, eraseStroke)
                 markDirty(x1, y1, eraserDirtyRadius())
             }
-            brush == BrushType.PEN -> penSeg(x0, y0, x1, y1, speed)
-            brush == BrushType.WATER -> seg(x0, y0, x1, y1, speed)
-            brush == BrushType.GOUACHE || brush == BrushType.OIL -> paintStroke?.lineTo(x1, y1)
-            else -> seg(x0, y0, x1, y1, speed)
+            // 볼펜과 연필은 빠르게 그을수록 가늘어진다. speed는 캔버스 px/ms.
+            brush == BrushType.PEN -> liveStroke?.lineTo(x1, y1, 1 - minOf(0.65f, speed * 0.2f))
+            brush == BrushType.PENCIL -> liveStroke?.lineTo(x1, y1, 1 - minOf(0.45f, speed * 0.06f))
+            else -> liveStroke?.lineTo(x1, y1)
         }
-    }
-
-    private fun penDot(x: Float, y: Float) {
-        val r = max(1f, r0())
-        fill.color = color or (0xFF shl 24); strokeLayer?.drawCircle(x, y, r, fill)
-        markDirty(x, y, r)
-    }
-    private fun penSeg(x0: Float, y0: Float, x1: Float, y1: Float, speed: Float) {
-        // PEN 속도별 굵기 조절 — 0.65f: 최대 감소율(65%까지), 0.2f: speed(캔버스 px/ms) 민감도.
-        val r = max(1f, r0() * (1 - minOf(0.65f, speed * 0.2f)))
-        pen.color = color or (0xFF shl 24); pen.strokeWidth = r * 2; strokeLayer?.drawLine(x0, y0, x1, y1, pen)
-        markDirty(x1, y1, r)
     }
 
     private fun scaleFor(): Float = when (brush) {
         BrushType.PEN -> 1f; BrushType.PENCIL -> 1f; BrushType.CRAYON -> 2f; BrushType.WATER -> 6f
-        BrushType.LITHO_ROUGH -> 2f; BrushType.LITHO_WET -> 2f
         BrushType.GOUACHE -> 2f; BrushType.OIL -> 2f
     }
     private val EraserScale = 2f
@@ -1181,124 +1117,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     private val InkOpacityGamma = 1.6f
     private fun inkAlpha(): Float = opacity.coerceIn(0f, 1f).pow(InkOpacityGamma)
 
-    private fun seg(x0: Float, y0: Float, x1: Float, y1: Float, speed: Float) {
-        var r = r0() * scaleFor()
-        if (brush == BrushType.PENCIL) r *= (1 - minOf(0.45f, speed * 0.06f))
-        r = max(1f, r)
-        val spacing = when (brush) { BrushType.WATER -> r * 0.6f; BrushType.CRAYON -> r * 0.30f; else -> r * 0.20f }
-        val dx = x1 - x0; val dy = y1 - y0; val d = hypot(dx, dy); if (d == 0f) return
-        val nx = dx / d; val ny = dy / d
-        var dist = spacing - acc; if (dist < 0) dist = 0f
-        while (dist <= d) { stampDispatch(x0 + nx * dist, y0 + ny * dist, r); dist += spacing }
-        acc = d - (dist - spacing)
-    }
-
-    private fun stampDispatch(x: Float, y: Float, r: Float) {
-        when (brush) {
-            BrushType.PENCIL -> stampPencil(x, y, r)
-            BrushType.CRAYON -> stampCrayon(x, y, r)
-            BrushType.WATER -> stampWater(x, y, r)
-            BrushType.LITHO_ROUGH -> stampLithoRough(x, y, r)
-            BrushType.LITHO_WET -> stampLithoWet(x, y, r)
-            else -> {}
-        }
-    }
     /** Canvas px per screen px — grains scale by this so they stay visible when the canvas (e.g. A4)
      *  is much larger than the view it's shown in (like a small split pane). */
     private fun grainPx() = (1f / fitScale).coerceIn(1f, 5f)
-
-    private fun stampPencil(x: Float, y: Float, r: Float) {
-        val c = content ?: return
-        fill.style = Paint.Style.FILL; fill.strokeWidth = 0f   // fill is shared with water/pen; keep it FILL
-        val g = grainPx()
-        val n = min(900, max(5f, r * r * 0.7f).toInt())
-        for (i in 0 until n) {
-            val a = rnd.nextFloat() * 6.2832f; val rr = Math.pow(rnd.nextDouble(), 0.7).toFloat() * r * 1.15f
-            val sx = x + cos(a) * rr; val sy = y + sin(a) * rr
-            val al = (0.06f + rnd.nextFloat() * 0.5f) * inkAlpha(); val ss = (if (rnd.nextFloat() < 0.2f) 1.6f else 1.0f) * g
-            fill.color = withAlpha(color, al); c.drawRect(sx, sy, sx + ss, sy + ss, fill)
-        }
-        markDirty(x, y, r * 1.2f + g * 3f)
-    }
-    private fun stampCrayon(x: Float, y: Float, r: Float) {
-        val c = content ?: return
-        fill.style = Paint.Style.FILL; fill.strokeWidth = 0f
-        val g = grainPx()
-        val m = min(800, max(10f, r * r * 0.55f).toInt())
-        for (j in 0 until m) {
-            val a = rnd.nextFloat() * 6.2832f; val rr = rnd.nextFloat() * r * 1.15f; val edge = rr / (r * 1.15f)
-            if (rnd.nextFloat() > (0.15f + 0.85f * edge)) continue
-            val cxp = x + cos(a) * rr; val cyp = y + sin(a) * rr
-            fill.color = withAlpha(color, (0.18f + rnd.nextFloat() * 0.6f) * inkAlpha())
-            val s = (1.5f + rnd.nextFloat() * 3f) * g; c.drawRect(cxp, cyp, cxp + s, cyp + s, fill)
-        }
-        markDirty(x, y, r * 1.2f + g * 5f)
-    }
-    private fun stampLithoRough(x: Float, y: Float, r: Float) {
-        val c = content ?: return
-        val tile = lithoRoughTile
-        if (tile == null) {
-            fill.style = Paint.Style.FILL; fill.strokeWidth = 0f
-            fill.color = withAlpha(color, inkAlpha())
-            c.drawCircle(x, y, r, fill)
-            markDirty(x, y, r)
-            return
-        }
-        if (lithoRoughPaint == null || lithoRoughPaintColor != color) {
-            lithoRoughPaint = shaderPaintFor(tile)
-            lithoRoughPaintColor = color
-        }
-        val paint = lithoRoughPaint!!
-        paint.alpha = (inkAlpha() * 255).toInt()
-        c.drawCircle(x, y, r, paint)
-        markDirty(x, y, r)
-    }
-
-    private fun stampLithoWet(x: Float, y: Float, r: Float) {
-        val c = content ?: return
-        val tile = lithoWetTile
-        if (tile == null) {
-            fill.style = Paint.Style.FILL; fill.strokeWidth = 0f
-            fill.color = withAlpha(color, inkAlpha())
-            c.drawCircle(x, y, r, fill)
-            markDirty(x, y, r)
-            return
-        }
-        if (lithoWetPaint == null || lithoWetPaintColor != color) {
-            lithoWetPaint = shaderPaintFor(tile)
-            lithoWetPaintColor = color
-        }
-        val paint = lithoWetPaint!!
-        paint.alpha = (inkAlpha() * 255).toInt()
-        c.drawCircle(x, y, r, paint)
-        markDirty(x, y, r)
-    }
-
-    private fun stampWater(x: Float, y: Float, r: Float) {
-        val c = strokeLayer ?: return
-        val R = r * 1.3f; fill.style = Paint.Style.FILL
-        for (L in 0 until 3) { buildBlob(x, y, R * (1 + L * 0.06f)); fill.color = withAlpha(color, 0.08f); c.drawPath(path, fill) }
-        buildBlob(x, y, R); fill.style = Paint.Style.STROKE; fill.strokeWidth = 1.5f; fill.color = withAlpha(color, 0.16f); c.drawPath(path, fill)
-        if (rnd.nextFloat() < 0.25f) {
-            val a = rnd.nextFloat() * 6.2832f; val dd = R * (0.6f + rnd.nextFloat() * 0.7f)
-            buildBlob(x + cos(a) * dd, y + sin(a) * dd, R * 0.5f); fill.style = Paint.Style.FILL; fill.color = withAlpha(color, 0.06f); c.drawPath(path, fill)
-        }
-        fill.style = Paint.Style.FILL
-        // dd(위성 blob 중심 거리) 최대 1.3R + 그 blob 반경 0.5R = 1.8R가 이론상 최대 도달 거리 —
-        // buildBlob의 무작위 jitter까지 감안해 2.2R로 여유 있게 잡는다(과대추정은 undo 패치가 조금
-        // 커지는 정도라 무해하지만, 과소추정은 undo가 스트로크 일부를 못 되돌리는 버그가 됨).
-        markDirty(x, y, R * 2.2f)
-    }
-    private fun buildBlob(cx: Float, cy: Float, r: Float) {
-        var pts = ArrayList<FloatArray>(7)
-        for (i in 0 until 7) { val a = i.toFloat() / 7 * 6.2832f; val rr = r * (0.8f + rnd.nextFloat() * 0.4f); pts.add(floatArrayOf(cx + cos(a) * rr, cy + sin(a) * rr)) }
-        repeat(3) { d ->
-            val out = ArrayList<FloatArray>(pts.size * 2); val v = r * 0.55f * Math.pow(0.55, d.toDouble()).toFloat()
-            for (j in pts.indices) { val A = pts[j]; val B = pts[(j + 1) % pts.size]; out.add(A); out.add(floatArrayOf((A[0] + B[0]) / 2 + (rnd.nextFloat() - 0.5f) * v, (A[1] + B[1]) / 2 + (rnd.nextFloat() - 0.5f) * v)) }
-            pts = out
-        }
-        path.reset(); path.moveTo(pts[0][0], pts[0][1]); for (i in 1 until pts.size) path.lineTo(pts[i][0], pts[i][1]); path.close()
-    }
-
-    private fun withAlpha(c: Int, a: Float): Int { val aa = (a.coerceIn(0f, 1f) * 255).toInt(); return (aa shl 24) or (c and 0x00FFFFFF) }
 }

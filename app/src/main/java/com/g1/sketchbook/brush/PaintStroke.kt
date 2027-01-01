@@ -2,6 +2,7 @@ package com.g1.sketchbook.brush
 
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
@@ -59,7 +60,7 @@ internal interface PixelBoard {
 internal class PaintStroke(
     private val look: PaintLook, width: Float, color: Int, private val seed: Int, private val board: PixelBoard,
     private val onPainted: (Int, Int, Int, Int) -> Unit,
-) {
+) : LiveStroke {
     private val r = max(1f, width / 2f)
     private val k = r * 2f / 62f
     // 아주 굵은 선은 붓털까지 같이 커지면 끝이 뾰족하게 튄다 — 결의 크기는 어느 정도에서 멈춘다.
@@ -111,9 +112,10 @@ internal class PaintStroke(
     private val spare = Array(3) { Ribs(ribCount) }
     private var nextSpare = 0
 
-    fun moveTo(x: Float, y: Float) { px = x; py = y; midX = x; midY = y }
+    override fun moveTo(x: Float, y: Float) { px = x; py = y; midX = x; midY = y }
 
-    fun lineTo(x: Float, y: Float) {
+    /** 물감 붓은 속도로 굵기가 변하지 않아 [width]를 쓰지 않는다. */
+    override fun lineTo(x: Float, y: Float, width: Float) {
         // 아주 짧은 움직임은 손떨림이라 방향이 마구 바뀐다 — 모아서 처리한다.
         if (hypot(x - px, y - py) < max(2f, r * 0.2f)) return
         val mx = (px + x) / 2f
@@ -122,7 +124,7 @@ internal class PaintStroke(
         px = x; py = y; midX = mx; midY = my
     }
 
-    fun finish() {
+    override fun finish() {
         if (!moved) {
             // 제자리에서 톡 찍은 점.
             val j = joint(px, py, 0.96f, -0.28f, 0f)
@@ -382,21 +384,33 @@ internal class PaintStroke(
     }
 }
 
-/** 유화 선을 다 그은 뒤 오른쪽 아래로 한 번만 떨어뜨리는 그림자. 번짐 계산 대신 조금씩 더 민 모양을 겹쳐 끝을 부드럽게 한다. */
-internal object PaintShadow {
-    const val COLOR = 0x1D1408
-    /** 선 폭에 대한 그림자 길이(px). 길면 물감이 종이에서 떠 보이므로 가장자리에 바짝 붙인다. */
-    fun reach(width: Float): Float = (width * 0.03f).coerceIn(1f, 3f)
-    /** 길이에 대한 비율과 진하기(0~255). 가까운 것부터. */
-    val steps = listOf(0.5f to 46, 1f to 26)
-}
-
 /** 종이 결과 얼룩. 모든 선이 같은 것을 쓰고, 256px마다 이음매 없이 반복된다. */
 internal object PaintNoise {
     val grain: FloatArray by lazy { tile { x, y -> wrapped(x, y, 96, 91) * 0.6f + wrapped(x, y, 43, 92) * 0.4f } }
     val blotch: FloatArray by lazy { tile { x, y -> wrapped(x, y, 5, 5) } }
 
-    fun prepare() { grain; blotch }
+    /** 마른 붓이 긁고 지나가는 종이 결. 고운 것과 굵은 것. 값이 0~1에 고르게 퍼져 있어, 누르는 힘이 곧 물감이 묻는 넓이의 비율이 된다. */
+    val fineTooth: FloatArray by lazy { tooth(0.9f, 71) }
+    val coarseTooth: FloatArray by lazy { tooth(1.5f, 72) }
+
+    fun prepare() { grain; blotch; fineTooth; coarseTooth }
+
+    /** 점 무늬를 둥글게 번지게 한 뒤 순위로 고르게 편다. 격자에 맞춘 무늬는 경계를 자르면 네모나게 보인다. */
+    private fun tooth(spread: Float, seed: Int): FloatArray {
+        var a = tile { x, y -> hash(x, y, seed) }
+        val reach = ceil(spread * 3f).toInt()
+        val weight = FloatArray(reach * 2 + 1) { val d = (it - reach) / spread; exp(-d * d / 2f) }
+        for (dir in 0..1) {
+            val from = a
+            a = tile { x, y ->
+                var sum = 0f
+                for (i in weight.indices) { val o = i - reach; sum += weight[i] * from[if (dir == 0) y * 256 + (x + o and 255) else (y + o and 255) * 256 + x] }
+                sum
+            }
+        }
+        val sorted = a.copyOf().apply { sort() }
+        return FloatArray(a.size) { sorted.binarySearch(a[it]).coerceAtLeast(0) / (a.size - 1f) }
+    }
 
     private fun tile(at: (Int, Int) -> Float) = FloatArray(256 * 256) { at(it and 255, it shr 8) }
 

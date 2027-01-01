@@ -298,7 +298,7 @@ internal fun pageTop(free: Float, bar: Float): Float = when {
 // 다시 계산되므로, 지금 카드 폭 기준 결과(7×3=21)가 라이브러리 최대 개수(ActiveLibraryCount×
 // LibraryColorCount=21, 2026-09-08)와 맞아떨어지게 맞춰뒀다.
 private val FavoriteSwatchSize = 24.dp
-private val FavoriteSwatchGap = 8.dp
+private val PaintBlobSize = 34.dp
 private const val FavoriteGridRows = 3
 
 /** [favorites]를 카드 폭에 맞는 칸 수 × [FavoriteGridRows]줄로 배치 — 칸 하나하나의 생김새/동작은
@@ -307,10 +307,10 @@ private const val FavoriteGridRows = 3
 @Composable
 private fun FavoritesGrid(favorites: List<Long>, modifier: Modifier = Modifier, cell: @Composable (index: Int, color: Long) -> Unit) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val columns = ((maxWidth + FavoriteSwatchGap) / (FavoriteSwatchSize + FavoriteSwatchGap)).toInt().coerceAtLeast(1)
-        Column(verticalArrangement = Arrangement.spacedBy(FavoriteSwatchGap)) {
+        val columns = (maxWidth / PaintBlobSize).toInt().coerceAtLeast(1)
+        Column {
             for (row in 0 until FavoriteGridRows) {
-                Row(horizontalArrangement = Arrangement.spacedBy(FavoriteSwatchGap)) {
+                Row {
                     for (col in 0 until columns) {
                         val i = row * columns + col
                         cell(i, favorites.getOrElse(i) { BrushPalette[i % BrushPalette.size] })
@@ -965,8 +965,6 @@ private fun currentToolIcon(brush: BrushType, erasing: Boolean): Int = when {
     brush == BrushType.PEN -> R.drawable.brush_pen
     brush == BrushType.PENCIL -> R.drawable.brush_pencil
     brush == BrushType.CRAYON -> R.drawable.brush_crayon
-    brush == BrushType.LITHO_ROUGH -> R.drawable.brush_litho_rough
-    brush == BrushType.LITHO_WET -> R.drawable.brush_litho_wet
     brush == BrushType.GOUACHE -> R.drawable.brush_gouache
     brush == BrushType.OIL -> R.drawable.brush_oil
     else -> R.drawable.brush_water
@@ -1086,8 +1084,6 @@ internal fun brushSizeRange(brush: BrushType): ClosedFloatingPointRange<Float> =
     BrushType.PENCIL -> Dimens.Brush.pencilMinWidth..Dimens.Brush.pencilMaxWidth
     BrushType.CRAYON -> Dimens.Brush.crayonMinWidth..Dimens.Brush.crayonMaxWidth
     BrushType.WATER -> Dimens.Brush.waterMinWidth..Dimens.Brush.waterMaxWidth
-    BrushType.LITHO_ROUGH -> Dimens.Brush.lithoRoughMinWidth..Dimens.Brush.lithoRoughMaxWidth
-    BrushType.LITHO_WET -> Dimens.Brush.lithoWetMinWidth..Dimens.Brush.lithoWetMaxWidth
     BrushType.GOUACHE -> Dimens.Brush.gouacheMinWidth..Dimens.Brush.gouacheMaxWidth
     BrushType.OIL -> Dimens.Brush.oilMinWidth..Dimens.Brush.oilMaxWidth
 }
@@ -1473,8 +1469,8 @@ private fun hslToRgb(h: Float, s: Float, l: Float): Triple<Int, Int, Int> {
     return Triple(r, g, b)
 }
 
-/** 팔레트(활성 라이브러리 최대 3개를 이어붙인 색상)를 [ColorPickerCard]와 같은 폭(260dp)의
- *  그리드로 보여주는 팝업 — 탭하면 그 색을 고른다. 색상 자체를 편집하거나 어떤 라이브러리를
+/** 팔레트(활성 라이브러리 최대 3개를 이어붙인 색상)를 나무 팔레트에 짜 놓은 물감으로
+ *  보여주는 팝업 — 탭하면 그 색을 고른다. 색상 자체를 편집하거나 어떤 라이브러리를
  *  쓸지 고르려면 위쪽 "관리" 버튼으로 [ColorLibraryManagerPopup]을 연다(2026-09-08, 예전엔 이
  *  팝업 안에서 칸을 다시 탭해 바로 편집했는데, 라이브러리 개념이 생기면서 편집은 그쪽으로 옮김). */
 @Composable
@@ -1484,24 +1480,19 @@ internal fun FavoritesGridPopup(
     /** null이면 "관리" 버튼을 숨긴다(색만 고르는 폴라로이드 꾸미기 화면). */
     onManage: (() -> Unit)?,
 ) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, shadowElevation = 10.dp, tonalElevation = 3.dp) {
-        Column(Modifier.width(260.dp).padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    PaletteBoard(Color(color)) {
+        Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 14.dp)) {
+            Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("팔레트", style = MaterialTheme.typography.labelLarge)
-                if (onManage != null) IconBtn(Icons.Filled.Tune, "라이브러리 관리", onClick = onManage)
+                if (onManage != null) IconBtn(Icons.Filled.Tune, "라이브러리 관리", tint = PaletteInk, onClick = onManage)
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             if (palette.isEmpty()) {
                 Text(if (onManage != null) "선택된 라이브러리가 없어요 — \"관리\"에서 최대 3개를 골라주세요." else "켜 둔 팔레트가 없어요", style = MaterialTheme.typography.bodySmall)
             } else {
                 FavoritesGrid(palette) { i, c ->
-                    val on = !erasing && c == color
-                    Box(
-                        Modifier.size(FavoriteSwatchSize).clip(CircleShape)
-                            .background(Color(c))
-                            .border(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else Color(0x33000000), CircleShape)
-                            .clickable(onClickLabel = "팔레트 색상 ${i + 1}") { onColor(c) },
-                    )
+                    PaintBlob(Color(c), i, selected = !erasing && c == color,
+                        Modifier.size(PaintBlobSize).clip(CircleShape).clickable(onClickLabel = "팔레트 색상 ${i + 1}") { onColor(c) }.padding(1.dp))
                 }
             }
         }
