@@ -50,7 +50,6 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
@@ -488,7 +487,7 @@ fun BrushControls(
         // 포커스를 갖지 않는 팝업이라 열어 둔 채로 캔버스에 바로 그릴 수 있다.
         val stay = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false)
         val blur = erasing && !collapsed
-        if (blur) { if (panelOpen) Popup(toolAnchor(screenEdgeMargin), null, stay) { BlurPanel(eraserBlur, onEraserBlur, onClear = { confirmClear = true }) } }
+        if (blur) { if (panelOpen) Popup(toolAnchor(screenEdgeMargin), null, stay) { BlurPanel(eraserBlur, onEraserBlur, dock, onClear = { confirmClear = true }) } }
         else {
             // 지우개로 바꾸면 이 자리가 통째로 사라지므로 상태도 여기 둬서 함께 버린다.
             val rollShown = remember { MutableTransitionState(false) }
@@ -1016,24 +1015,43 @@ private fun sizeLevel(sizeDp: Float, range: ClosedFloatingPointRange<Float>): In
     return (fraction * (SliderStepCount + 1)).roundToInt() + 1
 }
 
-/** 지우개 전용 "경계 블러" 패널 — 굵기/불투명도는 이제 상단 바에서 항상 조절하니, 지우개만 갖는
- *  블러는 그대로 기존처럼(선택된 지우개를 다시 탭 — 또는 최소화 모드에선 길게 눌러) 여는 팝업으로
- *  남긴다. 전체 지우기 버튼은 원래 버튼바 상단(되돌리기/다시실행 옆)에 따로 있었는데, 이 슬라이더
- *  우측으로 옮겨왔다(2026-08-29, 기존 버튼은 삭제).*/
+/** 지우개를 한 번 더 누르면 굵기와 불투명도 막대 아래에 나오는 경계 블러 막대. 위의 두 막대([BrushSliders])와 같은 모양이고,
+ *  오른쪽으로 갈수록 흐려지는 점이 값의 뜻을 보여 준다(2027-01-02). 전체 지우기 버튼이 오른쪽에 있다(2026-08-29). */
 @Composable
-private fun BlurPanel(blur: Float, onBlur: (Float) -> Unit, onClear: () -> Unit) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, shadowElevation = 10.dp, tonalElevation = 3.dp) {
-        Row(
-            Modifier.width(288.dp).padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.weight(1f)) {
-                IconSliderRow(Icons.Filled.BlurOn, "경계 블러", "${blur.toInt()}", blur, BlurRange, onBlur)
+private fun BlurPanel(blur: Float, onBlur: (Float) -> Unit, dock: ToolbarDock, onClear: () -> Unit) {
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    val idle = MaterialTheme.colorScheme.outline
+    val fraction = (blur / BlurRange.endInclusive).coerceIn(0f, 1f)
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))) {
+        Row(Modifier.width(288.dp).height(LaneOpenThickness).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            BrushSlider(
+                fraction, "경계 블러", "경계 블러 ${blur.toInt()}", { onBlur(it * BlurRange.endInclusive) }, compact = false,
+                // 이 막대는 버튼바가 옆에 있어도 늘 가로다.
+                dock = if (dock == ToolbarDock.BOTTOM) dock else ToolbarDock.TOP,
+                dot = { Canvas(Modifier.size(50.dp)) { softDot(center, 15.dp.toPx(), fraction, tint) } },
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            ) { at, from, to, thumb ->
+                for (n in 0 until BlurDots) {
+                    val t = n / (BlurDots - 1f)
+                    val along = from + (to - from) * t
+                    softDot(at(along, 0f), 6.5.dp.toPx(), t, if (along <= thumb) tint else idle.copy(alpha = 0.6f))
+                }
             }
-            Spacer(Modifier.width(8.dp))
+            ToolbarDivider(vertical = false)
+            Spacer(Modifier.width(6.dp))
             IconBtn(Icons.Filled.Delete, "전체 지우기", tint = Color(0xFFE85555), onClick = onClear)
         }
     }
+}
+
+private const val BlurDots = 9
+
+/** 가장자리가 [soft](0~1)만큼 번진 점. */
+private fun DrawScope.softDot(center: Offset, radius: Float, soft: Float, color: Color) {
+    if (soft <= 0.01f) { drawCircle(color, radius, center); return }
+    val outer = radius * (1f + 0.5f * soft)
+    drawCircle(Brush.radialGradient(0f to color, radius * (1f - soft) / outer to color, 1f to color.copy(alpha = 0f), center = center, radius = outer), outer, center)
 }
 
 // 슬라이드 단계 수(30단계) = steps(양 끝 제외 중간값 개수) + 2
