@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -187,8 +186,7 @@ private fun SaveButton(saving: Boolean, onClick: () -> Unit) {
             .background(colors.primary).bounceClick(enabled = !saving, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (saving) CircularProgressIndicator(Modifier.size(20.dp), color = colors.onPrimary, strokeWidth = 2.dp)
-        else Text("저장", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.onPrimary)
+        Text("저장", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.onPrimary)
     }
 }
 
