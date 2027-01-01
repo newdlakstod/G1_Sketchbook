@@ -1,5 +1,7 @@
 package com.g1.sketchbook
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -38,8 +40,20 @@ import com.g1.sketchbook.ui.theme.DaymoryTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        keepPhoneUpright(resources.configuration)
         enableEdgeToEdge()
         setContent { AppRoot() }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        keepPhoneUpright(newConfig)
+    }
+
+    /** 휴대폰(짧은 쪽 600dp 미만)은 세로로만 쓴다. 접는 폰은 접으면 세로, 펼치면 태블릿처럼 돌아간다. */
+    private fun keepPhoneUpright(config: Configuration) {
+        requestedOrientation = if (config.smallestScreenWidthDp < 600) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 }
 
