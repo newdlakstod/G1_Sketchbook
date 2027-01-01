@@ -9,8 +9,7 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /** 물감 붓(과슈, 유화)의 질감 설정. 값은 모두 "폭 62px짜리 선"을 기준으로 정했고, 실제 폭에 맞춰 늘이고 줄인다.
- *  샘플과 같은 값이다(`docs/reviews/2027-01-01-paint-brushes.html`의 과슈 1, 유화 2).
- *  과슈는 질감이 잘 보이도록 결과 입자를 더 키웠다. */
+ *  샘플과 같은 값이다(`docs/reviews/2027-01-01-paint-brushes.html`의 과슈 1, 유화 2). */
 internal enum class PaintLook(
     /** 붓털 한 가닥의 굵기. */
     val bristle: Float,
@@ -36,11 +35,9 @@ internal enum class PaintLook(
     val light: Float,
     /** 반짝임. */
     val gloss: Float,
-    /** 마른 물감 입자가 보송하게 비치는 정도(0~255 밝기). */
-    val chalk: Float,
 ) {
-    GOUACHE(6f, 4f, 13f, 1f, 0f, 0.20f, 0.125f, 0.03f, 0.35f, 1.8f, 0.07f, 0f, 17f),
-    OIL(10f, 6f, 26f, 26f, 0.10f, 0.16f, 0.05f, 0.16f, 3.4f, 5f, 0.13f, 0.45f, 0f),
+    GOUACHE(5f, 3.5f, 10f, 1f, 0f, 0.06f, 0.09f, 0f, 0f, 0f, 0f, 0f),
+    OIL(10f, 6f, 26f, 26f, 0.10f, 0.16f, 0.05f, 0.16f, 3.4f, 5f, 0.13f, 0.45f),
 }
 
 /** [PaintStroke]가 칠하는 그림판. 좌표는 캔버스 px, 색은 ARGB(알파를 곱하지 않은 값). */
@@ -326,11 +323,9 @@ internal class PaintStroke(
                 }
 
                 val shade = 1f + (tone - 0.5f) * look.tone + (blotch[cell] - 0.5f) * look.mottle
-                // 입자는 붓결이 옅은 곳에서 더 드러난다. 더하는 값이라 검은색에서도 보인다.
-                val dust = if (look.chalk > 0f) (grain[cell] - 0.45f) * (1.5f - tone) * look.chalk else 0f
-                var cr = red * shade + dust
-                var cg = green * shade + dust
-                var cb = blue * shade + dust
+                var cr = red * shade
+                var cg = green * shade
+                var cb = blue * shade
                 if (colored) {
                     val tint = mix(ra.hue, rb.hue, i, f, u)
                     cr += tint * 70f; cg += tint * 18f; cb -= tint * 75f
@@ -387,7 +382,6 @@ internal class PaintStroke(
     }
 }
 
-/** 종이 결과 얼룩. 모든 선이 같은 것을 쓰고, 256px마다 이음매 없이 반복된다. */
 /** 유화 선을 다 그은 뒤 오른쪽 아래로 한 번만 떨어뜨리는 그림자. 번짐 계산 대신 조금씩 더 민 모양을 겹쳐 끝을 부드럽게 한다. */
 internal object PaintShadow {
     const val COLOR = 0x1D1408
@@ -397,6 +391,7 @@ internal object PaintShadow {
     val steps = listOf(0.5f to 46, 1f to 26)
 }
 
+/** 종이 결과 얼룩. 모든 선이 같은 것을 쓰고, 256px마다 이음매 없이 반복된다. */
 internal object PaintNoise {
     val grain: FloatArray by lazy { tile { x, y -> wrapped(x, y, 96, 91) * 0.6f + wrapped(x, y, 43, 92) * 0.4f } }
     val blotch: FloatArray by lazy { tile { x, y -> wrapped(x, y, 5, 5) } }
