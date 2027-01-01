@@ -14,7 +14,7 @@ import kotlin.math.sqrt
  * 그래서 한 선 안에서 붓이 다시 지나가면 먼저 칠한 물감이 밀리고 골이 생긴다. 앱에는 아직 연결하지 않았다.
  */
 internal class ReliefStroke(
-    private val look: PaintLook, width: Float, color: Int, private val seed: Int, private val board: PixelBoard, private val height: ByteArray,
+    private val look: PaintLook, width: Float, color: Int, private val seed: Int, private val board: PixelBoard, private val height: ByteArray, private val power: Float,
     private val onPainted: (Int, Int, Int, Int) -> Unit,
 ) : LiveStroke {
     private val r = max(1f, width / 2f)
@@ -178,7 +178,7 @@ internal class ReliefStroke(
             val f3 = noise(q / (bristle * 0.9f) + 31f, s / (95f * k), seed + 3)
             // 드문드문 깊게 팬 골.
             val gash = max(0f, 1f - abs(f3 - 0.5f) * 7f)
-            rib[i] = f1 * 0.5f + f2 * 0.5f - gash * 0.95f
+            rib[i] = f1 * 0.5f + f2 * 0.5f - gash * 0.7f
             if (i in 1..ribCount) {
                 ribs.jag[i - 1] = f1 - 0.5f
                 ribs.tone[i - 1] = f1 * 0.5f + f2 * 0.25f + noise(q / (bristle * 2.6f) + 20f, s / (300f * k), seed + 13) * 0.25f
@@ -322,7 +322,7 @@ internal class ReliefStroke(
                 val near = at(row + r) - at(row + l) + at(down + bx) - at(up + bx)
                 val l2 = max(0, bx - 3); val r2 = min(bw - 1, bx + 3)
                 val far = at(row + r2) - at(row + l2) + at(down2 + bx) - at(up2 + bx)
-                val lean = near * 0.0058f + far * 0.0040f
+                val lean = (near * 0.0058f + far * 0.0040f) * power
                 val m = 1f + (blotch[(by and 255) * 256 + (bx and 255)] - 0.5f) * 0.06f + (at(row + bx) - 110) * 0.0007f
                 var cr = red * m; var cg = green * m; var cb = blue * m
                 if (lean > 0f) {

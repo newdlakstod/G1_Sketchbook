@@ -40,6 +40,8 @@ internal class TipLook(
     val speckle: Float = 0f,
     /** 얼룩 하나의 크기(화면 px). 0이면 선 굵기에 맞춘다. */
     val cloud: Float = 0f,
+    /** 얼룩을 진하기가 아니라 색의 밝고 어두움으로 낼지. 그러면 안쪽이 완전히 덮여 뒤에 그린 것이 비치지 않는다. */
+    val opaque: Boolean = false,
 ) {
     companion object {
         val Pen = TipLook(body = 1f)
@@ -253,7 +255,7 @@ internal class TipStroke(
                 }
                 touched = true
                 if (plain) { buf[out + x] = solid[v]; continue }
-                var alpha = strength[v]
+                var alpha = if (look.opaque) 1f else strength[v]
                 if (look.mottle > 0f) {
                     var n = flow[mottleRow + (((x + shift) * mottleScale).toInt() and 255)]
                     // 잔 얼룩은 같은 무늬가 금방 되풀이되므로, 크기가 다른 것을 돌려서 겹친다.
@@ -265,9 +267,20 @@ internal class TipStroke(
                     val k = (hold[v] - grain[grainRow + ((x * grainScale).toInt() and 255)]) / look.soft + 0.5f
                     alpha *= if (k >= 1f) 1f else if (k <= 0f) look.floor else look.floor + (1f - look.floor) * k * k * (3f - 2f * k)
                 }
+                if (look.opaque) { buf[out + x] = (solid[v] and (0xFF shl 24)) or tinted(alpha - 1f); continue }
                 buf[out + x] = ((alpha.coerceIn(0f, 1f) * 255f + 0.5f).toInt() shl 24) or rgb
             }
         }
+    }
+
+    /** 물감 색을 [by]만큼 바꾼다. 옅은 자리는 흰 쪽으로, 진한 자리는 같은 색이 짙어지게 해서 회색 얼룩이 끼지 않게 한다. */
+    private fun tinted(by: Float): Int {
+        var c = 0
+        for (k in 0..16 step 8) {
+            val v = (rgb shr k and 0xFF).toFloat()
+            c = c or ((if (by < 0f) v - (255f - v) * by else v * (1f - by * (255f - v) / 255f)).toInt().coerceIn(0, 255) shl k)
+        }
+        return c
     }
 
     /** 256칸 무늬를 칸 사이까지 부드럽게 읽는다. 그냥 읽으면 굵은 붓의 가장자리가 계단처럼 보인다. */

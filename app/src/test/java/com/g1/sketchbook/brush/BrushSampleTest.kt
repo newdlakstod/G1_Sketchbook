@@ -5,6 +5,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.test.Test
+import kotlin.test.assertTrue
 
 /** 아직 앱에 넣지 않은 붓의 견본. `TIP_SHEET` 폴더를 줄 때만 그린다. */
 class BrushSampleTest {
@@ -14,15 +15,16 @@ class BrushSampleTest {
         override fun read(into: IntArray, left: Int, top: Int, w: Int, h: Int) { for (y in 0 until h) px.copyInto(into, y * w, (top + y) * width + left, (top + y) * width + left + w) }
         override fun write(from: IntArray, left: Int, top: Int, w: Int, h: Int) { for (y in 0 until h) from.copyInto(px, (top + y) * width + left, y * w, y * w + w) }
     }
-    private val ink = TipLook(body = 0.86f, band = 0.10f, mottle = 0.17f, wobble = 0.03f, ragged = 1.3f, speckle = 0.06f, cloud = 13f)
+    private val ink = TipLook(body = 1f, opaque = true, band = 0.08f, mottle = 0.17f, wobble = 0.03f, ragged = 1.3f, speckle = 0.07f, cloud = 13f)
 
     private inner class Sheet(val w: Int, val h: Int, paper: Int) {
         val out = IntArray(w * h) { paper }
         var seed = 5
+        var n = 0
         fun go(kind: String, width: Float, color: Long, pts: List<Pair<Float, Float>>) {
             val b = Board(w, h); seed++
             val s: LiveStroke = when (kind) {
-                "relief" -> ReliefStroke(PaintLook.OIL, width, color.toInt(), seed, b, b.cover) { _, _, _, _ -> }
+                "relief", "soft" -> ReliefStroke(PaintLook.OIL, width, color.toInt(), 5 + n++ % 6, b, b.cover, if (kind == "soft") 0.3f else 0.5f) { _, _, _, _ -> }
                 "oil" -> PaintStroke(PaintLook.OIL, width, color.toInt(), seed, b) { _, _, _, _ -> }
                 else -> TipStroke(ink, width, color.toInt(), seed, 2f, b.cover, b) { _, _, _, _ -> }
             }
@@ -39,10 +41,19 @@ class BrushSampleTest {
     }
 
     @Test
+    fun inkHidesWhatIsBehindItButKeepsItsTexture() {
+        val b = Board(400, 120)
+        TipStroke(ink, 60f, 0xFF66834F.toInt(), 3, 2f, b.cover, b) { _, _, _, _ -> }.run { moveTo(40f, 60f); for (x in 48..360 step 8) lineTo(x.toFloat(), 60f); finish() }
+        val inside = (60..340).flatMap { x -> (45..75).map { b.px[it * 400 + x] } }
+        assertTrue(inside.all { it ushr 24 == 255 })
+        assertTrue(inside.toSet().size > 20)
+    }
+
+    @Test
     fun drawSamplesWhenAsked() {
         val dir = System.getenv("TIP_SHEET") ?: return
-        Sheet(1400, 760, 0xFFE9E8E4.toInt()).apply {
-            for ((i, kind) in listOf("oil", "relief").withIndex()) {
+        Sheet(2100, 760, 0xFFE9E8E4.toInt()).apply {
+            for ((i, kind) in listOf("oil", "relief", "soft").withIndex()) {
                 val x = 40f + i * 700f
                 go(kind, 62f, 0xFFDCC62A, (0..12).map { x + 80f - it * 3f to 50f + it * 9f }); go(kind, 62f, 0xFFDCC62A, (0..12).map { x + 175f - it * 3f to 70f + it * 9f })
                 go(kind, 74f, 0xFFDCC62A, (0..190).map { x + 70f + it * 1.75f + 62f * cos(it / 6.2f) to 340f - 120f * sin(it / 6.2f) })
@@ -71,7 +82,7 @@ class BrushSampleTest {
             val b = Board(1654, 2339); var ns = 0L; var c = 0
             repeat(6) { k ->
                 b.cover.fill(0); b.px.fill(0); val t = System.nanoTime()
-                val s: LiveStroke = when (kind) { "relief" -> ReliefStroke(PaintLook.OIL, width, -0x1000000, 3, b, b.cover) { _, _, _, _ -> }; "oil" -> PaintStroke(PaintLook.OIL, width, -0x1000000, 3, b) { _, _, _, _ -> }; else -> TipStroke(ink, width, -0x1000000, 3, 2f, b.cover, b) { _, _, _, _ -> } }
+                val s: LiveStroke = when (kind) { "relief" -> ReliefStroke(PaintLook.OIL, width, -0x1000000, 3, b, b.cover, 0.5f) { _, _, _, _ -> }; "oil" -> PaintStroke(PaintLook.OIL, width, -0x1000000, 3, b) { _, _, _, _ -> }; else -> TipStroke(ink, width, -0x1000000, 3, 2f, b.cover, b) { _, _, _, _ -> } }
                 s.moveTo(300f, 1100f); for (i in 1..150) s.lineTo(300f + i * 7f, 1100f + 300f * sin(i / 20f)); s.finish()
                 if (k > 2) { ns += System.nanoTime() - t; c += 150 }
             }
