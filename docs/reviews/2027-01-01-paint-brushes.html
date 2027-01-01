@@ -1,0 +1,67 @@
+<meta charset=utf-8><style>body{margin:0;background:#D9DCE1;font-family:"Noto Sans KR","Malgun Gothic",sans-serif;color:#1E2D4C;padding:34px 36px;width:1728px}
+.g{display:grid;grid-template-columns:repeat(3,560px);gap:30px 24px}.c b{font-size:21px}.c p{margin:3px 0 10px;font-size:15px;color:#555e70}canvas{width:560px;height:372px;border-radius:14px;display:block}</style><div class=g id=g></div>
+<script>
+const W=1120,H=744;
+function hs(x,y,s){let h=(x*374761393+y*668265263+s*1274126177)|0;h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296}
+function ns(x,y,s){const a=Math.floor(x),b=Math.floor(y);let u=x-a,v=y-b;u=u*u*(3-2*u);v=v*v*(3-2*v);return (hs(a,b,s)*(1-u)+hs(a+1,b,s)*u)*(1-v)+(hs(a,b+1,s)*(1-u)+hs(a+1,b+1,s)*u)*v}
+const ss=(a,b,x)=>{x=Math.min(1,Math.max(0,(x-a)/(b-a)));return x*x*(3-2*x)},hex=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16));
+function spline(p){const o=[];for(let i=0;i<p.length-1;i++){const a=p[i-1]||p[i],b=p[i],c=p[i+1],d=p[i+2]||c;const n=Math.max(2,Math.ceil(Math.hypot(c[0]-b[0],c[1]-b[1])/7));for(let k=0;k<n;k++){const t=k/n,q=j=>.5*(2*b[j]+(c[j]-a[j])*t+(2*a[j]-5*b[j]+4*c[j]-d[j])*t*t+(3*b[j]-a[j]-3*c[j]+d[j])*t*t*t);o.push([q(0),q(1)])}}o.push(p[p.length-1]);return o}
+let seed=1;
+function make(st){
+ const C=new Float32Array(W*H*3),Z=new Float32Array(W*H),PG=new Float32Array(W*H);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,g=ns(x/2.6,y/2.6,91)*.6+ns(x/6,y/6,92)*.4;PG[i]=g;const k=1+(g-.5)*.035;C[i*3]=250*k;C[i*3+1]=246*k;C[i*3+2]=236*k}
+ function stroke(pts,w,col,dry=1){
+  const sd=seed++,P=spline(pts),c=hex(col),r=w/2,pad=5;let L=[0];for(let i=1;i<P.length;i++)L[i]=L[i-1]+Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]);const T=L[L.length-1];
+  let x0=1e9,y0=1e9,x1=0,y1=0;for(const q of P){x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])}
+  x0=Math.max(0,x0-r-pad|0);y0=Math.max(0,y0-r-pad|0);x1=Math.min(W-1,x1+r+pad|0);y1=Math.min(H-1,y1+r+pad|0);if(x1<x0||y1<y0)return;
+  const bw=x1-x0+1,bh=y1-y0+1,D=new Float32Array(bw*bh).fill(1e9),S=new Float32Array(bw*bh),Q=new Float32Array(bw*bh);
+  for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;
+   const X0=Math.max(x0,Math.min(a[0],b[0])-r-pad|0),X1=Math.min(x1,Math.max(a[0],b[0])+r+pad|0),Y0=Math.max(y0,Math.min(a[1],b[1])-r-pad|0),Y1=Math.min(y1,Math.max(a[1],b[1])+r+pad|0);
+   for(let y=Y0;y<=Y1;y++)for(let x=X0;x<=X1;x++){let u=((x-a[0])*dx+(y-a[1])*dy)/(l*l),uu=Math.min(1,Math.max(0,u));const d=Math.hypot(x-a[0]-dx*uu,y-a[1]-dy*uu),j=(y-y0)*bw+x-x0;
+    if(d<D[j]){D[j]=d;let e=L[i-1]+u*l;if(i>1&&u<0)e=L[i-1];if(i<P.length-1&&u>1)e=L[i];S[j]=e;Q[j]=((x-a[0])*dy-(y-a[1])*dx)/l}}}
+  const br=st.bristle,n=w/br;
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const j=(y-y0)*bw+x-x0;if(D[j]>r+pad)continue;const s=S[j],q=Q[j],t=q/r,i=y*W+x;
+   const f1=ns(q/br+50,s/220,sd),f2=ns(q/(br*.45)+90,s/130,sd+7),f3=ns(q/(br*2.6)+20,s/300,sd+13),f=f1*.5+f2*.25+f3*.25;
+   const wob=(ns(s/26,t>0?3:9,sd)-.5)*st.edge+(ns(s/7,t>0?4:8,sd)-.5)*st.edge*.5;
+   let edge=r-Math.abs(q)+wob-1;const tipIn=s+(f1-.5)*st.tip*.9+Math.sqrt(Math.max(0,1-t*t))*r*.35-2,tipOut=T-s+(f1-.5)*st.tip*2.2+Math.sqrt(Math.max(0,1-t*t))*r*.35-2;
+   let a=ss(0,2.2,Math.min(edge,tipIn,tipOut));if(a<=0)continue;
+   const age=Math.min(1,s/(w*st.load)),dr=st.dry*dry*(.12+.88*age*age)*(.75+.5*Math.abs(t)),g=f*.72+PG[i]*.28;
+   a*=1-ss(-.07,.07,dr-g*1.15+.05);
+   if(st.wash)a*=st.wash+(1-st.wash)*(ns(x/60,y/60,sd)*.7+.3*ns(x/18,y/18,sd+3));
+   a=Math.min(1,a);if(a<=0)continue;
+   let k=1+(f-.5)*st.tone+(ns(x/46,y/46,sd+5)-.5)*st.mott;if(st.pool)k-=st.pool*(1-ss(0,9,Math.min(edge,tipIn,tipOut)));
+   const hue=(ns(q/(br*1.5)+7,s/420,sd+21)-.5)*st.hue,m=[c[0]*k+hue*70,c[1]*k+hue*18,c[2]*k-hue*75];
+   for(let z=0;z<3;z++)C[i*3+z]+=(m[z]-C[i*3+z])*a;
+   const ridge=Math.exp(-Math.pow((edge-5)/4.5,2))*st.ridge+Math.exp(-Math.pow((tipOut-7)/7,2))*st.ridge*1.1;
+   const hh=(f1*.6+f2*.4)*st.relief+ridge+st.relief*.5;Z[i]=Z[i]*(1-a)*1+(Z[i]*.25+hh)*a;
+  }}
+ function out(cv){const o=cv.getContext('2d'),im=o.createImageData(W,H),d=im.data;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,X=Math.min(W-2,Math.max(1,x)),Y=Math.min(H-2,Math.max(1,y)),I=Y*W+X;
+   const gx=Z[I+1]-Z[I-1],gy=Z[I+W]-Z[I-W];let l=(gx+gy)*.5;const sh=Math.max(-.32,Math.min(.3,l*st.light)),sp=st.gloss*Math.pow(Math.max(0,Math.min(1,l*st.light*2.2)),2);
+   for(let z=0;z<3;z++){let v=C[i*3+z];v=sh>0?v+(255-v)*sh*.75:v*(1+sh);d[i*4+z]=v+255*sp*.5}d[i*4+3]=255}
+  o.putImageData(im,0,0)}
+ return{stroke,out}}
+const base={bristle:5,edge:3,tip:10,load:9,dry:.0,tone:.06,mott:.05,hue:0,ridge:0,relief:0,light:0,gloss:0,pool:0,wash:0};
+const K=[
+['과슈 1 · 매트하게 덮기','불투명하고 보송한 색. 결이 거의 없고 아래 색을 덮습니다',{edge:3.5,mott:.09,dry:.12}],
+['과슈 2 · 마른 붓','끝으로 갈수록 물감이 말라 종이가 비칩니다',{bristle:6,edge:6,tip:34,load:7,dry:.66,tone:.1,mott:.07}],
+['과슈 3 · 물기 있는 과슈','살짝 얼룩지고 가장자리에 색이 고입니다',{edge:5,mott:.2,pool:.17,wash:.8,tone:.04,dry:.05}],
+['유화 1 · 부드러운 붓결','가는 붓털 자국이 잔잔하게 남습니다',{bristle:6,edge:4,tip:22,load:14,dry:.2,tone:.2,hue:.18,ridge:.5,relief:2.2,light:.13,gloss:.1}],
+['유화 2 · 두꺼운 물감','가장자리가 솟고 빛을 받아 도톰해 보입니다',{bristle:10,edge:6,tip:26,load:22,dry:.1,tone:.16,hue:.16,ridge:3.4,relief:5,light:.13,gloss:.45}],
+['유화 3 · 거친 붓','붓털마다 색이 다르고 결이 굵게 갈라집니다',{bristle:12,edge:9,tip:60,load:10,dry:.52,tone:.42,hue:.62,ridge:1.6,relief:4.6,light:.14,gloss:.22}]];
+K.forEach(([t,p,o],ix)=>{seed=11;const e=document.createElement('div');e.className='c';e.innerHTML=`<b>${t}</b><p>${p}</p><canvas width=${W} height=${H}></canvas>`;g.append(e);
+ const m=make({...base,...o}),s=m.stroke;
+ s([[56,120],[190,64],[330,150],[470,84],[570,110]],62,'#2F5D8C');
+ s([[60,232],[200,218],[360,240],[566,226]],26,'#B5473C');
+ s([[120,310],[132,480],[118,676]],92,'#22345A',.3);s([[262,312],[252,500],[266,680]],92,'#D0694C',.3);s([[404,310],[412,490],[400,676]],92,'#6F9470',.3);
+ s([[58,420],[240,406],[420,428],[570,412]],56,'#F0C25A');s([[58,566],[230,580],[400,560],[572,574]],56,'#F6EDDC');
+ // 작은 풍경
+ const X=640,Y=70;const r=(a,b,i)=>a+(b-a)*hs(i,5,77);
+ const sky=['#9CC3D6','#A9CBD8','#BBD5DA','#D5DDD2','#F0DDBF','#F3CFA4'];for(let i=0;i<6;i++){for(let k=0;k<2;k++)s([[X+(k?180:0)+r(-4,8,i+k*9),Y+30+i*50+r(-6,6,i+k)],[X+110+(k?180:0),Y+26+i*50+r(-10,10,i*3+k)],[X+(k?424:250)+r(-10,0,i),Y+32+i*50]],70,sky[i],.25)}
+ s([[X+302,Y+108],[X+322,Y+101],[X+342,Y+108]],28,'#F4B24A',.1);s([[X+294,Y+124],[X+322,Y+119],[X+350,Y+124]],28,'#F7BE5C',.1);s([[X+302,Y+141],[X+322,Y+138],[X+342,Y+140]],26,'#F0A742',.1);
+ [['#7E97A8',300,90],['#5F8290',350,70]].forEach(([c,y,a],n)=>{s([[X,Y+y+14],[X+110,Y+y-a*.55],[X+210,Y+y+4],[X+320,Y+y-a*.4],[X+424,Y+y+8]],78,c,.3)});
+ [['#6F9470',412],['#5B8260',452],['#86A35C',500],['#4E7356',548],['#9BAF5F',588]].forEach(([c,y],n)=>{s([[X+r(-2,6,n),Y+y+r(-8,10,n)],[X+140,Y+y-14+n*3],[X+290,Y+y+10],[X+424,Y+y-6]],66,c,.45)});
+ [[92,420,1.1],[352,452,.9],[300,430,.6]].forEach(([a,b,z],n)=>{s([[X+a,Y+b+70*z],[X+a+3,Y+b]],13*z+3,'#5A3F34',.1);for(let k=0;k<5;k++){const q=[[-26,6],[22,10],[-14,-26],[18,-28],[0,-54]][k];s([[X+a+(q[0]-20)*z,Y+b+(q[1]+10)*z],[X+a+(q[0]+2)*z,Y+b+(q[1]-10)*z],[X+a+(q[0]+22)*z,Y+b+(q[1]+4)*z]],36*z,['#33543F','#416A4A','#4A7650','#5C8A58','#7FA262'][k],.5)}});
+ for(let i=0;i<9;i++){const a=r(20,400,i+40),b=r(560,610,i+60);s([[X+a,Y+b],[X+a+12,Y+b-5]],13,['#E8806A','#F6EDDC','#F0C25A'][i%3],.1)}
+ m.out(e.querySelector('canvas'))});document.title='done';
+</script>
