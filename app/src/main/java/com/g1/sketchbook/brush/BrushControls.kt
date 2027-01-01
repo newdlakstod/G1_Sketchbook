@@ -379,6 +379,8 @@ fun BrushControls(
      *  손잡이도 자세한 막대로 바뀐다. 그리기 시작하면 닫아야 하므로 호출부가 상태를 갖고 [BrushView.onTouchDown]에서 끈다. */
     panelOpen: Boolean = false,
     onPanelOpen: (Boolean) -> Unit = {},
+    /** 이 쪽에 레이어가 둘 이상이면 true. 전체 지우기가 지금 레이어만 지운다고 알려 준다. */
+    layered: Boolean = false,
     /** 버튼바 맨 끝에 들어가는 화면별 버튼(쪽 번호, [ScreenControls] 등). */
     trailing: @Composable () -> Unit = {},
     modifier: Modifier = Modifier.fillMaxWidth(),
@@ -407,7 +409,8 @@ fun BrushControls(
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("전체 지우기") },
-            text = { Text("이 페이지의 그림을 모두 지울까요? 되돌리기로 복구할 수 있어요.") },
+            text = { Text(if (layered) "지금 그리는 레이어의 그림을 모두 지울까요? 다른 레이어는 그대로 남고, 되돌리기로 복구할 수 있어요."
+                else "이 페이지의 그림을 모두 지울까요? 되돌리기로 복구할 수 있어요.") },
             confirmButton = {
                 TextButton(onClick = { confirmClear = false; onClear() }) {
                     Text("전체 지우기", color = Color(0xFFE85555))
@@ -896,7 +899,7 @@ fun ScreenControls(
                     Column(Modifier.width(204.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
                         val on = MaterialTheme.colorScheme.primary
                         val normal = MaterialTheme.colorScheme.onSurface
-                        onOpenPages?.let { item(IconLayersLine, "페이지", action = it) }
+                        onOpenPages?.let { item(IconGridViewLine, "페이지", action = it) }
                         onReadMode?.let { item(IconBookLine, "읽기모드", action = it) }
                         // 잠긴 동안은 BrushView.rotate()가 아무 일도 하지 않으므로 흐리게 보여 준다.
                         onRotate?.let { item(IconRotateLine, "90° 회전", normal.copy(alpha = if (locked) 0.35f else 1f), it) }
@@ -1574,7 +1577,7 @@ internal class AboveAnchor(private val gapPx: Int, private val edgeMarginPx: Int
 }
 
 /** 버튼바가 위쪽 가장자리에 붙어있을 때용 — 팝업이 위로 열리면 화면 밖으로 나가므로 아래로 연다. */
-private class BelowAnchor(private val gapPx: Int, private val edgeMarginPx: Int = 0) : PopupPositionProvider {
+internal class BelowAnchor(private val gapPx: Int, private val edgeMarginPx: Int = 0) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
         val minX = edgeMarginPx
         val maxX = (windowSize.width - popupContentSize.width - edgeMarginPx).coerceAtLeast(minX)
@@ -1586,7 +1589,7 @@ private class BelowAnchor(private val gapPx: Int, private val edgeMarginPx: Int 
 
 /** 버튼바가 좌/우 가장자리에 세로로 붙어있을 때용 — 팝업을 화면 안쪽(왼쪽 도킹이면 오른쪽으로,
  *  오른쪽 도킹이면 왼쪽으로)으로 연다. */
-private class SideAnchor(private val gapPx: Int, private val toRight: Boolean, private val edgeMarginPx: Int = 0) : PopupPositionProvider {
+internal class SideAnchor(private val gapPx: Int, private val toRight: Boolean, private val edgeMarginPx: Int = 0) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
         val x = if (toRight) anchorBounds.right + gapPx else anchorBounds.left - popupContentSize.width - gapPx
         val minY = edgeMarginPx
@@ -1610,7 +1613,7 @@ private fun ToolBtn(icon: Int, desc: String, selected: Boolean, onClick: () -> U
 }
 
 @Composable
-private fun IconBtn(icon: ImageVector, desc: String, tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
+internal fun IconBtn(icon: ImageVector, desc: String, tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
     Box(Modifier.size(ButtonTapSize).bounceClick { onClick() }, contentAlignment = Alignment.Center) { Icon(icon, desc, tint = tint) }
 }
 

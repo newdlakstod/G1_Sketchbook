@@ -20,6 +20,9 @@ import android.view.MotionEvent
 import android.view.View
 import com.g1.sketchbook.ui.theme.Dimens
 import kotlin.math.atan2
+import com.g1.sketchbook.data.LayerInfo
+import com.g1.sketchbook.data.MAX_LAYERS
+import com.g1.sketchbook.data.PageLayers
 import com.g1.sketchbook.data.upright
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -151,8 +154,20 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     }
 
     private var cw = 0; private var ch = 0
-    private var contentBmp: Bitmap? = null
-    private var content: Canvas? = null
+    /** 겹쳐 놓은 그림들. 아래에서 위 순서. 처음에는 한 장이다. */
+    private class Layer(var info: LayerInfo, val bmp: Bitmap) {
+        val canvas = Canvas(bmp)
+        /** 마지막으로 저장한 뒤에 그림이 바뀌었는지. */
+        var changed = true
+    }
+    private val layers = mutableListOf<Layer>()
+    private var activeAt = 0
+    private val active: Layer? get() = layers.getOrNull(activeAt)
+    /** 저장된 쪽에 레이어별 그림이 있는지. 없으면 다음 저장 때 모두 적는다. */
+    private var layersStored = false
+    /** 지금 그리는 레이어의 그림. 붓, 지우개, 채우기, 올가미는 모두 여기에만 그린다. */
+    private val contentBmp: Bitmap? get() = active?.bmp
+    private val content: Canvas? get() = active?.canvas
     private var strokeBmp: Bitmap? = null
     private var strokeLayer: Canvas? = null
     /** 이번 선을 긋기 전의 그림. 선이 끝나면 바뀐 자리만 맞추고, 선이 아닌 일(채우기, 되돌리기, 라소 등)로 그림이 바뀌면
@@ -163,7 +178,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     /** [TipStroke]가 픽셀마다 칠한 깊이를 적는 자리. 선이 끝나면 지나간 자리만 0으로 되돌린다. */
     private var cover = ShortArray(0)
     private val copyP = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
-    private var pendingContent: Bitmap? = null
+    private var pendingLoad: (() -> Unit)? = null
 
     /** [rect] is in canvas px, already clamped to the canvas bounds. Undo used to snapshot the
      *  *entire* canvas on every single stroke (via [pushUndo]) — on a large canvas (A3 200dpi caps
@@ -173,7 +188,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
      *  small part of the canvas, so [commitStrokeUndo] now stores just that touched rect instead —
      *  see [dirtyRect]/[markDirty]. The rare whole-canvas ops (clear, lasso move/delete, flood fill)
      *  still use [pushUndo]'s full-canvas rect; they're infrequent enough that it doesn't matter. */
-    private data class UndoEntry(val patch: Bitmap, val rect: Rect)
+    private data class UndoEntry(val patch: Bitmap, val rect: Rect, val layer: Int)
     private val undo = ArrayDeque<UndoEntry>()
     private val redo = ArrayDeque<UndoEntry>()
 
@@ -230,6 +245,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     private val eraseStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
     private val eraseFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
     private val compositeP = Paint()
+    private val layerP = Paint()
     private val paperPaint = Paint(Paint.FILTER_BITMAP_FLAG)   // smooth, full-quality paper scaling
     private val paperM = Matrix()                              // places/rotates the paper texture to cover the page
     private val teacherOverlayPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 128 }
@@ -261,7 +277,9 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     private fun recordTurn() { if (drawnTurn == null && !erasing) { drawnTurn = shownTurn; lastTurn = shownTurn } }
     private fun afterUndoRedo() { drawnTurn = if (undo.isEmpty() && contentBlank()) null else drawnTurn ?: lastTurn }
     private fun contentBlank(): Boolean {
-        val b = contentBmp ?: return true
+        return layers.all { blank(it.bmp) }
+    }
+    private fun blank(b: Bitmap): Boolean {
         val row = IntArray(cw * 64)
         for (y in 0 until ch step 64) {
             val n = min(64, ch - y)
@@ -286,11 +304,9 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         val cap = 3308   // full 200-dpi A3 (2339×3307) fits; smaller sizes stay at their native px
         val s = min(1f, cap.toFloat() / max(w, h))
         val nw = max(1, (w * s).toInt()); val nh = max(1, (h * s).toInt())
-        if (nw == cw && nh == ch && contentBmp != null) return
+        if (nw == cw && nh == ch && layers.isNotEmpty()) return
         cw = nw; ch = nh
-        contentBmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
-        content = Canvas(contentBmp!!)
-        pendingContent?.let { content!!.drawBitmap(it, null, RectF(0f, 0f, cw.toFloat(), ch.toFloat()), null); pendingContent = null }
+        layers.clear(); layers.add(Layer(LayerInfo(1), newBitmap())); activeAt = 0; layersStored = false
         strokeBmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888); strokeLayer = Canvas(strokeBmp!!)
         base = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888); baseLayer = Canvas(base!!); baseStale = true
         cover = ShortArray(cw * ch)
@@ -298,6 +314,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         undo.clear(); redo.clear()
         clearSelection()
         resetZoom(); computeDisplay(); invalidate()
+        pendingLoad?.let { pendingLoad = null; it() }
     }
 
     private fun resetZoom() { userM.reset(); userScale = 1f; prevDist = 0f }
@@ -381,24 +398,48 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         c.drawBitmap(p, paperM, paperPaint)
     }
 
+    /** 보이는 레이어를 아래부터 차례로 그린다. [moving]이면 올가미로 옮기는 조각을 제 레이어 바로 위에 함께 그린다. */
+    private fun drawLayers(c: Canvas, moving: Boolean = false) {
+        for (l in layers) {
+            if (!l.info.visible) continue
+            val p = layerPaint(l.info)
+            c.drawBitmap(l.bmp, 0f, 0f, p)
+            if (moving && l === active) selectionBmp?.let { sb ->
+                // disp → selectionTransform(화면좌표 델타) → inv, 세 개를 이어붙여 원본 비트맵의
+                // 캔버스좌표를 "지금 보이는 자리"의 캔버스좌표로 바꾼다(이 c는 이미 disp가 concat된
+                // 상태라 drawBitmap(bitmap, matrix, ..)의 matrix는 그 위에 추가로 적용됨).
+                val m = Matrix(disp); m.postConcat(selectionTransform); m.postConcat(inv)
+                c.drawBitmap(sb, m, p)
+            }
+        }
+    }
+    private fun layerPaint(info: LayerInfo): Paint? {
+        if (info.opacity >= 1f && !info.blend) return null
+        layerP.alpha = (info.opacity * 255).roundToInt()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) layerP.blendMode = if (info.blend) BlendMode.MULTIPLY else BlendMode.SRC_OVER
+        return layerP
+    }
+    private val plain: Boolean get() = layers.size == 1 && layerPaint(layers[0].info) == null && layers[0].info.visible
+    /** 보이는 레이어를 모두 합친 새 그림(종이 없음). */
+    private fun merged(): Bitmap? {
+        if (layers.isEmpty()) return null
+        return if (plain) layers[0].bmp.copy(Bitmap.Config.ARGB_8888, false) else newBitmap().also { drawLayers(Canvas(it)) }
+    }
+    private fun newBitmap() = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+
     override fun onDraw(c: Canvas) {
-        val cb = contentBmp ?: return
+        if (layers.isEmpty()) return
         c.save(); c.concat(disp)
         // Cover-fit paper can overshoot the page rect on one axis; clip so it never spills onto the
         // surrounding zoomed-out workspace (only the canvas-sized area should ever show the texture).
         c.clipRect(0f, 0f, cw.toFloat(), ch.toFloat())
         drawPaper(c)
-        c.drawBitmap(cb, 0f, 0f, null)
+        // 색을 섞는 레이어가 있으면 종이는 빼고 그림끼리만 섞이게 따로 모아 그린다. 저장되는 그림과 같아진다.
+        val apart = layers.any { it.info.visible && it.info.blend }
+        if (apart) c.saveLayer(0f, 0f, cw.toFloat(), ch.toFloat(), null)
+        drawLayers(c, moving = movingSelection)
+        if (apart) c.restore()
         teacherOverlay?.let { c.drawBitmap(it, null, RectF(0f, 0f, cw.toFloat(), ch.toFloat()), teacherOverlayPaint) }
-        if (movingSelection) {
-            selectionBmp?.let { sb ->
-                // disp → selectionTransform(화면좌표 델타) → inv, 세 개를 이어붙여 원본 비트맵의
-                // 캔버스좌표를 "지금 보이는 자리"의 캔버스좌표로 바꾼다(이 c는 이미 disp가 concat된
-                // 상태라 drawBitmap(bitmap, matrix, ..)의 matrix는 그 위에 추가로 적용됨).
-                val m = Matrix(disp); m.postConcat(selectionTransform); m.postConcat(inv)
-                c.drawBitmap(sb, m, null)
-            }
-        }
         c.restore()
         // A thin, faint outline (no shadow) so the drawable paper edge is obvious against the
         // surrounding workspace — otherwise the letterbox margins look drawable but silently ignore touches.
@@ -418,7 +459,113 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         }
     }
 
-    fun clearCanvas() { if (pageLoading) return; pushUndo(); redo.clear(); clearSelection(); content?.drawColor(0, PorterDuff.Mode.CLEAR); drawnTurn = null; invalidate() }
+    fun clearCanvas() { if (pageLoading) return; pushUndo(); redo.clear(); clearSelection(); content?.drawColor(0, PorterDuff.Mode.CLEAR); if (layers.size == 1 || contentBlank()) drawnTurn = null; invalidate() }
+
+    // ---- 레이어 ----
+    /** 레이어의 순서, 설정, 고른 레이어가 바뀌면 알려 준다(아래에서 위 순서, 고른 레이어의 id). */
+    var onLayersChanged: ((List<LayerInfo>, Int) -> Unit)? = null
+        set(value) { field = value; tellLayers() }
+    private fun tellLayers() { active?.let { a -> onLayersChanged?.invoke(layers.map { it.info }, a.info.id) } }
+
+    /** 레이어를 바꾸기 전에 긋던 선과 올가미 선택을 마무리한다. 지금 바꿀 수 없으면 false. */
+    private fun readyForLayers(): Boolean {
+        if (pageLoading || layers.isEmpty()) return false
+        if (strokeStarted) { if (fillMode) discardStroke() else endStroke() }
+        if (movingSelection) commitMove()
+        clearSelection()
+        return true
+    }
+    private fun activate(at: Int) {
+        if (at != activeAt) { activeAt = at; baseStale = true }
+        // 안 보이는 레이어에는 그릴 수 없으므로 고르면 보이게 한다.
+        layers[at].let { if (!it.info.visible) it.info = it.info.copy(visible = true) }
+    }
+    private fun layersEdited() { tellLayers(); invalidate(); onStrokeEnd?.invoke() }
+    private inline fun editLayer(id: Int, change: (Int) -> Unit) {
+        if (!readyForLayers()) return
+        val at = layers.indexOfFirst { it.info.id == id }
+        if (at >= 0) { change(at); layersEdited() }
+    }
+
+    /** 고른 레이어 바로 위에 빈 레이어를 놓고 그것을 고른다. 꽉 찼거나 메모리가 모자라면 false. */
+    fun addLayer(): Boolean {
+        if (layers.size >= MAX_LAYERS || !readyForLayers()) return false
+        val bmp = try { newBitmap() } catch (_: OutOfMemoryError) { return false }
+        val id = (1..MAX_LAYERS).first { n -> layers.none { it.info.id == n } }
+        layers.add(activeAt + 1, Layer(LayerInfo(id), bmp))
+        activate(activeAt + 1)
+        layersEdited()
+        return true
+    }
+    fun selectLayer(id: Int) = editLayer(id) { activate(it) }
+    fun setLayerOpacity(id: Int, opacity: Float) = editLayer(id) { layers[it].info = layers[it].info.copy(opacity = opacity.coerceIn(0f, 1f)) }
+    fun setLayerBlend(id: Int, blend: Boolean) = editLayer(id) { layers[it].info = layers[it].info.copy(blend = blend) }
+
+    /** 보이거나 숨긴다. 그리던 레이어를 숨기면 보이는 다른 레이어로 옮겨 가고, 하나뿐이면 숨기지 않는다. */
+    fun toggleLayer(id: Int) = editLayer(id) { at ->
+        val l = layers[at]
+        if (l.info.visible) {
+            val others = layers.indices.filter { it != at && layers[it].info.visible }
+            if (others.isEmpty()) return@editLayer
+            if (at == activeAt) activate(others.minBy { kotlin.math.abs(it - at) })
+        }
+        l.info = l.info.copy(visible = !l.info.visible)
+    }
+
+    /** 한 칸 위(+1)나 아래(-1)로 옮긴다. */
+    fun moveLayer(id: Int, step: Int) = editLayer(id) { at ->
+        val to = at + step
+        if (to !in layers.indices) return@editLayer
+        val now = active
+        layers.add(to, layers.removeAt(at))
+        activeAt = layers.indexOf(now)
+    }
+
+    /** 바로 아래 레이어와 합친다. 합친 것은 되돌릴 수 없다. */
+    fun mergeDown(id: Int) = editLayer(id) { at ->
+        val lower = layers.getOrNull(at - 1) ?: return@editLayer
+        val upper = layers[at]
+        if (!upper.info.visible || !lower.info.visible) return@editLayer
+        if (lower.info.opacity < 1f) lower.canvas.drawColor(android.graphics.Color.argb((lower.info.opacity * 255).roundToInt(), 0, 0, 0), PorterDuff.Mode.DST_IN)
+        lower.canvas.drawBitmap(upper.bmp, 0f, 0f, layerPaint(upper.info))
+        lower.info = lower.info.copy(opacity = 1f); lower.changed = true
+        layers.removeAt(at)
+        forget(upper.info.id); forget(lower.info.id)
+        activeAt = at - 1; baseStale = true
+    }
+
+    /** 레이어를 지운다. 되돌릴 수 없다. 마지막 한 장은 지우지 않는다. */
+    fun deleteLayer(id: Int) = editLayer(id) { at ->
+        if (layers.size == 1) return@editLayer
+        val now = active
+        layers.removeAt(at)
+        forget(id)
+        val next = if (now?.info?.id == id) (at - 1).coerceAtLeast(0) else layers.indexOf(now)
+        activeAt = next; activate(next); baseStale = true
+        // 혼자 남으면 섞일 그림이 없다.
+        if (layers.size == 1) layers[0].info = layers[0].info.copy(blend = false)
+        if (contentBlank()) drawnTurn = null
+    }
+    /** 없어졌거나 합쳐진 레이어의 되돌리기 기록은 더는 맞지 않는다. */
+    private fun forget(id: Int) { undo.removeAll { it.layer == id }; redo.removeAll { it.layer == id } }
+
+    fun layerBlank(id: Int): Boolean = layers.firstOrNull { it.info.id == id }?.let { blank(it.bmp) } ?: true
+
+    /** 레이어 목록에 보일 작은 그림. 보이는 방향대로 바로 세운다. */
+    fun layerThumb(id: Int, side: Int): Bitmap? {
+        val l = layers.firstOrNull { it.info.id == id } ?: return null
+        val s = side.toFloat() / max(cw, ch)
+        return Bitmap.createScaledBitmap(l.bmp, max(1, (cw * s).toInt()), max(1, (ch * s).toInt()), true).upright(drawnTurn)
+    }
+
+    /** 저장할 레이어들. 평범한 한 장이면 null. 지난번 저장 뒤에 바뀐 그림만 복사한다. */
+    fun takeLayers(): PageLayers? {
+        if (plain) { layersStored = false; return null }
+        val copies = layers.filter { it.changed || !layersStored }.associate { it.info.id to it.bmp.copy(Bitmap.Config.ARGB_8888, false) }
+        layers.forEach { it.changed = false }
+        layersStored = true
+        return PageLayers(layers.map { it.info }, active!!.info.id, copies::get)
+    }
 
     /** 라소로 선택된 영역의 내용만 지운다(툴바 "선택 지우기" 버튼) — 선택이 없으면 아무 것도 안 한다. */
     fun deleteLassoSelection() {
@@ -451,18 +598,26 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     // 불러서, 되돌린 뒤 바로 나가면 일기에 지운 선이 남고 공유 상대 화면에도 그대로 보였다(2026-12-31).
     fun undo() {
         val e = undo.removeLastOrNull() ?: return
-        cropContent(e.rect)?.let { patch -> pushTo(redo, UndoEntry(patch, e.rect)) }
+        showLayerOf(e)
+        cropContent(e.rect)?.let { patch -> pushTo(redo, UndoEntry(patch, e.rect, e.layer)) }
         restore(e); afterUndoRedo(); invalidate(); onStrokeEnd?.invoke()
     }
     fun redo() {
         val e = redo.removeLastOrNull() ?: return
-        cropContent(e.rect)?.let { patch -> pushTo(undo, UndoEntry(patch, e.rect)) }
+        showLayerOf(e)
+        cropContent(e.rect)?.let { patch -> pushTo(undo, UndoEntry(patch, e.rect, e.layer)) }
         restore(e); afterUndoRedo(); invalidate(); onStrokeEnd?.invoke()
+    }
+    /** 되돌릴 일이 다른 레이어에서 있었으면 그 레이어로 옮겨 간다. */
+    private fun showLayerOf(e: UndoEntry) {
+        val at = layers.indexOfFirst { it.info.id == e.layer }
+        if (at < 0 || (at == activeAt && layers[at].info.visible)) return
+        clearSelection(); activate(at); tellLayers()
     }
     /** Clears+redraws only [e]'s rect — a whole-canvas entry (rect = full canvas, from [pushUndo])
      *  still works, since clipping to the full canvas rect is a no-op. */
     private fun restore(e: UndoEntry) {
-        baseStale = true
+        baseStale = true; active?.changed = true
         content?.let { c ->
             c.save(); c.clipRect(e.rect); c.drawColor(0, PorterDuff.Mode.CLEAR)
             c.drawBitmap(e.patch, e.rect.left.toFloat(), e.rect.top.toFloat(), null); c.restore()
@@ -491,15 +646,16 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     // commit a small dirty-rect patch instead, see [commitStrokeUndo].
     private fun pushUndo() {
         baseStale = true
-        val cb = contentBmp ?: return
-        pushTo(undo, UndoEntry(cb.copy(Bitmap.Config.ARGB_8888, false), Rect(0, 0, cw, ch)))
+        val l = active ?: return
+        l.changed = true
+        pushTo(undo, UndoEntry(l.bmp.copy(Bitmap.Config.ARGB_8888, false), Rect(0, 0, cw, ch), l.info.id))
     }
     /** Called once per committed stroke (from [endStroke], before [base] catches up) — crops the
      *  pre-stroke pixels out of [base] within [dirtyRect] instead of snapshotting the whole canvas. */
     private fun commitStrokeUndo() {
         val b = base ?: return
         val r = dirtyBounds() ?: return
-        pushTo(undo, UndoEntry(Bitmap.createBitmap(b, r.left, r.top, r.width(), r.height()), r))
+        pushTo(undo, UndoEntry(Bitmap.createBitmap(b, r.left, r.top, r.width(), r.height()), r, active?.info?.id ?: return))
     }
 
     /** 페이지를 넘기기 직전에 부른다. 긋던 선을 지금 페이지에 마무리하고 [loadContent]까지 그리기를 멈춘다. */
@@ -519,19 +675,35 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     /** 굵기 [size]가 지금 화면에서 보이는 지름(px). */
     fun onScreen(size: Float) = size * (if (erasing) EraserScale else scaleFor()) * fitScale * userScale
 
-    /** [turn]은 저장할 때 같이 적어 둔 [drawnTurn]. 아직 그림이 없는 종이면 null. */
-    fun loadContent(saved: Bitmap?, turn: Int? = null) {
+    /** [turn]은 저장할 때 같이 적어 둔 [drawnTurn]. 아직 그림이 없는 종이면 null. [parts]가 있으면 [saved] 대신 레이어별 그림을 편다. */
+    fun loadContent(saved: Bitmap?, turn: Int? = null, parts: PageLayers? = null) {
+        if (layers.isEmpty()) { pendingLoad = { loadContent(saved, turn, parts) }; return }
         pageLoading = false
         drawnTurn = turn; lastTurn = turn ?: 0
         undo.clear(); redo.clear()
         clearSelection()
         baseStale = true
-        val c = content
-        if (c != null && cw > 0) {
-            c.drawColor(0, PorterDuff.Mode.CLEAR)
-            saved?.let { c.drawBitmap(it, null, RectF(0f, 0f, cw.toFloat(), ch.toFloat()), null) }
-            invalidate()
-        } else pendingContent = saved
+        // 이미 만들어 둔 그림판을 다시 쓴다.
+        val boards = layers.map { it.bmp }
+        layers.clear()
+        val infos = parts?.infos ?: listOf(LayerInfo(1))
+        try {
+            infos.forEachIndexed { i, info -> layers.add(Layer(info, boards.getOrNull(i) ?: newBitmap())) }
+            layersStored = parts != null
+        } catch (_: OutOfMemoryError) {
+            // 레이어를 다 펼 메모리가 없으면 합친 그림 한 장으로 연다.
+            layers.clear(); layers.add(Layer(LayerInfo(1), boards[0])); layersStored = false
+        }
+        val split = layersStored
+        for (l in layers) {
+            l.canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+            (if (split) parts?.picture?.invoke(l.info.id) else saved)?.let { l.canvas.drawBitmap(it, null, RectF(0f, 0f, cw.toFloat(), ch.toFloat()), null) }
+            l.changed = !split
+        }
+        activeAt = if (split) layers.indexOfFirst { it.info.id == parts?.active }.coerceAtLeast(0) else 0
+        activate(activeAt)
+        tellLayers()
+        invalidate()
     }
 
     /** 종이 위에 필기 전체를 얹어 하나로 합친 최종 이미지 — 실시간 편집 화면([onDraw])은 그대로
@@ -543,10 +715,10 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
      *  블렌드 API가 없는 기기(< API 29)에서는 예전처럼 일반 블렌드로 내보낸다. */
     fun exportBitmap(): Bitmap? {
         if (contentBmp == null || cw <= 0) return null
-        val out = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+        val out = newBitmap()
         val c = Canvas(out); drawPaper(c)
         val paperBlend = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Paint().apply { blendMode = BlendMode.MULTIPLY } else null
-        contentBmp?.let { c.drawBitmap(it, 0f, 0f, paperBlend) }
+        (if (plain) contentBmp else merged())?.let { c.drawBitmap(it, 0f, 0f, paperBlend) }
         return out
     }
 
@@ -555,7 +727,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     fun uprightContent(): Bitmap? = exportContent()?.upright(drawnTurn)
 
     /** Just the strokes (no paper) — the right thing to persist for a page you'll reload into the editor. */
-    fun exportContent(): Bitmap? = contentBmp?.copy(Bitmap.Config.ARGB_8888, false)
+    fun exportContent(): Bitmap? = merged()
 
     // ---- touch (one finger draws, two fingers pinch-zoom/pan) ----
     /** S펜이 가까이 떠 있거나 닿았다. 직전에 손바닥이 그은 점이 있으면 지운다. */
@@ -861,7 +1033,9 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         val p = mapPoint(sx, sy)
         val x = p[0].toInt(); val y = p[1].toInt()
         if (x !in 0 until cw || y !in 0 until ch) return null
-        contentBmp?.let { cb -> val px = cb.getPixel(x, y); if (((px ushr 24) and 0xFF) > 10) return px or (0xFF shl 24) }
+        inkAt.eraseColor(0)
+        Canvas(inkAt).let { c -> c.translate(-x.toFloat(), -y.toFloat()); drawLayers(c) }
+        val px = inkAt.getPixel(0, 0); if (((px ushr 24) and 0xFF) > 10) return px or (0xFF shl 24)
         val paperBmp = paper ?: return 0xFFFBF6EA.toInt()
         val rotate = (paperBmp.width > paperBmp.height) != (cw > ch)
         val pw = if (rotate) paperBmp.height else paperBmp.width
@@ -874,12 +1048,14 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         m.postTranslate(cw / 2f, ch / 2f)
         val im = Matrix(); if (!m.invert(im)) return 0xFFFBF6EA.toInt()
         val pt = floatArrayOf(x.toFloat(), y.toFloat()); im.mapPoints(pt)
-        val px = pt[0].toInt().coerceIn(0, paperBmp.width - 1)
-        val py = pt[1].toInt().coerceIn(0, paperBmp.height - 1)
-        return paperBmp.getPixel(px, py) or (0xFF shl 24)
+        val ppx = pt[0].toInt().coerceIn(0, paperBmp.width - 1)
+        val ppy = pt[1].toInt().coerceIn(0, paperBmp.height - 1)
+        return paperBmp.getPixel(ppx, ppy) or (0xFF shl 24)
     }
 
     private val tmp = FloatArray(2)
+    /** 스포이드가 모든 레이어를 합친 색을 읽는 한 점짜리 그림. */
+    private val inkAt by lazy { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }
     private fun mapPoint(x: Float, y: Float): FloatArray { tmp[0] = x; tmp[1] = y; inv.mapPoints(tmp); return tmp }
 
     /** 라소 선택 영역만 선택 bounding box 크기로 잘라 내보낸다(투명 배경, 종이 없이 필기만 —
@@ -933,7 +1109,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         val sb = selectionBmp
         if (sb == null) { movingSelection = false; selTransforming = false; return }
         val m = Matrix(disp); m.postConcat(selectionTransform); m.postConcat(inv)
-        baseStale = true
+        baseStale = true; active?.changed = true
         content?.drawBitmap(sb, m, null)
         selectionPath?.transform(m)
         selectionPath?.let { sp -> selectionRegion = android.graphics.Region().apply { setPath(sp, android.graphics.Region(0, 0, cw, ch)) } }
@@ -951,6 +1127,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         val x0 = p[0].toInt(); val y0 = p[1].toInt()
         if (x0 !in 0 until cw || y0 !in 0 until ch) return
         val bmp = contentBmp ?: return
+        if (layers.size > 1) { fillAcrossLayers(bmp, x0, y0); return }
         val pixels = IntArray(cw * ch)
         bmp.getPixels(pixels, 0, cw, 0, 0, cw, ch)
         val target = pixels[y0 * cw + x0]
@@ -960,6 +1137,29 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         val filled = BooleanArray(cw * ch)
         scanlineFill(pixels, cw, ch, x0, y0, target, replacement, filled)
         bleedFillUnderEdges(pixels, cw, ch, filled, replacement)
+        bmp.setPixels(pixels, 0, cw, 0, 0, cw, ch)
+        redo.clear()
+        invalidate()
+        onStrokeEnd?.invoke()
+    }
+
+    /** 레이어가 여럿이면 보이는 그림 전체에서 칸을 찾고, 색은 고른 레이어에만 칠한다. 선을 다른 레이어에 그려도 칸대로 채워진다. */
+    private fun fillAcrossLayers(bmp: Bitmap, x0: Int, y0: Int) {
+        val seen = IntArray(cw * ch)
+        val all = merged() ?: return
+        all.getPixels(seen, 0, cw, 0, 0, cw, ch); all.recycle()
+        val filled = BooleanArray(cw * ch)
+        val target = seen[y0 * cw + x0]
+        scanlineFill(seen, cw, ch, x0, y0, target, target.inv(), filled)
+        pushUndo()
+        val pixels = IntArray(cw * ch)
+        bmp.getPixels(pixels, 0, cw, 0, 0, cw, ch)
+        // 선의 흐린 가장자리에도 색을 깔아 실금을 없앤다. 칠하는 레이어가 선 아래면 그대로 깔고, 위면 선이 비치는 만큼만 칠한다.
+        fillSpread(seen, cw, ch, filled) { i, edge ->
+            val own = (pixels[i] ushr 24) / 255f
+            pixels[i] = if (edge > 0f && own > 0f) blendOver(blendOver(0, color, opacity), pixels[i], own)
+            else blendOver(pixels[i], color, if (edge == 0f || activeAt == 0) opacity else opacity * (1f - edge))
+        }
         bmp.setPixels(pixels, 0, cw, 0, 0, cw, ch)
         redo.clear()
         invalidate()
@@ -1050,7 +1250,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     }
     private fun endStroke() {
         strokeStarted = false
-        recordTurn()
+        recordTurn(); active?.changed = true
         if (fillMode) { floodFillAt(downX, downY); return }   // floodFillAt이 자체적으로 pushUndo/redo.clear/invalidate/onStrokeEnd 처리
         liveStroke?.let { it.finish(); compositePaint(); liveStroke = null }
         commitStrokeUndo()

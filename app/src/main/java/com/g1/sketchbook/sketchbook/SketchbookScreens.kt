@@ -9,9 +9,6 @@ import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,7 +22,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,24 +36,15 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.HideImage
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -90,7 +77,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -99,7 +85,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.BitmapPainter
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -110,20 +95,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.window.PopupProperties
 import com.g1.sketchbook.R
 import com.g1.sketchbook.brush.BrushControls
 import com.g1.sketchbook.brush.BrushType
@@ -629,274 +607,13 @@ private fun CoverCard(
     }
 }
 
-/** 표지 길게 눌러 여는 수정 시트 — 이름, 표지(색상 또는 갤러리 사진), 즐겨찾기 토글, 삭제를 거의
- *  전체화면 시트 하나에서 처리한다(2026-08-20, 시안 이미지 기준 재구성 — 예전엔 작은 팝업 카드).
- *  종이 재질(bgKey)은 그림 그릴 때 쓰는 캔버스 배경이라 표지 디자인과는 별개이고, 사이즈도 이미
- *  그려둔 페이지 비율이 깨질 수 있어 여기서 건드리지 않는다.
- *  표지 변경은 색상휠/갤러리 아이콘 2개뿐 — 즐겨찾기·삭제도 설명글 없이 아이콘 버튼 2개로 압축
- *  (2026-08-20, 텍스트가 많던 첫 재구성 버전에서 한 번 더 정리). 갤러리 사진은 고르는 즉시 가운데로
- *  자동 크롭하지 않고, [CoverImageCropDialog]에서 확대·이동으로 표지에 실제로 쓰일 범위를 직접
- *  고른 뒤 적용한다. 이름 글자수 제한은 마법사 등 앱 전체가 20자 기준이라 그대로 유지(표시만 카운터로). */
-@Composable
-internal fun EditCoverDialog(
-    book: Sketchbook,
-    repo: SketchbookRepository?,
-    onCancel: () -> Unit,
-    onSave: (name: String, newCover: Bitmap?, removeCover: Boolean, newColor: Long?) -> Unit,
-    onToggleFav: () -> Unit,
-    onDelete: () -> Unit,
-    /** 이 책을 읽기모드로 연다 — null이면 버튼이 안 보인다. */
-    onRead: (() -> Unit)? = null,
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var name by remember(book.id) { mutableStateOf(book.name) }
-    // 이미 저장된 표지 사진(있으면) 먼저 불러온다.
-    var existingCover by remember(book.id) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(book.id, book.coverVersion, repo) { existingCover = withContext(Dispatchers.IO) { repo?.loadCover(book.id) } }
-    // 갤러리에서 새로 고른 사진(크롭 적용 후, 저장 전 미리보기) — 색상 버튼으로 색을 고르면 기존
-    // 사진도 지우도록 표시(색/사진 둘 다 있으면 사진이 우선 표시되어 색 선택이 무의미해 보이므로).
-    var pickedCover by remember(book.id) { mutableStateOf<Bitmap?>(null) }
-    var selection by remember(book.id) { mutableStateOf(CoverEditSelection(book.coverColor)) }
-    var colorWheelOpen by remember { mutableStateOf(false) }
-    // 갤러리에서 방금 고른 원본(크롭 전) — null이 아니면 범위 선택 다이얼로그가 뜬다.
-    var rawPicked by remember { mutableStateOf<Bitmap?>(null) }
-    var imageLoading by remember { mutableStateOf(false) }
-    var imageError by remember { mutableStateOf<String?>(null) }
-    val previewCover = pickedCover ?: existingCover.takeUnless { selection.removeCover }
-
-    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
-        if (uri != null) scope.launch {
-            imageLoading = true
-            imageError = null
-            val decoded = withContext(Dispatchers.IO) {
-                runCatching { decodeCoverBitmap(context, uri, 1600) }.getOrNull()
-            }
-            imageLoading = false
-            if (decoded != null) rawPicked = decoded
-            else imageError = "이미지를 불러오지 못했습니다. 다른 이미지를 선택해주세요."
-        }
-    }
-
-    // rawPicked·크롭 화면을 별도 Dialog로 새로 띄우지 않고 이 Dialog 하나 안에서 내용만 바꿔치기
-    // 한다 — 갤러리(다른 앱) 다녀온 직후 새 Dialog 창을 하나 더 여는 조합이 일부 기기에서 창이
-    // 제대로 붙지 않아 "사진을 골라도 적용이 안 됨" 현상으로 이어졌던 것으로 보임(2026-08-20).
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val raw = rawPicked
-        if (raw != null) {
-            CoverImageCropContent(
-                source = raw, targetRatio = Dimens.Home.coverRatio,
-                onApply = { cropped ->
-                    pickedCover = cropped
-                    selection = selection.imageApplied()
-                    rawPicked = null
-                },
-                onCancel = { rawPicked = null },
-            )
-            return@Dialog
-        }
-        Box(Modifier.fillMaxSize().background(Color(0x55000000)), contentAlignment = Alignment.Center) {
-            Column(
-                Modifier.fillMaxHeight().padding(vertical = 28.dp)
-                    .widthIn(max = Dimens.Home.editCoverCardWidth).fillMaxWidth().padding(horizontal = 24.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(MaterialTheme.colorScheme.background),
-            ) {
-                Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 14.dp)) {
-                    Text("스케치북 표지 변경", fontWeight = FontWeight.Bold, fontSize = 18.sp,
-                        modifier = Modifier.align(Alignment.Center))
-                    IconButton(onClick = onToggleFav, modifier = Modifier.align(Alignment.CenterStart)) {
-                        Icon(
-                            if (book.fav) Icons.Filled.Star else Icons.Filled.StarBorder, "즐겨찾기에 추가",
-                            tint = if (book.fav) Color(0xFFFFD43B) else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    // 삭제는 파괴적 동작이라 자주 누르는 즐겨찾기 옆에 붙어있으면 오탭 위험이 있어서
-                    // 반대쪽(닫기 옆)으로 옮겼다 — 그래도 실수로 닫기 대신 누르지 않게 둘 사이에 여백을
-                    // 둔다("삭제 버튼 위치가 어색하다" 피드백, 2026-09-10).
-                    Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        IconButton(onClick = onDelete) {
-                            Icon(Icons.Filled.Delete, "이 스케치북 삭제", tint = MaterialTheme.colorScheme.error)
-                        }
-                        IconButton(onClick = onCancel) {
-                            Icon(Icons.Filled.Close, "닫기")
-                        }
-                    }
-                }
-                HorizontalDivider()
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    Spacer(Modifier.height(24.dp))
-                    // 큰 미리보기 — 지금 고른 색/사진이 표지 모양(책등 포함) 그대로 어떻게 보일지 확인.
-                    SketchbookCover(
-                        modifier = Modifier.width(200.dp).aspectRatio(Dimens.Home.coverRatio)
-                            .align(Alignment.CenterHorizontally)
-                            .shadow(16.dp, SketchbookCoverShape, clip = false, ambientColor = Color.Black, spotColor = Color.Black),
-                        coverColor = selection.color?.let { Color(it) } ?: DefaultSketchbookCoverColor,
-                        coverImage = previewCover?.let { BitmapPainter(it.asImageBitmap()) },
-                    )
-                    Spacer(Modifier.height(28.dp))
-                    HorizontalDivider()
-
-                    Spacer(Modifier.height(16.dp))
-                    OutlinedTextField(
-                        value = name, onValueChange = { name = it.take(20) }, singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        trailingIcon = { Text("${name.length} / 20", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                    )
-                    Spacer(Modifier.height(20.dp))
-                    HorizontalDivider()
-
-                    Spacer(Modifier.height(16.dp))
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                    ) {
-                        // 읽기 — 아직 저장 안 한 변경이 있으면 그냥 버려지지 않도록 그동안은 숨긴다.
-                        if (onRead != null && name == book.name && pickedCover == null && selection == CoverEditSelection(book.coverColor)) {
-                            CoverActionIcon(com.g1.sketchbook.brush.IconBookLine, "읽기", onClick = onRead)
-                        }
-                        Box {
-                            CoverActionIcon(Icons.Filled.Palette, "색상 변경") {
-                                if (colorWheelOpen) {
-                                    selection = selection.cancelColor()
-                                    colorWheelOpen = false
-                                } else {
-                                    selection = selection.startColor(
-                                        DefaultSketchbookCoverColor.toArgb().toLong() and 0xFFFFFFFFL,
-                                    )
-                                    colorWheelOpen = true
-                                }
-                            }
-                            if (colorWheelOpen) Popup(
-                                BelowCenterAnchor(with(LocalDensity.current) { 8.dp.roundToPx() }),
-                                {
-                                    selection = selection.cancelColor()
-                                    colorWheelOpen = false
-                                },
-                                PopupProperties(focusable = true),
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    com.g1.sketchbook.brush.ColorPickerCard(selection.pendingColor!!, onColor = {
-                                        selection = selection.previewColor(it)
-                                    })
-                                    Row(
-                                        Modifier.width(248.dp).background(MaterialTheme.colorScheme.surface)
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        TextButton(onClick = {
-                                            selection = selection.cancelColor()
-                                            colorWheelOpen = false
-                                        }) { Text("취소") }
-                                        TextButton(onClick = {
-                                            selection = selection.confirmColor()
-                                            pickedCover = null
-                                            colorWheelOpen = false
-                                        }) { Text("확인", fontWeight = FontWeight.Bold) }
-                                    }
-                                }
-                            }
-                        }
-                        CoverActionIcon(Icons.Filled.AddPhotoAlternate, "이미지로 변경") {
-                            if (!imageLoading) {
-                                imageError = null
-                                pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            }
-                        }
-                        if (previewCover != null) {
-                            CoverActionIcon(Icons.Filled.HideImage, "사진 빼기") {
-                                pickedCover = null
-                                selection = selection.requestImageRemoval()
-                            }
-                        }
-                    }
-                    if (imageLoading) {
-                        Text(
-                            "이미지를 불러오는 중…",
-                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    imageError?.let { message ->
-                        Text(
-                            message,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                    Spacer(Modifier.height(20.dp))
-                }
-                HorizontalDivider()
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    TextButton(onClick = onCancel) { Text("취소") }
-                    TextButton(
-                        onClick = { onSave(name, pickedCover, selection.removeCover, selection.color) },
-                        enabled = name.isNotBlank() && !imageLoading,
-                    ) { Text("완료", fontWeight = FontWeight.Bold) }
-                }
-            }
-        }
-    }
-}
-
-/** 표지 편집 중인 선택 상태. 색상휠은 [pendingColor]만 바꾸고 확인할 때만 실제 [color]에 반영한다. */
-internal data class CoverEditSelection(
-    val color: Long?,
-    val pendingColor: Long? = null,
-    val removeCover: Boolean = false,
-) {
-    fun startColor(defaultColor: Long) = copy(pendingColor = color ?: defaultColor)
-    fun previewColor(value: Long) = copy(pendingColor = value)
-    fun cancelColor() = copy(pendingColor = null)
-
-    fun confirmColor(): CoverEditSelection {
-        val confirmed = pendingColor ?: return this
-        return copy(color = confirmed, pendingColor = null, removeCover = true)
-    }
-
-    fun imageApplied() = copy(pendingColor = null, removeCover = false)
-    fun requestImageRemoval() = copy(pendingColor = null, removeCover = true)
-}
-
-/** 표지 변경/즐겨찾기/삭제 공용 — 원형 배경 위에 아이콘 하나만 두는 텍스트 없는 액션 버튼. */
-@Composable
-private fun CoverActionIcon(
-    icon: ImageVector, contentDescription: String,
-    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: () -> Unit,
-) {
-    Box(
-        Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).bounceClick(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(24.dp))
-    }
-}
-
-/** 색상휠 팝업을 앵커(색상 버튼) 아래 가운데에 띄운다 — 화면 밖으로 나가지 않게 좌우로만 clamp. */
-private class BelowCenterAnchor(private val gapPx: Int) : PopupPositionProvider {
-    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-        val x = (anchorBounds.left + anchorBounds.width / 2 - popupContentSize.width / 2)
-            .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
-        val y = (anchorBounds.bottom + gapPx).coerceAtMost((windowSize.height - popupContentSize.height).coerceAtLeast(0))
-        return IntOffset(x, y)
-    }
-}
-
 /** 갤러리에서 고른 원본 사진에서 표지로 쓸 범위를 직접 고르는 화면 — 핀치로 확대, 드래그로 이동
  *  (다이어리 상세 보기의 확대/이동 제스처와 같은 패턴). 미리보기 창이 곧 최종 표지 비율이라 "적용"
  *  시 보이는 그대로가 잘려 저장된다. 별도 Dialog로 새로 띄우지 않고 [EditCoverDialog]가 이미 열어
  *  둔 Dialog 창 안에서 내용만 바꿔치기 한다 — 갤러리(다른 앱) 다녀온 직후 Dialog를 하나 더 여는
  *  조합이 일부 기기에서 창이 제대로 붙지 않는 문제가 있었다(2026-08-20). */
 @Composable
-private fun CoverImageCropContent(source: Bitmap, targetRatio: Float, onApply: (Bitmap) -> Unit, onCancel: () -> Unit) {
+internal fun CoverImageCropContent(source: Bitmap, targetRatio: Float, onApply: (Bitmap) -> Unit, onCancel: () -> Unit) {
     var scale by remember(source) { mutableFloatStateOf(1f) }
     var offset by remember(source) { mutableStateOf(Offset.Zero) }
     val density = LocalDensity.current
@@ -1055,13 +772,15 @@ fun SketchbookCanvasScreen(
     var eyedropPreview by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
     val deck = remember {
         PageDeck(repo, book.id, startPage ?: repo.lastPage(book.id), book.pageCount, scope, { view }, upload = if (myUid.isBlank()) null else { p, bmp, turn ->
-            backup.pushSketchbookPage(myUid, book.id, p, bmp, turn, repo.pageUpdatedAt(book.id, p))
+            backup.pushSketchbookPage(myUid, book.id, p, bmp, turn, repo.pageUpdatedAt(book.id, p), repo.loadLayers(book.id, p))
         })
     }
     val page = deck.page
     androidx.lifecycle.compose.LifecycleStartEffect(deck) { onStopOrDispose { deck.onStop() } }
     LaunchedEffect(page) { repo.setLastPage(book.id, page) }
     val pageCount = book.pageCount   // fixed at MAX_PAGES from creation — no add/remove anymore
+    var layers by remember { mutableStateOf(emptyList<com.g1.sketchbook.data.LayerInfo>()) }
+    var activeLayer by remember { mutableIntStateOf(1) }
     var pagesOpen by remember { mutableStateOf(false) }
     var readModeOpen by remember { mutableStateOf(false) }
     // 종이를 화면에 꽉 채우도록 처음부터 상태바를 숨긴다. 설정 목록에서 끌 수 있다.
@@ -1102,7 +821,8 @@ fun SketchbookCanvasScreen(
                     BrushView(ctx).also { v ->
                         v.paper = BitmapFactory.decodeResource(ctx.resources, bgDrawable(book.bgKey))
                         v.initCanvas(cw, ch)
-                        v.loadContent(repo.loadPage(book.id, page), repo.pageTurn(book.id, page))
+                        v.loadContent(repo.loadPage(book.id, page), repo.pageTurn(book.id, page), repo.loadLayers(book.id, page)?.loaded())
+                        v.onLayersChanged = { infos, active -> layers = infos; activeLayer = active }
                         view = v
                     }
                 },
@@ -1212,7 +932,9 @@ fun SketchbookCanvasScreen(
             containerHeightPx = toolbarContainerHeightPx,
             dock = toolbarDock,
             panelOpen = brushPanelOpen, onPanelOpen = { brushPanelOpen = it },
+            layered = layers.size > 1,
             trailing = {
+                com.g1.sketchbook.brush.LayerButton(layers, activeLayer, page, { view }, toolbarDock)
                 Text("${page + 1}/$pageCount", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 com.g1.sketchbook.brush.ScreenControls(
                     onOpenPages = { scope.launch { deck.settle(); pagesOpen = true } },

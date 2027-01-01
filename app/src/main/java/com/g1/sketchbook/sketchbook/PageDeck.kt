@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import com.g1.sketchbook.brush.BrushView
 import com.g1.sketchbook.data.Coalescer
 import com.g1.sketchbook.data.LatestWriter
+import com.g1.sketchbook.data.PageLayers
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
@@ -38,8 +39,8 @@ internal class PageDeck(
     var page by mutableIntStateOf(start.coerceIn(0, count - 1)); private set
     /** 제스처로 넘기려 한 횟수. 쪽수 표시를 띄우는 데 쓴다. */
     var turns by mutableIntStateOf(0); private set
-    /** 아직 파일에 못 쓴 그림과 그린 방향. */
-    private class Kept(val bmp: Bitmap?, val turn: Int?)
+    /** 아직 파일에 못 쓴 그림과 그린 방향. 레이어는 바뀐 그림만 들어 있다. */
+    private class Kept(val bmp: Bitmap?, val turn: Int?, val layers: PageLayers? = null)
     private val unsaved = ConcurrentHashMap<Int, Kept>()
     private val changed = ConcurrentHashMap.newKeySet<Int>()
     private val writing = AtomicInteger()
@@ -64,11 +65,17 @@ internal class PageDeck(
         page = p
         loading?.cancel()
         loading = scope.launch {
-            val kept = unsaved[p] ?: withContext(Dispatchers.IO) { Kept(repo.loadPage(bookId, p), repo.pageTurn(bookId, p)) }
-            v.loadContent(kept.bmp, kept.turn)
+            val kept = unsaved[p]?.takeIf { it.layers == null } ?: withContext(Dispatchers.IO) { stored(p) }
+            v.loadContent(kept.bmp, kept.turn, kept.layers)
             v.slideIn(step)
             onShown()
         }
+    }
+
+    /** 저장된 쪽. 레이어가 있는 그림을 아직 쓰는 중이면 마저 쓰고 읽는다. */
+    private fun stored(p: Int): Kept {
+        writer.exclusive { unsaved[p]?.let { write(p, it) } }
+        return Kept(repo.loadPage(bookId, p), repo.pageTurn(bookId, p), repo.loadLayers(bookId, p)?.loaded())
     }
 
     /** 지금 페이지의 그림이 바뀌었다. */
@@ -77,7 +84,10 @@ internal class PageDeck(
     private fun copyAndWrite() {
         val p = page
         val v = view() ?: return
-        val kept = Kept(v.exportContent() ?: return, v.drawnTurn)
+        val whole = v.exportContent() ?: return
+        // 앞의 저장이 아직 안 끝났으면 그때 바뀐 레이어도 이어받아야 빠지지 않는다.
+        val before = unsaved[p]?.layers
+        val kept = Kept(whole, v.drawnTurn, v.takeLayers()?.let { now -> PageLayers(now.infos, now.active) { now.picture(it) ?: before?.picture?.invoke(it) } })
         unsaved[p] = kept
         val ticket = writer.ticket(key(p))
         writing.incrementAndGet()
@@ -89,7 +99,7 @@ internal class PageDeck(
     }
 
     private fun write(p: Int, kept: Kept) {
-        kept.bmp?.let { repo.savePage(bookId, p, it, kept.turn) }
+        kept.bmp?.let { repo.savePage(bookId, p, it, kept.turn, kept.layers) }
         changed.add(p)
         unsaved.remove(p, kept)
     }
@@ -128,7 +138,7 @@ internal class PageDeck(
         if (p == -1 || p == page) return
         page = p
         loading?.cancel()
-        view()?.loadContent(repo.loadPage(bookId, p), repo.pageTurn(bookId, p))
+        view()?.loadContent(repo.loadPage(bookId, p), repo.pageTurn(bookId, p), repo.loadLayers(bookId, p)?.loaded())
     }
 
     private companion object {

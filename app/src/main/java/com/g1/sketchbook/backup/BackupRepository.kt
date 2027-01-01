@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Log
+import com.g1.sketchbook.data.PageLayers
+import com.g1.sketchbook.data.layerText
+import com.g1.sketchbook.data.readLayerText
 import com.g1.sketchbook.data.readTurn
 import com.g1.sketchbook.data.turnMark
 import com.g1.sketchbook.data.await
@@ -37,7 +40,7 @@ import org.json.JSONObject
  * sketchbooks are NOT covered here — those already sync live via ShareRepository.
  */
 class BackupRepository {
-    data class RemoteImage(val updatedAt: Long, val bmp: Bitmap, val turn: Int?)
+    data class RemoteImage(val updatedAt: Long, val bmp: Bitmap, val turn: Int?, val layers: PageLayers? = null)
 
     private val root by lazy { FirebaseDatabase.getInstance().reference.child("backups") }
 
@@ -96,10 +99,27 @@ class BackupRepository {
             .setValue(mapOf("removed" to true, "updatedAt" to updatedAt))
     }
 
-    fun pushSketchbookPage(uid: String, bookId: String, index: Int, bmp: Bitmap, turn: Int?, updatedAt: Long): Boolean =
+    fun pushSketchbookPage(uid: String, bookId: String, index: Int, bmp: Bitmap, turn: Int?, updatedAt: Long, layers: PageLayers?): Boolean =
         sendImage(root.child(uid).child("sketchbooks").child(bookId).child("pages").child(index.toString())) {
-            mapOf("updatedAt" to updatedAt, "image" to encode(bmp, preserveAlpha = true, turn = turn))
+            // 레이어를 모르는 예전 앱은 합친 그림(image)만 읽는다. 그 앱이 고쳐 올리면 layers가 없어져 여기서도 한 장으로 바뀐다.
+            mapOf("updatedAt" to updatedAt, "image" to encode(bmp, preserveAlpha = true, turn = turn), "layers" to encodeLayers(layers))
         }
+
+    /** 레이어별 그림을 한 장씩 읽어 글자로 바꾼다. 하나라도 못 읽으면 합친 그림만 올린다. */
+    private fun encodeLayers(layers: PageLayers?): Map<String, String>? {
+        if (layers == null) return null
+        val out = mutableMapOf("info" to layerText(layers.infos, layers.active))
+        for (l in layers.infos) {
+            val bmp = layers.picture(l.id) ?: return null
+            out["p${l.id}"] = encode(bmp, preserveAlpha = true); bmp.recycle()
+        }
+        // 한 번에 보낼 수 있는 크기(16MB)를 넘으면 그 쪽은 영영 백업되지 않는다. 그럴 때는 합친 그림만 올린다.
+        return out.takeIf { it.values.sumOf(String::length) <= 10_000_000 }
+    }
+    private fun readLayers(s: DataSnapshot): PageLayers? {
+        val (infos, active) = s.child("info").getValue(String::class.java)?.let { readLayerText(it) } ?: return null
+        return PageLayers(infos, active) { id -> s.child("p$id").getValue(String::class.java)?.let { decodeImage(it) } }.loaded()
+    }
 
     /** No tombstone needed here (unlike [deleteSketchbookCover]): the only caller is a page reorder,
      *  which immediately re-pushes the full new page set from the same device in the same operation —
@@ -202,7 +222,7 @@ class BackupRepository {
     private fun readImage(s: DataSnapshot): RemoteImage? {
         val at = s.child("updatedAt").getValue(Long::class.java) ?: return null
         val image = s.child("image").getValue(String::class.java) ?: return null
-        return decodeImage(image)?.let { RemoteImage(at, it, imageTurn(image)) }
+        return decodeImage(image)?.let { RemoteImage(at, it, imageTurn(image), readLayers(s.child("layers"))) }
     }
 
     suspend fun pullDiaryDay(uid: String, date: String): RemoteDiaryDay? {

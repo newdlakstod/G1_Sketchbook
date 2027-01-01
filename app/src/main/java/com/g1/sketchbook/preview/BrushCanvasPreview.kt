@@ -104,6 +104,8 @@ private fun BrushCanvasPreview() {
     var dock by remember { mutableStateOf(ToolbarDock.TOP) }
     var dragPx by remember { mutableStateOf(Offset.Zero) }
     var toolbarContainerRootPos by remember { mutableStateOf(Offset.Zero) }
+    var layers by remember { mutableStateOf(emptyList<com.g1.sketchbook.data.LayerInfo>()) }
+    var activeLayer by remember { mutableIntStateOf(1) }
     var pagesOpen by remember { mutableStateOf(false) }
     var currentPage by remember { mutableIntStateOf(0) }
     var readModeOpen by remember { mutableStateOf(false) }
@@ -127,6 +129,7 @@ private fun BrushCanvasPreview() {
                 factory = { context ->
                     BrushView(context).apply {
                         initCanvas(390, 600)
+                        onLayersChanged = { infos, active -> layers = infos; activeLayer = active }
                         view = this
                     }
                 },
@@ -216,7 +219,9 @@ private fun BrushCanvasPreview() {
                 containerHeightPx = toolbarContainerHeightPx,
                 dock = dock,
                 panelOpen = brushPanelOpen, onPanelOpen = { brushPanelOpen = it },
+                layered = layers.size > 1,
                 trailing = {
+                    com.g1.sketchbook.brush.LayerButton(layers, activeLayer, currentPage, { view }, dock)
                     Text("${currentPage + 1}/$MAX_PAGES", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     ScreenControls(
                         onOpenPages = { pagesOpen = true },

@@ -64,7 +64,7 @@ fun reorderPagesSynced(scope: CoroutineScope, repo: SketchbookRepository, backup
     if (uid.isNotBlank()) scope.launch(Dispatchers.IO) {
         for (index in 0 until pageCount) {
             val bmp = repo.loadPage(id, index)
-            if (bmp != null) backup.pushSketchbookPage(uid, id, index, bmp, repo.pageTurn(id, index), repo.pageUpdatedAt(id, index))
+            if (bmp != null) backup.pushSketchbookPage(uid, id, index, bmp, repo.pageTurn(id, index), repo.pageUpdatedAt(id, index), repo.loadLayers(id, index))
             else backup.deleteSketchbookPage(uid, id, index)
         }
     }

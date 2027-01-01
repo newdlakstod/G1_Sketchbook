@@ -163,12 +163,12 @@ private suspend fun reconcileSketchbooks(repo: SketchbookRepository, backup: Bac
             val remotePageAt = r?.pages?.get(index)
             when (decideSyncAction(localPageAt, remotePageAt)) {
                 SyncAction.PULL -> misses.attempt {
-                    backup.pullPage(uid, id, index)?.let { (at, bmp, turn) -> repo.savePage(id, index, bmp, turn); repo.setPageUpdatedAt(id, index, at); bmp.recycle() }
+                    backup.pullPage(uid, id, index)?.let { (at, bmp, turn, layers) -> repo.savePage(id, index, bmp, turn, layers); repo.setPageUpdatedAt(id, index, at); bmp.recycle() }
                     true
                 }
                 SyncAction.PUSH -> misses.attempt {
                     repo.loadPage(id, index)?.let { bmp ->
-                        backup.pushSketchbookPage(uid, id, index, bmp, repo.pageTurn(id, index), repo.pageUpdatedAt(id, index)).also { bmp.recycle() }
+                        backup.pushSketchbookPage(uid, id, index, bmp, repo.pageTurn(id, index), repo.pageUpdatedAt(id, index), repo.loadLayers(id, index)).also { bmp.recycle() }
                     } ?: true
                 }
                 else -> {}
