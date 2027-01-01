@@ -1,0 +1,69 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>붓 고르는 화면 시안</title>
+<style>
+@font-face{font-family:P;src:url(../../app/src/main/res/font/pretendard_regular.otf);font-weight:400}
+@font-face{font-family:P;src:url(../../app/src/main/res/font/pretendard_bold.otf);font-weight:700}
+*{box-sizing:border-box}body{margin:0;background:#e9e6df;font-family:P,sans-serif;color:#2b2a28;padding:28px}
+.ink{display:flex;gap:10px;align-items:center;margin:0 0 20px;font-size:15px}.ink button{width:30px;height:30px;border-radius:50%;border:2px solid #fff;cursor:pointer}.ink button.on{outline:2px solid #008484}
+.all{display:flex;gap:28px;flex-wrap:wrap}section{width:372px}h2{font-size:20px;margin:0 0 6px}section>p{font-size:14px;line-height:1.5;margin:0 0 14px;min-height:42px;color:#5b5852}
+.phone{width:372px;height:520px;background:#fffdf8;border-radius:26px;overflow:hidden;position:relative;box-shadow:0 6px 24px #0002}
+.bar{position:absolute;top:12px;left:10px;right:10px;height:52px;border-radius:26px;background:#fff;box-shadow:0 3px 12px #0002;display:flex;align-items:center;justify-content:space-around;padding:0 8px;z-index:5}
+.bar svg{width:23px;height:23px;fill:none;stroke:#55524c;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.bar b{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;cursor:pointer}.bar .sel{background:#dceeed}.bar i{width:25px;height:25px;border-radius:50%}
+.pop{position:absolute;top:72px;left:0;right:0;z-index:4;transition:.28s cubic-bezier(.2,.9,.3,1);transform-origin:50% 0}.shut .pop{opacity:0;transform:translateY(-22px) scale(.97);pointer-events:none}
+.draw{position:absolute;left:0;top:250px}button{font-family:inherit}
+/* 가 */
+.roll{margin:0 10px;height:132px;position:relative;overflow:hidden;border-radius:0 0 18px 18px;display:flex;padding:0 6px}
+.roll button{flex:1;border:0;background:none;padding:0;position:relative;cursor:pointer}.roll svg{position:absolute;left:50%;bottom:-34px;width:38px;height:130px;margin-left:-19px;transition:.34s cubic-bezier(.2,1.5,.4,1);filter:drop-shadow(0 2px 2px #0003)}
+.roll .on svg{bottom:-4px}.cloth{position:absolute;left:0;right:0;bottom:0;height:52px;background:#d9c7a6;border-radius:0 0 18px 18px;box-shadow:0 -2px 5px #0002;pointer-events:none}
+.cloth:before{content:"";position:absolute;left:0;right:0;top:6px;border-top:1.5px dashed #a98f63}.cloth span{position:absolute;top:15px;left:0;right:0;text-align:center;font-weight:700;font-size:15px;color:#4c3d23}
+.back{position:absolute;inset:26px 0 0;background:#efe3cb;border-radius:18px}
+/* 나 */
+.line{height:150px;overflow-x:auto;scrollbar-width:none;position:relative}.line::-webkit-scrollbar,.fan::-webkit-scrollbar{display:none}.line .in{width:690px;height:150px;position:relative}.line svg.s{position:absolute;left:0;top:0}
+.tag{position:absolute;width:74px;height:94px;border:0;background:#fffefb;box-shadow:0 3px 8px #0003;padding:12px 5px 0;cursor:pointer;transform-origin:50% 0;transition:.45s cubic-bezier(.3,1.8,.5,1);font-size:12px;color:#55524c}
+.tag:before{content:"";position:absolute;top:-8px;left:33px;width:8px;height:19px;border-radius:2px;background:#c99c62;box-shadow:inset 0 -6px 0 #b98a50}.tag canvas{display:block;width:64px;height:52px;background:#faf6ec;margin-bottom:6px}
+.tag.on{transform:translateY(5px) scale(1.16)!important;z-index:3;color:#008484;font-weight:700}
+/* 다 */
+.fan{height:178px;position:relative;overflow:hidden;touch-action:none}.chip{position:absolute;left:50%;top:40px;width:78px;height:116px;margin-left:-39px;border:0;border-radius:9px;background:#fffefb;box-shadow:0 3px 10px #0003;padding:5px;cursor:pointer;transform-origin:50% 380px;transition:.4s cubic-bezier(.2,1.2,.4,1);font-size:13px;color:#55524c}
+.chip canvas{display:block;width:68px;height:80px;border-radius:5px;background:#faf6ec;margin-bottom:5px}.chip.on{font-weight:700;color:#008484}
+</style>
+<div class="ink">색을 바꾸면 붓도 같이 물듭니다 <span id="inks" style="display:flex;gap:8px"></span></div>
+<div class="all">
+<section><h2>가. 붓말이</h2><p>천 필통에 꽂힌 도구. 고른 것이 쏙 올라오고, 끝에 지금 색이 묻어 있습니다.</p><div class="phone" id="A"></div></section>
+<section><h2>나. 줄에 건 쪽지</h2><p>그 붓으로 그은 종이를 집게로 걸어 둡니다. 옆으로 밀면 흔들립니다.</p><div class="phone" id="B"></div></section>
+<section><h2>다. 부채꼴 색지</h2><p>색지 묶음을 펼친 모양. 옆으로 밀면 돌아가고 가운데가 선택됩니다.</p><div class="phone" id="C"></div></section></div>
+<script>
+const N=['볼펜','연필','크레파스','수채화','리소 거친','리소 젖은','과슈','유화'],INK=['#28508f','#c8473d','#2f6b4f','#e2a63a','#222222'];let ink=INK[0];
+const state={A:6,B:6,C:6},rnd=s=>()=>(s=(s*16807)%2147483647)/2147483647;
+const hex=c=>[1,3,5].map(i=>parseInt(c.substr(i,2),16)),shade=(c,k,a=1)=>{const v=hex(c).map(x=>k<0?x*(1+k):x+(255-x)*k);return`rgba(${v.map(Math.round)},${a})`};
+function stroke(g,t,pts,w,seed){const r=rnd(seed+77),P=[];for(let i=0;i<=160;i++){const u=i/160,[a,b,c,d]=pts,v=1-u,f=k=>v*v*v*a[k]+3*v*v*u*b[k]+3*v*u*u*c[k]+u*u*u*d[k];P.push([f(0),f(1)])}
+ const nor=i=>{const a=P[Math.max(0,i-1)],b=P[Math.min(160,i+1)],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return[-(b[1]-a[1])/l,(b[0]-a[0])/l]};
+ const path=(o,i0=0,i1=160)=>{g.beginPath();for(let i=i0;i<=i1;i++){const n=nor(i);g.lineTo(P[i][0]+n[0]*o,P[i][1]+n[1]*o)}g.stroke()};g.lineCap='round';g.lineJoin='round';g.globalAlpha=1;
+ if(t==0){g.strokeStyle=ink;g.lineWidth=w*.13;path(0)}
+ if(t==1)for(let i=0;i<w*60;i++){const k=r()*160|0,n=nor(k),o=(r()-.5)*w*.3;g.fillStyle=shade(ink,.1,.45);g.fillRect(P[k][0]+n[0]*o,P[k][1]+n[1]*o,1,1)}
+ if(t==2||t==4)for(let i=0;i<w*(t==2?75:42);i++){const k=r()*160|0,n=nor(k),o=(r()-.5)*w*.8;g.fillStyle=shade(ink,r()*.2,t==2?.7:.9);const s=t==2?1.3:.8+r()*1.9;g.beginPath();g.arc(P[k][0]+n[0]*o,P[k][1]+n[1]*o,s*.7,0,7);g.fill()}
+ if(t==3){const c=document.createElement('canvas');c.width=g.canvas.width;c.height=g.canvas.height;const h=c.getContext('2d');h.setTransform(g.getTransform());h.lineCap='round';h.lineJoin='round';const keep=g;for(const[a,l]of[[.35,w*.95],[.55,w*.8]]){h.globalCompositeOperation='source-over';h.strokeStyle=shade(ink,.25,a);h.lineWidth=l;h.beginPath();P.forEach(p=>h.lineTo(...p));h.stroke();if(a<.5){h.globalCompositeOperation='destination-out';h.strokeStyle='#0005';h.lineWidth=w*.84;h.stroke()}}keep.save();keep.setTransform(1,0,0,1,0,0);keep.globalAlpha=.75;keep.drawImage(c,0,0);keep.restore()}
+ if(t==5){g.strokeStyle=shade(ink,.06,.88);g.lineWidth=w*.75;path(0);for(let i=0;i<w*3;i++){const k=r()*160|0,n=nor(k),o=(r()-.5)*w*.7;g.fillStyle=shade(ink,.3,.35);g.beginPath();g.arc(P[k][0]+n[0]*o,P[k][1]+n[1]*o,1+r()*1.5,0,7);g.fill()}}
+ if(t>=6){const n=Math.round(w*1.2);g.lineCap='butt';for(let i=0;i<n;i++){const o=(i/(n-1)-.5)*w,b=r();g.strokeStyle=shade(ink,(b-.5)*(t==6?.34:.3));g.lineWidth=w/n*1.9;path(o,r()*5|0,160-(r()*6|0))}
+  if(t==6)for(let i=0;i<w*55;i++){const k=3+r()*154|0,m=nor(k),o=(r()-.5)*w*.94;g.fillStyle=shade(ink,r()>.5?.35:-.3,.3);g.fillRect(P[k][0]+m[0]*o,P[k][1]+m[1]*o,1.1,1.1)}
+  else{for(let i=0;i<4;i++){const o=(r()-.5)*w*.7;g.lineWidth=w*.05;g.strokeStyle=shade(ink,.45,.55);path(o,6,152);g.strokeStyle=shade(ink,-.45,.5);path(o+w*.055,6,152)}g.lineWidth=w*.08;g.strokeStyle=shade(ink,.45,.8);path(-w*.45,3,157);g.strokeStyle=shade(ink,-.5,.7);path(w*.47,3,157)}}}
+function cv(w,h,t,pts,sw){const c=document.createElement('canvas');c.width=w*3;c.height=h*3;const g=c.getContext('2d');g.scale(3,3);stroke(g,t,pts,sw,t*9+3);return c}
+const wood='#dcb27a',met='#b9bcc0';
+const tool=[()=>`<path d="M17 12l2-8 2 8z" fill="${ink}"/><path d="M13 24l3-12h6l3 12z" fill="${met}"/><rect x="12" y="24" width="14" height="110" rx="2" fill="#37404c"/><rect x="14" y="24" width="3" height="110" fill="#fff3"/>`,
+()=>`<path d="M12 28L19 4l7 24z" fill="#efd3a4"/><path d="M16.6 12L19 4l2.4 8z" fill="${ink}"/><path d="M12 28h14v106H12z" fill="#e0b13f"/><path d="M12 28h4v106h-4z" fill="#c8982c"/><path d="M22 28h4v106h-4z" fill="#edc765"/>`,
+()=>`<path d="M14 20l2-12q3-3 6 0l2 12z" fill="${ink}"/><path d="M11 20h16v114H11z" fill="${ink}"/><path d="M11 34h16v100H11z" fill="#f3ead8"/><path d="M11 40h16M11 44h16" stroke="${ink}" stroke-width="2"/>`,
+()=>`<path d="M12 34Q10 20 19 3q9 17 7 31z" fill="#6b4a30"/><path d="M14 20Q16 10 19 3q3 7 5 17-5 4-10 0z" fill="${ink}"/><path d="M12 34h14l-2 20H14z" fill="${met}"/><path d="M14 54h10l-1 80h-8z" fill="#8c3b32"/>`,
+()=>`<rect x="5" y="6" width="28" height="20" rx="4" fill="${ink}"/><path d="M8 11h3M15 9h3M24 12h4M11 19h4M21 20h3M28 18h2" stroke="#fffb" stroke-width="2"/><path d="M33 16h3v22H19v10" fill="none" stroke="#8d9094" stroke-width="2.6"/><rect x="14" y="48" width="10" height="86" rx="4" fill="${wood}"/>`,
+()=>`<path d="M6 8h26v12H6z" fill="${ink}"/><path d="M9 20q2 9 0 0M24 20q3 14 5 0" fill="${ink}"/><path d="M7 20h24v8H7z" fill="#4f5560"/><path d="M12 28h14l-2 106H14z" fill="#b87f4b"/>`,
+()=>`<path d="M9 34V9l3-3 2 3 3-4 3 4 3-4 2 4 3-3 1 3v25z" fill="#d8b98a"/><path d="M9 22V9l3-3 2 3 3-4 3 4 3-4 2 4 3-3 1 3v13q-10 5-20 0z" fill="${ink}"/><path d="M9 34h20v18H11z" fill="${met}"/><path d="M12 52h14l-3 82h-8z" fill="#47705f"/>`,
+()=>`<path d="M19 2q9 16 7 34l-5 6h-4l-5-6Q10 18 19 2z" fill="#c9ccd0"/><path d="M19 2q9 16 7.400 24-7-5-14.600 1Q11 16 19 2z" fill="${ink}"/><path d="M14 22q5-9 8-14" stroke="#fff8" stroke-width="2" fill="none"/><path d="M17.500 42h3v12h-3z" fill="#8d9094"/><path d="M14 54h10l1 80H13z" fill="#7a4a2b"/>`];
+const icon=i=>`<svg viewBox="0 0 24 24">${i}</svg>`;
+function shell(id,pop){const p=document.getElementById(id);p.innerHTML=`<div class="bar"><b>${icon('<path d="M8 6L4 10l4 4M4 10h10a5 5 0 010 10h-3"/>')}</b><b>${icon('<path d="M16 6l4 4-4 4M20 10H10a5 5 0 000 10h3"/>')}</b><b class="sel" data-b>${icon('<path d="M4 20c0-4 2-5 4-5s3 2 2 4-4 2-6 1zM10 14L19 4l1 1-9 10"/>')}</b><b>${icon('<path d="M4 15l9-9 6 6-7 7H8z"/>')}</b><b>${icon('<ellipse cx="12" cy="10" rx="8" ry="5"/><path d="M7 14q-1 4 2 6"/>')}</b><b>${icon('<path d="M5 12l7-7 7 7-7 7z"/>')}</b><b><i style="background:${ink}"></i></b></div><div class="pop">${pop}</div><div class="draw"></div>`;p.querySelector('[data-b]').onclick=()=>p.classList.toggle('shut');
+ p.querySelector('.draw').append(Object.assign(cv(372,250,state[id],[[50,170],[130,20],[210,250],[325,80]],38),{style:'width:372px;height:250px'}))}
+function A(){shell('A',`<div class="roll"><div class="back"></div>${N.map((n,i)=>`<button aria-label="${n}" class="${i==state.A?'on':''}"><svg viewBox="0 0 38 130">${tool[i]()}</svg></button>`).join('')}<div class="cloth"><span>${N[state.A]}</span></div></div>`);document.querySelectorAll('.roll button').forEach((b,i)=>b.onclick=()=>{state.A=i;document.querySelectorAll('.roll button').forEach((x,k)=>x.classList.toggle('on',k==i));document.querySelector('.cloth span').textContent=N[i];re('A')})}
+function re(id){const d=document.querySelector(`#${id} .draw`);d.innerHTML='';d.append(Object.assign(cv(372,250,state[id],[[50,170],[130,20],[210,250],[325,80]],38),{style:'width:372px;height:250px'}))}
+const sag=x=>14+26*(1-Math.pow((x-345)/345,2));
+function B(at){const keep=document.querySelector('.line')?.scrollLeft;shell('B',`<div class="line"><div class="in"><svg class="s" width="690" height="60"><path d="M0 14Q345 66 690 14" fill="none" stroke="#8c8374" stroke-width="1.5"/></svg></div></div>`);const L=document.querySelector('.line'),I=L.firstChild;N.forEach((n,i)=>{const x=46+i*85.5,b=document.createElement('button');b.className='tag'+(i==state.B?' on':'');b.style.cssText=`left:${x-37}px;top:${sag(x)}px;transform:rotate(${[-3,2,-2,3,-2,2,-3,2][i]}deg)`;b.append(cv(64,52,i,[[8,36],[22,4],[40,54],[56,16]],15),n);b.onclick=()=>{state.B=i;I.querySelectorAll('.tag').forEach((t,k)=>t.classList.toggle('on',k==i));L.scrollTo({left:x-186,behavior:'smooth'});re('B')};I.append(b)});L.scrollLeft=keep??(46+state.B*85.5-186);let last=L.scrollLeft,tm;L.onscroll=()=>{const v=Math.max(-14,Math.min(14,(L.scrollLeft-last)*1.2));last=L.scrollLeft;I.querySelectorAll('.tag').forEach(t=>t.style.rotate=v+'deg');clearTimeout(tm);tm=setTimeout(()=>I.querySelectorAll('.tag').forEach(t=>t.style.rotate='0deg'),60)}}
+function C(){shell('C','<div class="fan"></div>');const F=document.querySelector('.fan');N.forEach((n,i)=>{const b=document.createElement('button');b.className='chip';b.append(cv(68,80,i,[[10,62],[26,2],[42,84],[58,20]],19),n);F.append(b)});
+ const lay=p=>[...F.children].forEach((b,i)=>{const d=i-p;b.style.transform=`rotate(${d*13}deg) scale(${Math.abs(d)<.5?1.08:1})`;b.style.zIndex=20-Math.round(Math.abs(d)*2);b.classList.toggle('on',Math.round(p)==i)});lay(state.C);let x0=null,p=state.C,mv=0;
+ F.onpointerdown=e=>{x0=e.clientX;mv=0;p=state.C;F.setPointerCapture(e.pointerId)};F.onpointermove=e=>{if(x0==null)return;mv=e.clientX-x0;lay(Math.max(0,Math.min(7,p-mv/80)))};F.onpointerup=e=>{if(x0==null)return;if(Math.abs(mv)<6){const r=F.getBoundingClientRect();state.C=Math.max(0,Math.min(7,Math.round(p+(e.clientX-r.left-r.width/2)/84)))}else state.C=Math.max(0,Math.min(7,Math.round(p-mv/80)));x0=null;lay(state.C);re('C')}}
+function all(){A();B();C();inks.innerHTML='';INK.forEach(c=>{const b=document.createElement('button');b.style.background=c;b.className=c==ink?'on':'';b.onclick=()=>{ink=c;all()};inks.append(b)})}all();
+</script></html>
