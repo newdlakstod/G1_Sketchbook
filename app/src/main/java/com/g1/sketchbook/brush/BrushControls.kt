@@ -1461,7 +1461,7 @@ internal fun FavoritesGridPopup(
             Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("팔레트", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (onWheel != null) IconBtn(IconColorMixLine, "색상 직접 고르기", tint = PaletteInk, onClick = onWheel)
+                    if (onWheel != null) IconBtn(IconColorRing, "색상 직접 고르기", tint = Color.Unspecified, onClick = onWheel)
                     if (onEyedrop != null) IconBtn(IconPipetteLine, "스포이드", tint = PaletteInk, onClick = onEyedrop)
                     if (onManage != null) IconBtn(IconPaintTubeLine, "라이브러리 관리", tint = PaletteInk, onClick = onManage)
                 }

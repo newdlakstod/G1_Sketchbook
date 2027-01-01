@@ -379,8 +379,20 @@ val IconSwapLine: ImageVector by lazy { lineIcon("SwapLine", "M7 10h14l-4 -4", "
 /** 물감 튜브. 팔레트에 어떤 색을 짜 둘지 고르는 버튼. */
 val IconPaintTubeLine: ImageVector by lazy { lineIcon("PaintTubeLine", "M5 2.5h14", "M6.5 2.5L8.3 13.5h7.4L17.5 2.5", "M10 13.5v3.5h4v-3.5", "M12 20v1.5") }
 
-/** 겹친 세 색. 팔레트에 없는 색을 직접 고르는 버튼. */
-val IconColorMixLine: ImageVector by lazy { lineIcon("ColorMixLine", "M12 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0 -11", "M8 9.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0 -11", "M16 9.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0 -11") }
+/** 무지개색 테두리에 더하기. 팔레트에 없는 색을 직접 고르는 버튼. 색이 들어 있으므로 tint는 [Color.Unspecified]로 그린다. */
+val IconColorRing: ImageVector by lazy {
+    ImageVector.Builder(name = "ColorRing", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+        listOf(
+            0xFFE05454 to "M12.00 3.00A9 9 0 0 1 19.87 7.64",
+            0xFFE0A53C to "M19.79 7.50A9 9 0 0 1 19.71 16.64",
+            0xFF6E9646 to "M19.79 16.50A9 9 0 0 1 11.84 21.00",
+            0xFF4ECDC4 to "M12.00 21.00A9 9 0 0 1 4.13 16.36",
+            0xFF2B4C9B to "M4.21 16.50A9 9 0 0 1 4.29 7.36",
+            0xFF9775FA to "M4.21 7.50A9 9 0 0 1 12.16 3.00",
+        ).forEach { (c, d) -> addPath(addPathNodes(d), stroke = SolidColor(Color(c)), strokeLineWidth = LineStrokeWidth) }
+        addPath(addPathNodes("M12 8.5v7M8.5 12h7"), stroke = SolidColor(PaletteInk), strokeLineWidth = LineStrokeWidth, strokeLineCap = StrokeCap.Round)
+    }.build()
+}
 
 /** 스포이드 — Lucide "pipette". */
 val IconPipetteLine: ImageVector by lazy { lineIcon("PipetteLine", "M2 22l1 -1h3l9 -9", "M3 21v-3l9 -9", "M15 6l3.4 -3.4a2.1 2.1 0 1 1 3 3L18 9l0.4 0.4a2.1 2.1 0 1 1 -3 3l-3.8 -3.8a2.1 2.1 0 1 1 3 -3l0.4 0.4z") }
