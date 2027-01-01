@@ -1,7 +1,6 @@
 package com.g1.sketchbook.brush
 
 import java.io.File
-import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.test.Test
@@ -68,15 +67,11 @@ class TipStrokeTest {
         assertEquals(1f, share(TipLook.Water))
     }
 
-    /** `TIP_SHEET` 폴더에 지금 붓과 새 붓 후보를 그린다. 눈으로 확인할 때만 쓴다. */
+    /** `TIP_SHEET` 폴더에 지금 붓을 그린다. 눈으로 확인할 때만 쓴다. */
     @Test
     fun drawSheetWhenAsked() {
         val dir = System.getenv("TIP_SHEET") ?: return
-        val marker = TipLook(body = 0.62f)
-        val brushPen = TipLook(body = 0.97f, band = 0.5f, press = 1.05f, lift = 0.40f, soft = 0.16f, wobble = 0.08f, coarse = true)
-        val pastel = TipLook(body = 0.80f, band = 1f, feather = true, press = 0.70f, lift = 0.25f, soft = 0.80f, floor = 0.25f, mottle = 0.10f)
-        val air = TipLook(body = 0.85f, band = 1f, feather = true, press = 0.80f, lift = 0.30f, soft = 0.9f, floor = 0.45f)
-        class Row(val look: TipLook, val widths: List<Float>, val multiply: Boolean = false, val nib: Boolean = false, val taper: Boolean = false)
+        class Row(val look: TipLook, val widths: List<Float>, val multiply: Boolean = false)
         fun sheet(name: String, rows: List<Row>) {
             val w = 1500; val h = rows.size * 250
             val paper = IntArray(w * h) { 0xFFFAF6EC.toInt() }
@@ -85,10 +80,7 @@ class TipStrokeTest {
                 var seed = 1
                 fun go(width: Float, color: Long, pts: List<P>) {
                     val b = Board(w, h); seed++
-                    val p = if (!row.taper) pts else pts.mapIndexed { n, q -> val t = n / (pts.size - 1f); P(q.x, q.y, (0.12f + 1.1f * sin(PI.toFloat() * minOf(1f, t * 1.15f + 0.05f)).coerceAtLeast(0f)).coerceAtMost(1f)) }
-                    if (row.nib) for (k in -10..10) b.draw(row.look, width * 0.22f, p.map { P(it.x + k * width * 0.035f, it.y - k * width * 0.045f) }, color.toInt(), seed = seed)
-                    else if (row.taper) { val s = TipStroke(row.look, width, color.toInt(), seed, 2f, b.cover, b) { _, _, _, _ -> }; s.moveTo(p[0].x, p[0].y); p.drop(1).forEach { s.lineTo(it.x, it.y, it.w) }; s.finish() }
-                    else b.draw(row.look, width, p, color.toInt(), seed = seed)
+                    b.draw(row.look, width, pts, color.toInt(), seed = seed)
                     for (n in paper.indices) {
                         val a = (b.px[n] ushr 24) / 255f; if (a == 0f) continue
                         fun ch(s: Int): Int { val u = paper[n] shr s and 255; val c = b.px[n] shr s and 255; val t = if (row.multiply) u * c / 255f else c.toFloat(); return (u + (t - u) * a).toInt() shl s }
@@ -109,7 +101,6 @@ class TipStrokeTest {
             File(dir, name).writeBytes(out.array())
         }
         sheet("tips-now.bmp", listOf(Row(TipLook.Pen, listOf(4f, 10f, 24f)), Row(TipLook.Pencil, listOf(6f, 16f, 46f)), Row(TipLook.Crayon, listOf(12f, 26f, 60f)), Row(TipLook.Water, listOf(18f, 44f, 84f), multiply = true)))
-        sheet("tips-new.bmp", listOf(Row(marker, listOf(14f, 30f, 62f), multiply = true, nib = true), Row(brushPen, listOf(12f, 30f, 62f), taper = true), Row(pastel, listOf(18f, 40f, 84f)), Row(air, listOf(30f, 64f, 110f))))
         PaintNoise.prepare()
         listOf("pen 30" to (TipLook.Pen to 30f), "pencil 60" to (TipLook.Pencil to 60f), "crayon 120" to (TipLook.Crayon to 120f), "water 60" to (TipLook.Water to 60f), "water 570" to (TipLook.Water to 570f)).forEach { (n, l) ->
             val b = Board(1654, 2339); var ms = 0L; var c = 0

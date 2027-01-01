@@ -298,7 +298,6 @@ internal fun pageTop(free: Float, bar: Float): Float = when {
 // 다시 계산되므로, 지금 카드 폭 기준 결과(7×3=21)가 라이브러리 최대 개수(ActiveLibraryCount×
 // LibraryColorCount=21, 2026-09-08)와 맞아떨어지게 맞춰뒀다.
 private val FavoriteSwatchSize = 24.dp
-private val PaintBlobSize = 34.dp
 private const val FavoriteGridRows = 3
 
 /** [favorites]를 카드 폭에 맞는 칸 수 × [FavoriteGridRows]줄로 배치 — 칸 하나하나의 생김새/동작은
@@ -307,7 +306,7 @@ private const val FavoriteGridRows = 3
 @Composable
 private fun FavoritesGrid(favorites: List<Long>, modifier: Modifier = Modifier, cell: @Composable (index: Int, color: Long) -> Unit) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val columns = (maxWidth / PaintBlobSize).toInt().coerceAtLeast(1)
+        val columns = (maxWidth / WellWidth.dp).toInt().coerceAtLeast(1)
         Column {
             for (row in 0 until FavoriteGridRows) {
                 Row {
@@ -1469,7 +1468,7 @@ private fun hslToRgb(h: Float, s: Float, l: Float): Triple<Int, Int, Int> {
     return Triple(r, g, b)
 }
 
-/** 팔레트(활성 라이브러리 최대 3개를 이어붙인 색상)를 나무 팔레트에 짜 놓은 물감으로
+/** 팔레트(활성 라이브러리 최대 3개를 이어붙인 색상)를 흰 칸막이 팔레트에 짜 놓은 물감으로
  *  보여주는 팝업 — 탭하면 그 색을 고른다. 색상 자체를 편집하거나 어떤 라이브러리를
  *  쓸지 고르려면 위쪽 "관리" 버튼으로 [ColorLibraryManagerPopup]을 연다(2026-09-08, 예전엔 이
  *  팝업 안에서 칸을 다시 탭해 바로 편집했는데, 라이브러리 개념이 생기면서 편집은 그쪽으로 옮김). */
@@ -1480,19 +1479,18 @@ internal fun FavoritesGridPopup(
     /** null이면 "관리" 버튼을 숨긴다(색만 고르는 폴라로이드 꾸미기 화면). */
     onManage: (() -> Unit)?,
 ) {
-    PaletteBoard(Color(color)) {
-        Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 14.dp)) {
+    PaletteBoard {
+        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp)) {
             Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("팔레트", style = MaterialTheme.typography.labelLarge)
                 if (onManage != null) IconBtn(Icons.Filled.Tune, "라이브러리 관리", tint = PaletteInk, onClick = onManage)
             }
-            Spacer(Modifier.height(6.dp))
             if (palette.isEmpty()) {
                 Text(if (onManage != null) "선택된 라이브러리가 없어요 — \"관리\"에서 최대 3개를 골라주세요." else "켜 둔 팔레트가 없어요", style = MaterialTheme.typography.bodySmall)
             } else {
                 FavoritesGrid(palette) { i, c ->
-                    PaintBlob(Color(c), i, selected = !erasing && c == color,
-                        Modifier.size(PaintBlobSize).clip(CircleShape).clickable(onClickLabel = "팔레트 색상 ${i + 1}") { onColor(c) }.padding(1.dp))
+                    PaintWell(Color(c), i, selected = !erasing && c == color,
+                        Modifier.size(WellWidth.dp, WellHeight.dp).clickable(onClickLabel = "팔레트 색상 ${i + 1}") { onColor(c) })
                 }
             }
         }
