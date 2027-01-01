@@ -50,7 +50,9 @@ import androidx.compose.ui.unit.dp
 
 /** 도구 그림의 색면. 지금 고른 색, 금속, 나무 손잡이를 기본으로 단순하게만 쓴다. */
 internal enum class ToolTone(val argb: Long?) {
-    INK(null), METAL(0xFFB9BDB9), WOOD(0xFFD3A066), DARK(0xFF4A525C), PAPER(0xFFFFFAF0), RAW_WOOD(0xFFF6DCAE), RUBBER(0xFFE39A90)
+    INK(null),
+    /** 흰 바탕에 고른 색을 반만 얹은 옅은 색. */
+    INK_PALE(null), METAL(0xFFB9BDB9), WOOD(0xFFD3A066), DARK(0xFF4A525C), PAPER(0xFFFFFAF0), RAW_WOOD(0xFFF6DCAE), RUBBER(0xFFE39A90)
 }
 
 internal class ToolPart(val tone: ToolTone, val path: String)
@@ -65,31 +67,33 @@ internal val EraserArt = ToolArt("지우개",
 )
 
 internal val BrushArt: List<Pair<BrushType, ToolArt>> = listOf(
-    BrushType.PEN to ToolArt("볼펜",
+    BrushType.BALL to ToolArt("볼펜",
         ToolPart(ToolTone.INK, "M20 12V6a2 2 0 0 1 4 0v6z"),
         ToolPart(ToolTone.METAL, "M15 32l4.5-20h5L29 32z"),
         ToolPart(ToolTone.DARK, "M14 32h16v78H14z")),
-    BrushType.PENCIL to ToolArt("연필",
-        ToolPart(ToolTone.RAW_WOOD, "M13 34L20.3 8q1.7-4 3.4 0L31 34z"),
-        ToolPart(ToolTone.INK, "M17.5 18L20.3 8q1.7-4 3.4 0l2.8 10z"),
-        ToolPart(ToolTone.WOOD, "M13 34h18v76H13z")),
+    BrushType.PEN to ToolArt("만년필",
+        ToolPart(ToolTone.INK, "M22 3L32 22 28 37H16L12 22z"),
+        ToolPart(ToolTone.PAPER, "M21.3 9h1.4v12a2.4 2.4 0 1 1-1.4 0z"),
+        ToolPart(ToolTone.METAL, "M15 37h14v10H15z"),
+        ToolPart(ToolTone.DARK, "M14 47h16v63H14z")),
     BrushType.CRAYON to ToolArt("크레파스",
         ToolPart(ToolTone.INK, "M15 27l2-17q.8-6 5-6t5 6l2 17z"),
         ToolPart(ToolTone.PAPER, "M12 27h20v83H12z"),
         ToolPart(ToolTone.INK, "M12 36h20v5H12z")),
     BrushType.WATER to ToolArt("수채화 (물 많이)",
-        ToolPart(ToolTone.INK, "M13 36Q3 20 18 8 22 5 23 1q3 5 7 9 11 12 1 26z"),
-        ToolPart(ToolTone.METAL, "M14 36h16l1 13H13z"),
-        ToolPart(ToolTone.WOOD, "M13 49h18v61H13z")),
+        ToolPart(ToolTone.INK_PALE, "M16 36Q11 22 19 10L22 2l3 8q8 12 3 26z"),
+        ToolPart(ToolTone.METAL, "M15 36h14l1 13H14z"),
+        ToolPart(ToolTone.WOOD, "M14 49h16v61H14z")),
     BrushType.WATER_DRY to ToolArt("수채화 (물 적게)",
         ToolPart(ToolTone.INK, "M16 36Q11 22 19 10L22 2l3 8q8 12 3 26z"),
         ToolPart(ToolTone.METAL, "M15 36h14l1 13H14z"),
         ToolPart(ToolTone.DARK, "M14 49h16v61H14z")),
+    // 둥근 스펀지로 눌러 바르는 잉크 도장.
     BrushType.INK to ToolArt("질감 잉크",
-        ToolPart(ToolTone.INK, "M22 3L32 22 28 37H16L12 22z"),
-        ToolPart(ToolTone.PAPER, "M21.3 9h1.4v12a2.4 2.4 0 1 1-1.4 0z"),
-        ToolPart(ToolTone.METAL, "M15 37h14v10H15z"),
-        ToolPart(ToolTone.DARK, "M14 47h16v63H14z")),
+        ToolPart(ToolTone.INK, "M9 31Q7 6 22 6T35 31z"),
+        ToolPart(ToolTone.PAPER, "M14.5 17a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0zM21.8 12a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0zM26.4 19a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0zM18.8 24a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0z"),
+        ToolPart(ToolTone.METAL, "M9 31h26v7H9z"),
+        ToolPart(ToolTone.WOOD, "M12 38h20l-4 9v63H16V47z")),
     BrushType.GOUACHE to ToolArt("과슈",
         ToolPart(ToolTone.INK, "M10 32V9q0-4 4-4h16q4 0 4 4v23z"),
         ToolPart(ToolTone.METAL, "M10 32h24v13H10z"),
@@ -173,7 +177,11 @@ private fun RollTool(art: ToolArt, ink: Color, selected: Boolean, up: () -> Floa
             rotate(sway.value, Offset(22f, 110f))
         }) {
             parts.forEach { (tone, path) ->
-                drawPath(path, tone.argb?.let { Color(it) } ?: ink)
+                if (tone == ToolTone.INK_PALE) {
+                    drawPath(path, Color.White)
+                    drawPath(path, ink.copy(alpha = 0.5f))
+                    drawPath(path, Color.Black.copy(alpha = 0.16f), style = Stroke(0.9f, cap = StrokeCap.Round))
+                } else drawPath(path, tone.argb?.let { Color(it) } ?: ink)
                 if (tone == ToolTone.INK && rim != Color.Transparent) drawPath(path, rim, style = Stroke(0.9f, cap = StrokeCap.Round))
             }
         }

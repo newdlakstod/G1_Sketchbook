@@ -133,8 +133,7 @@ class SessionStore(context: Context, uid: String? = null) {
         set(value) = prefs.edit().putLong(KEY_SETTINGS_SYNCED_AT, value).apply()
 
     private fun defaultBrushSize(type: BrushType): Float = when (type) {
-        BrushType.PEN -> Dimens.Brush.penWidth
-        BrushType.PENCIL -> Dimens.Brush.pencilWidth
+        BrushType.BALL, BrushType.PEN -> Dimens.Brush.penWidth
         BrushType.CRAYON -> Dimens.Brush.crayonWidth
         BrushType.WATER, BrushType.WATER_DRY -> Dimens.Brush.waterWidth
         BrushType.INK -> Dimens.Brush.inkWidth

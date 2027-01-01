@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 잉크 펜촉(질감 잉크). 다른 붓 아이콘처럼 촉을 비스듬히 확대한 모양: 촉이 위를 보게 그린 뒤 돌린다. -->
+<!-- 둥근 스펀지로 눌러 바르는 잉크(질감 잉크). 다른 붓 아이콘처럼 촉을 비스듬히 확대한 모양: 촉이 위를 보게 그린 뒤 돌린다. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
     <group android:pivotX="24" android:pivotY="24" android:rotation="225">
-        <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M24-10L34.5 8 30.5 22.5H17.5L13.5 8z M23.2-4V7.5a2.6 2.6 0 1 0 1.6 0V-4z"/>
-        <path android:fillColor="#FF000000" android:pathData="M16.5 24.3h15v3.8h-15z"/>
-        <path android:fillColor="#FF000000" android:pathData="M15 29.9h18V48H15z"/>
+        <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M12.5 17.5Q10-5 24-5T35.5 17.5z M15.7 4a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0zM23.5 -1a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0zM28.6 6a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0-3.8 0zM20.9 11a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0z"/>
+        <path android:fillColor="#FF000000" android:pathData="M12.5 19.3h23v4h-23z"/>
+        <path android:fillColor="#FF000000" android:pathData="M15 25.1h18L30.5 32V48H17.5V32z"/>
     </group>
 </vector>

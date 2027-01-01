@@ -122,11 +122,8 @@ object Dimens {
         val penWidth = 4f
         val penMinWidth = 0.5f
         val penMaxWidth = 30f
-        val pencilWidth = 8f
-        val pencilMinWidth = 1f
-        val pencilMaxWidth = 60f
         val crayonWidth = 8f
-        val crayonMinWidth = 1.5f
+        val crayonMinWidth = 1f
         val crayonMaxWidth = 60f
         val inkWidth = 12f
         val inkMinWidth = 1.5f

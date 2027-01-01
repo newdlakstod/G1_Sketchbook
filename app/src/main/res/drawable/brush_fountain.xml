@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 만년필 펜촉. 다른 붓 아이콘처럼 촉을 비스듬히 확대한 모양: 촉이 위를 보게 그린 뒤 돌린다. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <group android:pivotX="24" android:pivotY="24" android:rotation="225">
+        <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M24-10L34.5 8 30.5 22.5H17.5L13.5 8z M23.2-4V7.5a2.6 2.6 0 1 0 1.6 0V-4z"/>
+        <path android:fillColor="#FF000000" android:pathData="M16.5 24.3h15v3.8h-15z"/>
+        <path android:fillColor="#FF000000" android:pathData="M15 29.9h18V48H15z"/>
+    </group>
+</vector>

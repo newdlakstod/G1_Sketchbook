@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 끝이 뾰족한 수채화 붓촉(물 많이). 붓털을 연하게 칠한다. 볼펜·연필 아이콘처럼 촉을 비스듬히 확대한 모양: 촉이 위를 보게 그린 뒤 돌린다. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <group android:pivotX="24" android:pivotY="24" android:rotation="225">
+        <path android:fillColor="#FF000000" android:fillAlpha="0.4" android:pathData="M16.5 17Q10.5 5 20.5-4L24-10l3.5 6q10 9 4 21z"/>
+        <path android:fillColor="#FF000000" android:pathData="M15.5 18.8h17v4.200h-17z"/>
+        <path android:fillColor="#FF000000" android:pathData="M15 24.8h18V48H15z"/>
+    </group>
+</vector>

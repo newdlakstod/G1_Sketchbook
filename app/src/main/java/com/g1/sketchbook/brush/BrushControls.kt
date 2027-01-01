@@ -962,14 +962,14 @@ private fun MenuRow(icon: ImageVector, label: String, tint: Color, onClick: () -
 
 private fun currentToolIcon(brush: BrushType, erasing: Boolean): Int = when {
     erasing -> R.drawable.brush_eraser
-    brush == BrushType.PEN -> R.drawable.brush_pen
-    brush == BrushType.PENCIL -> R.drawable.brush_pencil
+    brush == BrushType.BALL -> R.drawable.brush_pen
+    brush == BrushType.PEN -> R.drawable.brush_fountain
     brush == BrushType.CRAYON -> R.drawable.brush_crayon
     brush == BrushType.GOUACHE -> R.drawable.brush_gouache
     brush == BrushType.WATER_DRY -> R.drawable.brush_water_dry
     brush == BrushType.INK -> R.drawable.brush_ink
     brush == BrushType.OIL -> R.drawable.brush_oil
-    else -> R.drawable.brush_water
+    else -> R.drawable.brush_water_wet
 }
 
 /** Floating colour-preview bubble for the eyedropper — sits above the fingertip and follows it while
@@ -1082,8 +1082,7 @@ internal val SliderTrackHeight = 6.dp
 /** 브러시별 굵기 슬라이더 최소/최대값(Dimens.Brush 기준) — 펜처럼 가는 도구와 수채화처럼 굵은 도구가
  *  같은 범위를 쓰면 세밀한 조절이 어려워서 브러시 기본값 스케일에 맞춰 나눠뒀다. */
 internal fun brushSizeRange(brush: BrushType): ClosedFloatingPointRange<Float> = when (brush) {
-    BrushType.PEN -> Dimens.Brush.penMinWidth..Dimens.Brush.penMaxWidth
-    BrushType.PENCIL -> Dimens.Brush.pencilMinWidth..Dimens.Brush.pencilMaxWidth
+    BrushType.BALL, BrushType.PEN -> Dimens.Brush.penMinWidth..Dimens.Brush.penMaxWidth
     BrushType.CRAYON -> Dimens.Brush.crayonMinWidth..Dimens.Brush.crayonMaxWidth
     BrushType.WATER, BrushType.WATER_DRY -> Dimens.Brush.waterMinWidth..Dimens.Brush.waterMaxWidth
     BrushType.INK -> Dimens.Brush.inkMinWidth..Dimens.Brush.inkMaxWidth

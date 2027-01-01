@@ -8,7 +8,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** 둥근 촉으로 긋는 붓(볼펜, 연필, 크레파스, 수채화, 질감 잉크)의 질감 설정. 길이 값은 모두 선 반지름에 대한 비율이다. */
+/** 둥근 촉으로 긋는 붓(볼펜, 만년필, 크레파스, 수채화, 질감 잉크)의 질감 설정. 길이 값은 모두 선 반지름에 대한 비율이다. */
 internal class TipLook(
     /** 선 안쪽의 진하기(0~1). */
     val body: Float,
@@ -30,8 +30,8 @@ internal class TipLook(
     val soft: Float = 0.2f,
     /** 결 사이에도 남는 진하기. */
     val floor: Float = 0f,
-    /** 굵은 종이 결을 쓸지. */
-    val coarse: Boolean = false,
+    /** 빈 곳이 긋는 방향으로 길게 긁히는 정도. 0이면 점처럼 흩어진다. */
+    val streak: Float = 0f,
     /** 가장자리가 종이 결을 따라 끊기는 깊이(화면 px). */
     val ragged: Float = 0f,
     /** 번지는 너비가 자리마다 다른 정도. 어떤 곳은 또렷하고 어떤 곳은 넓게 번진다. */
@@ -45,8 +45,8 @@ internal class TipLook(
 ) {
     companion object {
         val Pen = TipLook(body = 1f)
-        val Pencil = TipLook(body = 0.84f, band = 0.9f, press = 0.66f, lift = 0.42f, soft = 0.50f)
-        val Crayon = TipLook(body = 0.95f, band = 0.5f, press = 0.74f, lift = 0.50f, soft = 0.24f, wobble = 0.12f, coarse = true)
+        /** 크레파스: 가늘면 색연필, 굵으면 크레파스처럼 보인다. 덧칠하면 빈 곳이 채워진다. */
+        val Crayon = TipLook(body = 0.97f, band = 0.30f, press = 0.73f, lift = 0.26f, soft = 0.30f, wobble = 0.07f, ragged = 2.4f, streak = 0.42f)
         /** 물이 많은 수채화: 옅고, 가장자리가 종이로 번지고, 군데군데 물감이 고인다. */
         val Wet = TipLook(body = 0.40f, band = 0.34f, rim = 0.10f, feather = true, mottle = 0.48f, wobble = 0.42f, ragged = 1.6f, bleed = 0.85f, speckle = 0.06f)
         /** 물이 적은 수채화: 진하고, 가장자리가 종이 결을 따라 또렷하게 끊기고, 결 사이에 물감이 앉는다. */
@@ -55,8 +55,7 @@ internal class TipLook(
         val Ink = TipLook(body = 1f, opaque = true, band = 0.08f, mottle = 0.17f, wobble = 0.03f, ragged = 1.3f, speckle = 0.07f, cloud = 13f)
 
         fun of(brush: BrushType): TipLook? = when (brush) {
-            BrushType.PEN -> Pen
-            BrushType.PENCIL -> Pencil
+            BrushType.BALL, BrushType.PEN -> Pen
             BrushType.CRAYON -> Crayon
             BrushType.WATER -> Wet
             BrushType.WATER_DRY -> Damp
@@ -78,13 +77,14 @@ internal interface LiveStroke {
  * 둥근 촉으로 긋는 선 하나. 픽셀마다 "가장자리에서 얼마나 안쪽인지"의 최댓값만 [cover]에 남기고 그 값으로 진하기를 정한다.
  * 번짐 무늬는 깊이가 더 깊어진 픽셀에서만 계산한다.
  * 그래서 같은 자리를 여러 구간이 지나가도 이음매나 겹친 자국이 생기지 않고, 이미 다 찬 픽셀은 건너뛰어 가볍다.
- * 종이 결은 캔버스에 고정돼 있어 여러 번 칠하면 같은 결이 점점 진해진다.
+ * 종이 결이 있는 붓([TipLook.press])은 촉이 떠났다가 다시 지나간 자리를 새로 칠한 것으로 보고([visit]) 빈 곳의 위치를 바꿔,
+ * 한 선 안에서든 다른 선으로든 덧칠할수록 채워진다.
  *
  * [cover]는 그림판과 같은 크기이고 선을 시작할 때 모두 0이어야 한다. [grainPx]는 화면 1px이 캔버스에서 차지하는 px.
  */
 internal class TipStroke(
     private val look: TipLook, width: Float, color: Int, seed: Int, grainPx: Float,
-    private val cover: ByteArray, private val board: PixelBoard, private val onPainted: (Int, Int, Int, Int) -> Unit,
+    private val cover: ShortArray, private val board: PixelBoard, private val onPainted: (Int, Int, Int, Int) -> Unit,
 ) : LiveStroke {
     private val r = max(0.5f, width / 2f)
     private val rgb = color and 0xFFFFFF
@@ -99,7 +99,15 @@ internal class TipStroke(
     // 번짐 무늬의 한 얼룩(64px)을 선 굵기에 맞춘다.
     private val wobScale = min(1.6f, 64f / max(8f, r * 1.3f))
     private val mottleScale = if (look.cloud > 0f) 64f / (look.cloud * grainPx) else min(1f, 64f / max(56f, r * 1.7f))
-    private val grainScale = 1f / max(1f, grainPx * 0.6f)
+    // 굵은 선일수록 결도 조금 굵어진다.
+    private val grainScale = 1f / max(0.8f, grainPx * 0.6f * if (look.press > 0f) (r / 30f).coerceIn(0.7f, 1.05f) else 1f)
+    private val layered = look.press > 0f
+    private val grainX = if (layered) seed ushr 8 and 255 else 0
+    private val grainY = if (layered) seed ushr 16 and 255 else 0
+    /** 촉이 한 자리를 벗어나는 데 걸리는 길이. 이만큼 지난 뒤에 다시 닿으면 덧칠이다. */
+    private val window = r * 2.4f + 4f
+    /** 지금까지 그은 길이. */
+    private var travel = 0f
     private val shift = seed and 255
     private val plain = look.mottle == 0f && look.press == 0f && look.speckle == 0f
 
@@ -209,7 +217,9 @@ internal class TipStroke(
         val perLength = if (lengthSq > 1e-6f) 1f / lengthSq else 0f
         val reach = max(ra, rb) + spread / 2f + 0.5f
         val slab = reach * sqrt(lengthSq)
-        val grain = if (look.coarse) PaintNoise.coarseTooth else PaintNoise.fineTooth
+        val grain = PaintNoise.fineTooth
+        val length = sqrt(lengthSq)
+        val unit = if (length > 1e-3f) 1f / length else 0f
         val flow = PaintNoise.bleed
         val ragTooth = PaintNoise.coarseTooth
         val w = right - left
@@ -232,11 +242,23 @@ internal class TipStroke(
             val ragRow = ((y * ragScale).toInt() and 255) * 256
             val grainRow = ((y * grainScale).toInt() and 255) * 256
             for (x in from..to) {
-                val old = cover[row + x].toInt() and 0xFF
-                if (old == 255) continue
+                val kept = cover[row + x].toInt() and 0xFFFF
+                var old = kept and 0xFF
+                if (old == 255 && !layered) continue
                 val ox = x - ax
                 var t = (ox * dx + oy * dy) * perLength
                 if (t < 0f) t = 0f else if (t > 1f) t = 1f
+                var visit = 0
+                var pass = 0
+                if (layered) {
+                    // [cover]의 위쪽 비트: 몇 번째 덧칠인지(3비트)와 언제 닿았는지(5비트).
+                    pass = ((travel + length * t) / window).toInt() and 31
+                    if (kept != 0) {
+                        visit = kept ushr 13
+                        if ((pass - (kept ushr 8) and 31) > 1) { if (visit == 7) continue; visit++; old = 0 }
+                        else if (old == 255) continue
+                    }
+                }
                 val ex = ox - dx * t
                 val ey = oy - dy * t
                 val distSq = ex * ex + ey * ey
@@ -245,7 +267,7 @@ internal class TipStroke(
                 val full = rr - span
                 val depth = if (full > 0f && distSq <= full * full) 255 else min(255, ((rr - sqrt(distSq)) / span * 255f).toInt())
                 if (depth <= old) continue
-                cover[row + x] = depth.toByte()
+                cover[row + x] = (depth or (pass shl 8) or (visit shl 13)).toShort()
                 touched = true      // 색이 안 묻어도 [cover]를 적었으면 알려야 다음 선 전에 지워진다
                 var v = depth
                 if (spread > 0f && depth < 255) {
@@ -267,13 +289,24 @@ internal class TipStroke(
                 }
                 if (look.speckle > 0f) alpha *= 1f + (0.5f - grain[grainRow + ((x * grainScale).toInt() and 255)]) * look.speckle * 2f
                 if (look.press > 0f) {
-                    val k = (hold[v] - grain[grainRow + ((x * grainScale).toInt() and 255)]) / look.soft + 0.5f
+                    val gx = x * grainScale + grainX + visit * 83
+                    val gy = y * grainScale + grainY + visit * 149
+                    var tooth = smooth(grain, gx, gy)
+                    if (look.streak > 0f) {
+                        val q = (ox * dy - oy * dx) * unit * grainScale + 4096 + grainX + visit * 61
+                        val s = (travel + length * t) * grainScale * 0.12f + grainY
+                        tooth += (smooth(grain, q, s) - tooth) * look.streak
+                    }
+                    val k = (hold[v] - tooth) / look.soft + 0.5f
                     alpha *= if (k >= 1f) 1f else if (k <= 0f) look.floor else look.floor + (1f - look.floor) * k * k * (3f - 2f * k)
                 }
                 if (look.opaque) { buf[out + x] = (solid[v] and (0xFF shl 24)) or tinted(alpha - 1f); continue }
-                buf[out + x] = ((alpha.coerceIn(0f, 1f) * 255f + 0.5f).toInt() shl 24) or rgb
+                var a = (alpha.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
+                if (layered) a = max(a, buf[out + x] ushr 24)
+                buf[out + x] = (a shl 24) or rgb
             }
         }
+        travel += length
     }
 
     /** 물감 색을 [by]만큼 바꾼다. 옅은 자리는 흰 쪽으로, 진한 자리는 같은 색이 짙어지게 해서 회색 얼룩이 끼지 않게 한다. */

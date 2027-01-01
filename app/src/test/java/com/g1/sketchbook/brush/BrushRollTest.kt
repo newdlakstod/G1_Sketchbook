@@ -13,7 +13,7 @@ class BrushRollTest {
     @Test
     fun toolDrawingsParseAndShowTheChosenColor() {
         BrushArt.forEach { (type, art) ->
-            assertTrue(art.parts.any { it.tone == ToolTone.INK }, "$type has no ink part")
+            assertTrue(art.parts.any { it.tone == ToolTone.INK || it.tone == ToolTone.INK_PALE }, "$type has no ink part")
             art.parts.forEach { part ->
                 val nodes = PathParser().parsePathString(part.path).toNodes()
                 assertTrue(nodes.first() is PathNode.MoveTo && nodes.last() == PathNode.Close, "$type: ${part.path}")

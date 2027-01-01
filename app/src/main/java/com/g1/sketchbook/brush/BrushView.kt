@@ -28,7 +28,8 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-enum class BrushType { PEN, PENCIL, CRAYON, WATER, WATER_DRY, INK, GOUACHE, OIL }
+/** [BALL]은 굵기가 일정한 볼펜, [PEN]은 빠르게 그으면 가늘어지는 만년필. 이름은 설정에 저장되므로 바꾸지 않는다. */
+enum class BrushType { BALL, PEN, CRAYON, WATER, WATER_DRY, INK, GOUACHE, OIL }
 
 /** Action a gesture can trigger — mapped per-gesture in Settings, off (NONE) by default. */
 enum class GestureAction { NONE, UNDO, REDO, EYEDROP, TOGGLE_TOOLBARS }
@@ -166,7 +167,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     private var baseLayer: Canvas? = null
     private var baseStale = true
     /** [TipStroke]가 픽셀마다 칠한 깊이를 적는 자리. 선이 끝나면 지나간 자리만 0으로 되돌린다. */
-    private var cover = ByteArray(0)
+    private var cover = ShortArray(0)
     private val copyP = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
     private var pendingContent: Bitmap? = null
 
@@ -297,7 +298,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         pendingContent?.let { content!!.drawBitmap(it, null, RectF(0f, 0f, cw.toFloat(), ch.toFloat()), null); pendingContent = null }
         strokeBmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888); strokeLayer = Canvas(strokeBmp!!)
         base = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888); baseLayer = Canvas(base!!); baseStale = true
-        cover = ByteArray(cw * ch)
+        cover = ShortArray(cw * ch)
         kotlin.concurrent.thread { PaintNoise.prepare() }   // 첫 선이 멈칫하지 않게 종이 결을 뒤에서 미리 만든다
         undo.clear(); redo.clear()
         clearSelection()
@@ -1096,9 +1097,9 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
                 content?.drawLine(x0, y0, x1, y1, eraseStroke)
                 markDirty(x1, y1, eraserDirtyRadius())
             }
-            // 볼펜과 연필은 빠르게 그을수록 가늘어진다. speed는 캔버스 px/ms.
+            // 만년필은 빠르게 그을수록 가늘어진다. speed는 캔버스 px/ms.
             brush == BrushType.PEN -> liveStroke?.lineTo(x1, y1, 1 - minOf(0.65f, speed * 0.2f))
-            brush == BrushType.PENCIL -> liveStroke?.lineTo(x1, y1, 1 - minOf(0.45f, speed * 0.06f))
+            brush == BrushType.CRAYON -> liveStroke?.lineTo(x1, y1, 1 - minOf(0.3f, speed * 0.04f))
             // 수채화는 붓끝이 들리듯 조금만 가늘어진다.
             brush == BrushType.WATER || brush == BrushType.WATER_DRY -> liveStroke?.lineTo(x1, y1, 1 - minOf(0.4f, speed * 0.08f))
             else -> liveStroke?.lineTo(x1, y1)
@@ -1106,7 +1107,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     }
 
     private fun scaleFor(): Float = when (brush) {
-        BrushType.PEN -> 1f; BrushType.PENCIL -> 1f; BrushType.CRAYON -> 2f; BrushType.WATER -> 6f; BrushType.WATER_DRY -> 6f; BrushType.INK -> 2f
+        BrushType.BALL -> 1f; BrushType.PEN -> 1f; BrushType.CRAYON -> 2f; BrushType.WATER -> 6f; BrushType.WATER_DRY -> 6f; BrushType.INK -> 2f
         BrushType.GOUACHE -> 2f; BrushType.OIL -> 2f
     }
     private val EraserScale = 2f

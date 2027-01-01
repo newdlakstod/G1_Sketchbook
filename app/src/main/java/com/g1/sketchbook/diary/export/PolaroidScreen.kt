@@ -101,7 +101,7 @@ internal fun PolaroidScreen(date: String, bitmap: Bitmap, loadFull: () -> Bitmap
     var erasing by remember { mutableStateOf(false) }
     var color by remember { mutableLongStateOf(favorites.first()) }
     var penSize by remember { mutableFloatStateOf(8f) }
-    var pencilSize by remember { mutableFloatStateOf(12f) }
+    var pencilSize by remember { mutableFloatStateOf(6f) }
     var eraserSize by remember { mutableFloatStateOf(40f) }
     var touching by remember { mutableStateOf(false) }
     var hasInk by remember { mutableStateOf(false) }   // 흰 칸에 지금 남아 있는 필기가 있는지(다 지우면 false)
@@ -196,7 +196,7 @@ internal fun PolaroidScreen(date: String, bitmap: Bitmap, loadFull: () -> Bitmap
                 ToolCell("다시 실행", { view?.redo() }) { Icon(Icons.AutoMirrored.Filled.Redo, null, tint = strong) }
                 VerticalDivider(Modifier.height(24.dp))
                 listOf(
-                    Triple("펜", R.drawable.brush_pen, BrushType.PEN), Triple("색연필", R.drawable.brush_pencil, BrushType.PENCIL),
+                    Triple("펜", R.drawable.brush_fountain, BrushType.PEN), Triple("색연필", R.drawable.brush_pencil, BrushType.CRAYON),
                     Triple("지우개", R.drawable.brush_eraser, null),
                 ).forEach { (label, icon, type) ->
                     val on = if (type == null) erasing else !erasing && brush == type

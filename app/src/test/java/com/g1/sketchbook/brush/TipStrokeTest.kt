@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 class TipStrokeTest {
     private class Board(override val width: Int, override val height: Int) : PixelBoard {
         val px = IntArray(width * height)
-        val cover = ByteArray(width * height)
+        val cover = ShortArray(width * height)
         override fun read(into: IntArray, left: Int, top: Int, w: Int, h: Int) {
             for (y in 0 until h) px.copyInto(into, y * w, (top + y) * width + left, (top + y) * width + left + w)
         }
@@ -23,7 +23,7 @@ class TipStrokeTest {
     private class P(val x: Float, val y: Float, val w: Float = 1f)
 
     private val navy = 0xFF1E2D4C.toInt()
-    private val looks = listOf(TipLook.Pen, TipLook.Pencil, TipLook.Crayon, TipLook.Wet, TipLook.Damp, TipLook.Ink)
+    private val looks = listOf(TipLook.Pen, TipLook.Crayon, TipLook.Wet, TipLook.Damp, TipLook.Ink)
 
     private fun Board.draw(look: TipLook, width: Float, pts: List<P>, color: Int = navy, grain: Float = 2f, seed: Int = 3, painted: (Int, Int, Int, Int) -> Unit = { _, _, _, _ -> }) {
         val s = TipStroke(look, width, color, seed, grain, cover, this, painted)
@@ -39,7 +39,7 @@ class TipStrokeTest {
     }
 
     @Test
-    fun goingOverTheSamePlaceInOneStrokeDoesNotDarkenIt() = looks.forEach { look ->
+    fun goingOverTheSamePlaceInOneStrokeDoesNotDarkenIt() = (looks - TipLook.Crayon).forEach { look ->
         val once = Board(300, 80).apply { draw(look, 24f, line(30, 262, 40f)) }
         val twice = Board(300, 80).apply { draw(look, 24f, line(30, 262, 40f) + line(30, 262, 40f).reversed()) }
         assertContentEquals(once.px, twice.px)
@@ -56,15 +56,26 @@ class TipStrokeTest {
         val b = Board(200, 120)
         val hit = BooleanArray(b.px.size)
         b.draw(look, 50f, (0..40).map { P(-60f + it * 8f, 20f + it * 2.4f) }) { l, t, r, bt -> for (y in t until bt) for (x in l until r) hit[y * 200 + x] = true }
-        b.px.indices.forEach { if (b.px[it] != 0 || b.cover[it] != 0.toByte()) assertTrue(hit[it]) }
+        b.px.indices.forEach { if (b.px[it] != 0 || b.cover[it] != 0.toShort()) assertTrue(hit[it]) }
     }
 
     @Test
-    fun pencilAndCrayonShowThePaperWhileWaterCoversIt() {
+    fun crayonShowsThePaperWhileWaterCoversIt() {
         fun share(look: TipLook, floor: Int = 60) = Board(400, 120).run { draw(look, 60f, line(40, 360, 60f)); (60..340).flatMap { x -> (50..70).map { alpha(x, it) } }.let { a -> a.count { it > floor } / a.size.toFloat() } }
-        assertTrue(share(TipLook.Pencil) in 0.5f..0.97f, "${share(TipLook.Pencil)}")
         assertTrue(share(TipLook.Crayon) in 0.5f..0.97f, "${share(TipLook.Crayon)}")
         assertEquals(1f, share(TipLook.Wet, 25)); assertEquals(1f, share(TipLook.Damp, 50))
+    }
+
+    @Test
+    fun crayonFillsTheGapsWhenColoredOver() {
+        fun Board.share() = (80..320).flatMap { x -> (50..70).map { alpha(x, it) } }.let { a -> a.count { it > 128 } / a.size.toFloat() }
+        val there = line(40, 360, 60f)
+        val once = Board(400, 120).apply { draw(TipLook.Crayon, 60f, there) }.share()
+        val scrubbed = Board(400, 120).apply { draw(TipLook.Crayon, 60f, there + there.reversed() + there + there.reversed()) }.share()
+        // 손을 떼고 다시 그은 선은 빈 곳의 위치가 달라야 한다.
+        val a = Board(400, 120).apply { draw(TipLook.Crayon, 60f, there, seed = 0x123456) }; val b = Board(400, 120).apply { draw(TipLook.Crayon, 60f, there, seed = 0x6589ab) }
+        val both = Board(400, 120).apply { for (i in px.indices) px[i] = maxOf(a.px[i] ushr 24, b.px[i] ushr 24) shl 24 }.share()
+        assertTrue(once in 0.6f..0.95f && scrubbed > 0.985f && both > once + (1 - once) * 0.5f, "$once $scrubbed $both")
     }
 
     @Test
@@ -81,13 +92,13 @@ class TipStrokeTest {
         val dir = System.getenv("TIP_SHEET") ?: return
         class Row(val look: TipLook, val widths: List<Float>, val multiply: Boolean = false)
         fun sheet(name: String, rows: List<Row>) {
-            val w = 1500; val h = rows.size * 250
+            val w = 1500; val h = rows.size * 250 + 130
             val paper = IntArray(w * h) { 0xFFFAF6EC.toInt() }
             rows.forEachIndexed { i, row ->
                 val y0 = i * 250f
                 var seed = 1
                 fun go(width: Float, color: Long, pts: List<P>) {
-                    val b = Board(w, h); seed++
+                    val b = Board(w, h); seed += 0x1F3D57
                     b.draw(row.look, width, pts, color.toInt(), seed = seed)
                     for (n in paper.indices) {
                         val a = (b.px[n] ushr 24) / 255f; if (a == 0f) continue
@@ -101,6 +112,10 @@ class TipStrokeTest {
                 go(wide, 0xFFD0694C, (0..22).map { P(540f + it * 9f, y0 + 90f) }); go(wide, 0xFFE0A53C, (0..16).map { P(640f, y0 + 40f + it * 10f) })
                 go(mid, 0xFF9775FA, (0..60).map { P(880f + it * 2.2f * 1f, y0 + 120f + 60f * (if (it / 4 % 2 == 0) it % 4 / 2f - 1f else 1f - it % 4 / 2f)) })
                 go(mid, 0xFFE05454, (0..70).map { P(1160f + it * 1.1f * cos(it / 6f), y0 + 125f + it * 1.1f * sin(it / 6f)) })
+                if (row.look === TipLook.Crayon) {
+                    for (n in 0..3) go(wide, 0xFF3F7A3A, (0..7).map { P(60f + n * 110f, y0 + 265f + it * 10f) } .let { l -> (0..n).flatMap { if (it % 2 == 0) l else l.reversed() } })
+                    for (n in 0..3) repeat(n + 1) { go(wide, 0xFF7A5040, (0..7).map { P(560f + n * 110f, y0 + 265f + it * 10f) }) }
+                }
                 go(thin, 0xFF222222, (0..28).map { P(1310f + it * 5f, y0 + 60f + 22f * sin(it / 2.2f)) }); go(mid, 0xFF222222, (0..16).map { P(1320f + it * 8f, y0 + 190f - it * 4f) })
             }
             val out = java.nio.ByteBuffer.allocate(54 + w * h * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
@@ -108,9 +123,9 @@ class TipStrokeTest {
             out.position(54); paper.forEach { out.putInt(it) }
             File(dir, name).writeBytes(out.array())
         }
-        sheet("tips-now.bmp", listOf(Row(TipLook.Pen, listOf(4f, 10f, 24f)), Row(TipLook.Pencil, listOf(6f, 16f, 46f)), Row(TipLook.Crayon, listOf(12f, 26f, 60f)), Row(TipLook.Wet, listOf(18f, 44f, 84f), multiply = true), Row(TipLook.Damp, listOf(18f, 44f, 84f), multiply = true), Row(TipLook.Ink, listOf(8f, 26f, 60f))))
+        sheet("tips-now.bmp", listOf(Row(TipLook.Pen, listOf(4f, 10f, 24f)), Row(TipLook.Crayon, listOf(5f, 22f, 64f))))
         PaintNoise.prepare()
-        listOf("pen 30" to (TipLook.Pen to 30f), "pencil 60" to (TipLook.Pencil to 60f), "crayon 120" to (TipLook.Crayon to 120f), "wet 60" to (TipLook.Wet to 60f), "wet 200" to (TipLook.Wet to 200f), "wet 570" to (TipLook.Wet to 570f), "damp 200" to (TipLook.Damp to 200f)).forEach { (n, l) ->
+        listOf("pen 30" to (TipLook.Pen to 30f), "crayon 30" to (TipLook.Crayon to 30f), "crayon 120" to (TipLook.Crayon to 120f), "wet 60" to (TipLook.Wet to 60f), "wet 200" to (TipLook.Wet to 200f), "wet 570" to (TipLook.Wet to 570f), "damp 200" to (TipLook.Damp to 200f)).forEach { (n, l) ->
             val b = Board(1654, 2339); var ms = 0L; var c = 0
             repeat(6) { k -> b.cover.fill(0); val t = System.nanoTime(); b.draw(l.first, l.second, (0..150).map { P(300f + it * 7f, 1100f + 300f * sin(it / 20f)) }); if (k > 2) { ms += System.nanoTime() - t; c += 150 } }
             println("SPEED $n: ${"%.3f".format(ms / 1e6 / c)} ms/touch")

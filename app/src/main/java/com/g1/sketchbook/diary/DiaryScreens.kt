@@ -171,8 +171,8 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
     var preStylusErasing by remember { mutableStateOf(false) }
     var preStylusLasso by remember { mutableStateOf(false) }
     var preStylusFill by remember { mutableStateOf(false) }
-    val sizeByBrush = remember { mutableStateMapOf(BrushType.PEN to Dimens.Brush.penWidth, BrushType.PENCIL to Dimens.Brush.pencilWidth, BrushType.CRAYON to Dimens.Brush.crayonWidth, BrushType.WATER to Dimens.Brush.waterWidth, BrushType.WATER_DRY to Dimens.Brush.waterWidth, BrushType.INK to Dimens.Brush.inkWidth, BrushType.GOUACHE to Dimens.Brush.gouacheWidth, BrushType.OIL to Dimens.Brush.oilWidth) }
-    val opacityByBrush = remember { mutableStateMapOf(BrushType.PEN to 100f, BrushType.PENCIL to 100f, BrushType.CRAYON to 100f, BrushType.WATER to 100f) }
+    val sizeByBrush = remember { mutableStateMapOf(BrushType.BALL to Dimens.Brush.penWidth, BrushType.PEN to Dimens.Brush.penWidth, BrushType.CRAYON to Dimens.Brush.crayonWidth, BrushType.WATER to Dimens.Brush.waterWidth, BrushType.WATER_DRY to Dimens.Brush.waterWidth, BrushType.INK to Dimens.Brush.inkWidth, BrushType.GOUACHE to Dimens.Brush.gouacheWidth, BrushType.OIL to Dimens.Brush.oilWidth) }
+    val opacityByBrush = remember { mutableStateMapOf(BrushType.BALL to 100f, BrushType.PEN to 100f, BrushType.CRAYON to 100f, BrushType.WATER to 100f) }
     var eraserSize by remember { mutableFloatStateOf(Dimens.Brush.eraserWidth) }
     var eraserOpacity by remember { mutableFloatStateOf(100f) }
     var eraserBlur by remember { mutableFloatStateOf(0f) }
