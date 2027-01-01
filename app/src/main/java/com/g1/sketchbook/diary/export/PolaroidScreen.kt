@@ -84,9 +84,10 @@ import com.g1.sketchbook.data.deriveLibraryPalette
 private val CardRatio = PolaroidSpec.card.width / PolaroidSpec.card.height
 
 /** 폴라로이드 꾸미기 화면. 사진 아래 흰 칸에만 쓰고 그릴 수 있고, 꾸민 내용은 저장된 이미지에만 남는다.
- *  [bitmap]은 화면에 쓰는 일기 그림이고, 저장할 때는 [loadFull]로 원래 크기를 다시 읽는다. */
+ *  노트에서 열면 [date]가 null이고 날짜를 넣는 스위치가 없다. [bitmap]은 화면에 쓰는 그림이고, 저장할 때는 [loadFull]로 원래 크기를 다시 읽는다. */
 @Composable
-internal fun PolaroidScreen(date: String, bitmap: Bitmap, loadFull: () -> Bitmap?, onClose: () -> Unit, previewMode: Boolean = false, startWithDate: Boolean = true) {
+internal fun PolaroidScreen(date: String?, bitmap: Bitmap, loadFull: () -> Bitmap?, onClose: () -> Unit, previewMode: Boolean = false, startWithDate: Boolean = true,
+                            saveName: String = "daymory_${date}_polaroid") {
     val ctx = LocalContext.current
     val typeface = remember(ctx) { handwriting(ctx) }
     val photoPaint = remember(bitmap) { coverPaint(bitmap, PolaroidSpec.photo) }
@@ -115,8 +116,8 @@ internal fun PolaroidScreen(date: String, bitmap: Bitmap, loadFull: () -> Bitmap
         onBack = { if (hasInk) askLeave = true else onClose() },
         onSave = {
             val ink = view?.exportContent()
-            val shownDate = date.takeIf { showDate }
-            exporter.save("daymory_${date}_polaroid") { renderPolaroid(loadFull() ?: bitmap, ink, shownDate, typeface) }
+            val shownDate = date?.takeIf { showDate }
+            exporter.save(saveName) { renderPolaroid(loadFull() ?: bitmap, ink, shownDate, typeface) }
         },
     ) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
@@ -140,7 +141,7 @@ internal fun PolaroidScreen(date: String, bitmap: Bitmap, loadFull: () -> Bitmap
                             val c = it.nativeCanvas
                             c.save()
                             c.scale(scale, scale)
-                            drawPolaroidCard(c, photoPaint, date.takeIf { showDate }, typeface)
+                            drawPolaroidCard(c, photoPaint, date?.takeIf { showDate }, typeface)
                             c.restore()
                         }
                     }
@@ -176,7 +177,7 @@ internal fun PolaroidScreen(date: String, bitmap: Bitmap, loadFull: () -> Bitmap
             Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            SwitchPill("날짜 넣기", showDate) { showDate = it }
+            if (date != null) SwitchPill("날짜 넣기", showDate) { showDate = it }
             Surface(onClick = { whole = !whole }, shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
                 Box(Modifier.height(44.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
                     Text(if (whole) "크게 쓰기" else "전체 보기", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)

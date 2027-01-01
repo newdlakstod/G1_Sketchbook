@@ -162,8 +162,12 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
     val backup = remember { com.g1.sketchbook.backup.BackupRepository() }
     val scope = rememberCoroutineScope()
     var view by remember { mutableStateOf<BrushView?>(null) }
-    var brush by remember { mutableStateOf(BrushType.PEN) }
-    var color by remember { mutableLongStateOf(0xFF1E2D4CL) }
+    // 스케치북과 같은 값을 쓴다. 마지막에 쓰던 붓·색·굵기·투명도로 시작한다.
+    val session = if (previewMode) null else remember(ctx) { com.g1.sketchbook.data.SessionStore(ctx) }
+    var brush by remember { mutableStateOf(session?.lastBrush ?: BrushType.PEN) }
+    LaunchedEffect(brush) { session?.lastBrush = brush }
+    var color by remember { mutableLongStateOf(session?.brushColor ?: 0xFF1E2D4CL) }
+    LaunchedEffect(color) { session?.brushColor = color }
     var erasing by remember { mutableStateOf(false) }
     var lassoActive by remember { mutableStateOf(false) }
     var fillActive by remember { mutableStateOf(false) }
@@ -174,17 +178,23 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
     var preStylusErasing by remember { mutableStateOf(false) }
     var preStylusLasso by remember { mutableStateOf(false) }
     var preStylusFill by remember { mutableStateOf(false) }
-    val sizeByBrush = remember { mutableStateMapOf(BrushType.BALL to Dimens.Brush.penWidth, BrushType.PEN to Dimens.Brush.penWidth, BrushType.CRAYON to Dimens.Brush.crayonWidth, BrushType.WATER to Dimens.Brush.waterWidth, BrushType.WATER_DRY to Dimens.Brush.waterWidth, BrushType.INK to Dimens.Brush.inkWidth, BrushType.GOUACHE to Dimens.Brush.gouacheWidth, BrushType.OIL to Dimens.Brush.oilWidth) }
-    val opacityByBrush = remember { mutableStateMapOf(BrushType.BALL to 100f, BrushType.PEN to 100f, BrushType.CRAYON to 100f, BrushType.WATER to 100f) }
-    var eraserSize by remember { mutableFloatStateOf(Dimens.Brush.eraserWidth) }
-    var eraserOpacity by remember { mutableFloatStateOf(100f) }
-    var eraserBlur by remember { mutableFloatStateOf(0f) }
+    val sizeByBrush = remember { mutableStateMapOf(*BrushType.entries.map { it to (session?.brushSize(it) ?: Dimens.Brush.penWidth) }.toTypedArray()) }
+    val opacityByBrush = remember { mutableStateMapOf(*BrushType.entries.map { it to (session?.brushOpacity(it) ?: 100f) }.toTypedArray()) }
+    var eraserSize by remember { mutableFloatStateOf(session?.eraserSize ?: Dimens.Brush.eraserWidth) }
+    var eraserOpacity by remember { mutableFloatStateOf(session?.eraserOpacity ?: 100f) }
+    var eraserBlur by remember { mutableFloatStateOf(session?.eraserBlur ?: 0f) }
     val sizeDp = if (erasing) eraserSize else sizeByBrush[brush] ?: 10f
     val opacity = if (erasing) eraserOpacity else opacityByBrush[brush] ?: 100f
     fun setSize(s: Float) { if (erasing) eraserSize = s else sizeByBrush[brush] = s }
     fun setOpacity(o: Float) { if (erasing) eraserOpacity = o else opacityByBrush[brush] = o }
     val hud = remember { com.g1.sketchbook.brush.GestureHud() }
-    val session = if (previewMode) null else remember(ctx) { com.g1.sketchbook.data.SessionStore(ctx) }
+    // 손을 움직이는 내내 설정 파일을 쓰지 않도록, 값이 멈춘 뒤에 한 번만 저장한다.
+    LaunchedEffect(brush, erasing, sizeDp, opacity) {
+        if (session == null) return@LaunchedEffect
+        delay(400)
+        if (erasing) { session.eraserSize = sizeDp; session.eraserOpacity = opacity }
+        else { session.setBrushSize(brush, sizeDp); session.setBrushOpacity(brush, opacity) }
+    }
     var libraries by remember(session) {
         mutableStateOf(session?.libraries ?: emptyList())
     }
@@ -365,6 +375,7 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
                             v.connectGestures(hud, session?.let { it::gesture } ?: ::defaultGesture, brush, erasing, sizeDp, opacity, { setSize(it) }, { setOpacity(it) }) { action ->
                                 when (action) {
                                     com.g1.sketchbook.brush.GestureAction.EYEDROP -> eyedropArmed = true
+                                    com.g1.sketchbook.brush.GestureAction.ERASER -> { erasing = !erasing; if (erasing) { lassoActive = false; fillActive = false } }
                                     com.g1.sketchbook.brush.GestureAction.TOGGLE_TOOLBARS -> toolbarCollapsed = !toolbarCollapsed
                                     else -> {}
                                 }
@@ -393,7 +404,8 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
                 if (!collapsed && horizontal) it.fillMaxWidth() else it
             }
             .offset { androidx.compose.ui.unit.IntOffset(dragPx.x.roundToInt(), dragPx.y.roundToInt()) }
-        com.g1.sketchbook.brush.GestureOverlay(hud, brush, androidx.compose.ui.graphics.Color(color), erasing, sizeDp, opacity, { s -> view?.onScreen(s) ?: s }) {
+        com.g1.sketchbook.brush.GestureOverlay(hud, brush, androidx.compose.ui.graphics.Color(color), erasing, sizeDp, opacity, { s -> view?.onScreen(s) ?: s },
+            top = com.g1.sketchbook.share.belowBar(toolbarDock, fullscreen), onEraser = { erasing = true; lassoActive = false; fillActive = false }) {
             brush = it; erasing = false; lassoActive = false; fillActive = false
         }
         BrushControls(brush, color, sizeDp, opacity, erasing,
@@ -402,7 +414,7 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
             onSize = { setSize(it) },
             onOpacity = { setOpacity(it) },
             onToggleErase = { erasing = !erasing; if (erasing) { lassoActive = false; fillActive = false } },
-            eraserBlur = eraserBlur, onEraserBlur = { eraserBlur = it },
+            eraserBlur = eraserBlur, onEraserBlur = { eraserBlur = it; session?.eraserBlur = it },
             onUndo = { view?.undo() }, onRedo = { view?.redo() },
             onClear = {
                 view?.clearCanvas()
@@ -467,6 +479,8 @@ fun DiaryCalendarScreen(
     onOpenDay: (String) -> Unit = {},
     onOpenCalendar: (Int, Int) -> Unit,
     previewMarkedDates: Set<String>? = null,
+    /** 계정 동기화가 끝날 때마다 바뀐다. 받아 온 일기가 달력에 바로 보이게 다시 읽는다. */
+    syncGeneration: Int = 0,
 ) {
     val ctx = LocalContext.current
     val repo = if (previewMarkedDates == null) remember(ctx) { DiaryRepository(ctx) } else null
@@ -475,7 +489,7 @@ fun DiaryCalendarScreen(
     var year by remember { mutableIntStateOf(if (previewMarkedDates == null) now.get(Calendar.YEAR) else 2026) }
     var month by remember { mutableIntStateOf(if (previewMarkedDates == null) now.get(Calendar.MONTH) else 7) } // 0-based
     var marked by remember(previewMarkedDates) { mutableStateOf(previewMarkedDates ?: emptySet()) }
-    LaunchedEffect(year, month, repo) {
+    LaunchedEffect(year, month, repo, syncGeneration) {
         if (repo != null) marked = withContext(Dispatchers.IO) { datesWithDiary(repo, year, month) }
     }
 
@@ -885,7 +899,7 @@ private fun CleanDetailBody(
                     }
                 }
                 if (showDownloadSheet) {
-                    DownloadOptionsSheet(
+                    SaveOptionsSheet(
                         bitmap = displayBitmap, date = date,
                         loadContent = { repo?.loadContentSampled(date, 800) },
                         onDismiss = { showDownloadSheet = false },
@@ -975,48 +989,50 @@ private fun CleanDetailBody(
     }
 }
 
-/** 일기 저장 창 — 다섯 가지 중 하나를 고르고, 액자 모양도 여기서 바로 고른다. "저장"은 어느 종류든 보이는 그대로
+/** 일기와 노트가 같이 쓰는 저장 창 — 하나를 고르고, 액자 모양도 여기서 바로 고른다. 노트는 [date]가 null이라 날짜와 달력이 없다. "저장"은 어느 종류든 보이는 그대로
  *  바로 저장하고, 글씨 쓰기와 달력 꾸미기는 원할 때만 따로 연다(2027-01-01). */
 @Composable
-private fun DownloadOptionsSheet(
-    bitmap: Bitmap, date: String, loadContent: () -> Bitmap?, saving: Boolean,
+internal fun SaveOptionsSheet(
+    bitmap: Bitmap, date: String?, loadContent: () -> Bitmap?, saving: Boolean,
     onDismiss: () -> Unit,
     onPlain: () -> Unit,
     onTransparent: () -> Unit,
     onPolaroid: (showDate: Boolean) -> Unit,
     onFramed: (FrameStyle, showDate: Boolean) -> Unit,
-    onCalendar: () -> Unit,
     onWriteOnPolaroid: (showDate: Boolean) -> Unit,
-    onEditCalendar: () -> Unit,
+    onCalendar: () -> Unit = {},
+    onEditCalendar: () -> Unit = {},
+    /** 폴라로이드와 액자에 넣을 그림. 종이 모양이 많이 다르면 [bitmap]을 그대로 쓸 수 없다. */
+    photo: Bitmap = bitmap,
 ) {
     val ctx = LocalContext.current
     var style by remember { mutableStateOf(FrameStyle.ANTIQUE) }
-    var showDate by remember { mutableStateOf(true) }
+    var showDate by remember { mutableStateOf(date != null) }
     suspend fun make(block: () -> Bitmap?) = withContext(Dispatchers.Default) { block() }
     val dateChip: @Composable () -> Unit = { SaveChip("날짜", checked = showDate) { if (!saving) showDate = !showDate } }
     SaveSheet(
-        listOf(
+        listOfNotNull(
             SaveOption("스케치", IconSaveSketch, { make { previewSized(bitmap) } }, onPlain),
             SaveOption("투명 배경", IconSaveTransparent, { make { loadContent()?.let(::onCheckerboard) } }, onTransparent),
             SaveOption(
                 "폴라로이드", IconSavePolaroid,
-                { make { previewSized(renderPolaroid(bitmap, null, date.takeIf { showDate }, handwriting(ctx))) } },
+                { make { previewSized(renderPolaroid(photo, null, date?.takeIf { showDate }, handwriting(ctx))) } },
                 onClick = { onPolaroid(showDate) }, key = showDate,
                 controls = {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SaveChip("글씨 쓰기", icon = Icons.Filled.Edit) { if (!saving) onWriteOnPolaroid(showDate) }
-                        dateChip()
+                        if (date != null) dateChip()
                     }
                 },
             ),
             SaveOption(
                 "액자", IconSaveFrame,
-                { make { previewSized(renderFrame(loadFrameImage(ctx, style, 2), style, bitmap, date.takeIf { showDate }, handwriting(ctx))) } },
+                { make { previewSized(renderFrame(loadFrameImage(ctx, style, 2), style, photo, date?.takeIf { showDate }, handwriting(ctx))) } },
                 onClick = { onFramed(style, showDate) }, key = style to showDate,
-                corner = dateChip,
-                controls = { FrameStrip(bitmap, style) { if (!saving) style = it } },
+                corner = dateChip.takeIf { date != null },
+                controls = { FrameStrip(photo, style) { if (!saving) style = it } },
             ),
-            SaveOption(
+            if (date == null) null else SaveOption(
                 "달력", IconSaveCalendar,
                 { make { previewSized(renderCalendarOverlayDiaryBitmap(ctx, bitmap, date, DefaultOverlayPlacement)) } },
                 onClick = onCalendar,

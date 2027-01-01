@@ -18,24 +18,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -44,19 +41,21 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HideImage
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
@@ -75,6 +74,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -98,17 +98,17 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.painter.BitmapPainter
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -120,7 +120,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.g1.sketchbook.share.ShareRepository
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -131,19 +130,28 @@ import com.g1.sketchbook.R
 import com.g1.sketchbook.brush.BrushControls
 import com.g1.sketchbook.brush.BrushType
 import com.g1.sketchbook.brush.BrushView
-import com.g1.sketchbook.brush.connectGestures
-import com.g1.sketchbook.brush.watchPen
 import com.g1.sketchbook.brush.IconKeyLine
 import com.g1.sketchbook.brush.IconNewNoteLine
 import com.g1.sketchbook.brush.alignment
+import com.g1.sketchbook.brush.connectGestures
+import com.g1.sketchbook.brush.watchPen
+import com.g1.sketchbook.diary.SaveOptionsSheet
+import com.g1.sketchbook.diary.export.PolaroidScreen
+import com.g1.sketchbook.diary.export.handwriting
+import com.g1.sketchbook.diary.export.loadFrameImage
+import com.g1.sketchbook.diary.export.rememberExporter
+import com.g1.sketchbook.diary.export.renderFrame
+import com.g1.sketchbook.diary.export.renderPolaroid
+import com.g1.sketchbook.diary.export.wholePage
+import com.g1.sketchbook.share.ShareRepository
 import com.g1.sketchbook.ui.bounceClick
 import com.g1.sketchbook.ui.excludeSystemGestureEdges
 import com.g1.sketchbook.ui.saveAndAnnounce
 import com.g1.sketchbook.ui.theme.Dimens
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 fun bgDrawable(key: String) = when (key) {
     "drawing" -> R.drawable.paper_drawing
@@ -1085,10 +1093,11 @@ fun SketchbookCanvasScreen(
     val scope = rememberCoroutineScope()
     val backup = remember { com.g1.sketchbook.backup.BackupRepository() }
     var view by remember { mutableStateOf<BrushView?>(null) }
-    // 색상/굵기/투명도는 SessionStore에 저장해 앱을 다시 켜도 이어서 쓸 수 있게 한다(브러시 종류
-    // 자체나 지우개 여부는 저장하지 않고 매번 펜으로 시작).
+    // 색상/굵기/투명도는 SessionStore에 저장해 앱을 다시 켜도 이어서 쓸 수 있게 한다. 마지막에
+    // 쓰던 붓으로 시작한다(지우개를 쓰던 중이었어도 붓부터).
     val session = remember { com.g1.sketchbook.data.SessionStore(context) }
-    var brush by remember { mutableStateOf(BrushType.PEN) }
+    var brush by remember { mutableStateOf(session.lastBrush) }
+    LaunchedEffect(brush) { session.lastBrush = brush }
     var color by remember { mutableLongStateOf(session.brushColor) }
     var erasing by remember { mutableStateOf(false) }
     // 올가미(선택)·페인트통(채우기)은 브러시/지우개와 상호배타적인 별도 도구 — 하나를 켜면 나머지는
@@ -1197,6 +1206,7 @@ fun SketchbookCanvasScreen(
                     v.connectGestures(hud, session::gesture, brush, erasing, sizeDp, opacity, { setSize(it) }, { setOpacity(it) }) { action ->
                         when (action) {
                             com.g1.sketchbook.brush.GestureAction.EYEDROP -> eyedropArmed = true
+                            com.g1.sketchbook.brush.GestureAction.ERASER -> { erasing = !erasing; if (erasing) { lassoActive = false; fillActive = false } }
                             com.g1.sketchbook.brush.GestureAction.TOGGLE_TOOLBARS -> toolbarCollapsed = !toolbarCollapsed
                             com.g1.sketchbook.brush.GestureAction.PAGE_NEXT -> deck.turn(1)
                             com.g1.sketchbook.brush.GestureAction.PAGE_PREV -> deck.turn(-1)
@@ -1238,7 +1248,8 @@ fun SketchbookCanvasScreen(
                 if (!collapsed && horizontal) it.fillMaxWidth() else it
             }
             .offset { IntOffset(dragPx.x.roundToInt(), dragPx.y.roundToInt()) }
-        com.g1.sketchbook.brush.GestureOverlay(hud, brush, androidx.compose.ui.graphics.Color(color), erasing, sizeDp, opacity, { s -> view?.onScreen(s) ?: s }) {
+        com.g1.sketchbook.brush.GestureOverlay(hud, brush, androidx.compose.ui.graphics.Color(color), erasing, sizeDp, opacity, { s -> view?.onScreen(s) ?: s },
+            top = com.g1.sketchbook.share.belowBar(toolbarDock, fullscreen), onEraser = { erasing = true; lassoActive = false; fillActive = false }) {
             brush = it; erasing = false; lassoActive = false; fillActive = false
         }
         BrushControls(
@@ -1302,20 +1313,8 @@ fun SketchbookCanvasScreen(
     }
     if (showDownloadSheet) {
         SketchbookDownloadSheet(
-            loadPlain = { view?.exportBitmap() }, loadTransparent = { view?.exportContent() },
+            "sketchbook_${book.id}_p${page}", loadPlain = { view?.exportBitmap() }, loadTransparent = { view?.exportContent() },
             onDismiss = { showDownloadSheet = false },
-            onPlain = {
-                showDownloadSheet = false
-                val bmp = view?.exportBitmap()
-                if (bmp != null) saveAndAnnounce(context, savedPhotos, bmp, "sketchbook_${book.id}_p${page}")
-                else Toast.makeText(context, "저장 실패", Toast.LENGTH_SHORT).show()
-            },
-            onTransparent = {
-                showDownloadSheet = false
-                val content = view?.exportContent()
-                if (content != null) saveAndAnnounce(context, savedPhotos, content, "sketchbook_${book.id}_p${page}_transparent")
-                else Toast.makeText(context, "저장 실패", Toast.LENGTH_SHORT).show()
-            },
         )
     }
     if (pagesOpen) {
@@ -1336,24 +1335,41 @@ fun SketchbookCanvasScreen(
     }
 }
 
-/** 페이지 편집화면의 "이미지로 저장" 창 — 종이+그림 그대로 / 투명 배경 PNG 두 가지만
- *  지원한다(일기의 액자·달력 오버레이는 날짜 기반이라 스케치북엔 안 맞아 제외, 2026-08-30).
- *  internal — preview/BrushCanvasPreview.kt가 그대로 재사용한다(창 UI만, 실제 저장은
- *  거기서 onPlain/onTransparent를 no-op으로 넘겨 로컬 저장소를 안 건드리게 함). */
+/** 페이지 편집화면의 "이미지로 저장" — 일기와 같은 창([SaveOptionsSheet])에서 날짜와 달력만 뺐다. 개인·공유 스케치북과
+ *  preview/BrushCanvasPreview.kt가 같이 쓴다. [previewMode]면 저장하지 않고 닫기만 한다. */
 @Composable
 internal fun SketchbookDownloadSheet(
-    /** 미리보기용 그림. 화면의 캔버스를 읽으므로 메인 스레드에서 부른다. */
+    /** 저장할 파일 이름의 앞부분. */
+    name: String,
+    /** 지금 쪽의 그림. 화면의 캔버스를 읽으므로 메인 스레드에서 부른다. */
     loadPlain: () -> Bitmap?, loadTransparent: () -> Bitmap?,
-    onDismiss: () -> Unit, onPlain: () -> Unit, onTransparent: () -> Unit,
-) =
-    com.g1.sketchbook.ui.SaveSheet(
-        listOf(
-            com.g1.sketchbook.ui.SaveOption("스케치", com.g1.sketchbook.ui.IconSaveSketch, {
-                loadPlain()?.let { withContext(Dispatchers.Default) { com.g1.sketchbook.ui.previewSized(it) } }
-            }, onPlain),
-            com.g1.sketchbook.ui.SaveOption("투명 배경", com.g1.sketchbook.ui.IconSaveTransparent, {
-                loadTransparent()?.let { withContext(Dispatchers.Default) { com.g1.sketchbook.ui.onCheckerboard(it) } }
-            }, onTransparent),
-        ),
-        onDismiss,
+    onDismiss: () -> Unit, previewMode: Boolean = false,
+) {
+    val context = LocalContext.current
+    val page = remember { loadPlain() }
+    if (page == null) {
+        LaunchedEffect(Unit) { Toast.makeText(context, "저장 실패", Toast.LENGTH_SHORT).show(); onDismiss() }
+        return
+    }
+    val photo = remember(page) { wholePage(page) }
+    val exporter = rememberExporter(onDismiss)
+    fun save(kind: String, render: () -> Bitmap) = if (previewMode) onDismiss() else exporter.save(name + kind, render)
+    var writing by remember { mutableStateOf(false) }
+    if (writing) {
+        PolaroidScreen(null, photo, loadFull = { photo }, onClose = onDismiss, previewMode = previewMode, startWithDate = false, saveName = "${name}_polaroid")
+        return
+    }
+    SaveOptionsSheet(
+        bitmap = page, photo = photo, date = null, loadContent = loadTransparent, saving = exporter.saving,
+        onDismiss = onDismiss,
+        onPlain = { save("") { page } },
+        onTransparent = {
+            val content = loadTransparent()
+            if (content != null) save("_transparent") { content }
+            else Toast.makeText(context, "저장 실패", Toast.LENGTH_SHORT).show()
+        },
+        onPolaroid = { save("_polaroid") { renderPolaroid(photo, null, null, handwriting(context)) } },
+        onFramed = { style, _ -> save("_frame") { renderFrame(loadFrameImage(context, style, 1), style, photo, null, handwriting(context)) } },
+        onWriteOnPolaroid = { writing = true },
     )
+}

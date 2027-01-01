@@ -3,6 +3,7 @@ package com.g1.sketchbook.backup
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.util.Log
 import com.g1.sketchbook.data.await
 import com.g1.sketchbook.sketchbook.MAX_PAGES
 import com.g1.sketchbook.sketchbook.Sketchbook
@@ -16,6 +17,7 @@ import com.google.firebase.database.ServerValue
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
@@ -23,6 +25,7 @@ import kotlin.math.min
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /**
@@ -49,15 +52,15 @@ class BackupRepository {
 
     /** 그림은 앱 전체에서 한 장씩만 올리고 서버가 받을 때까지 기다린다. 한 장이 글자로 수 MB라서 기다리지 않고 이어 보내면 아직 못 보낸
      *  것이 메모리에 쌓여 앱이 꺼진다. 연결이 끊겨 앞의 것이 아직 남아 있으면 이번 것은 건너뛴다. 이 기기의 저장 시각이 더 최신이므로
-     *  다음 동기화 때 올라간다. 화면 스레드에서 부르지 않는다. */
-    private fun sendImage(ref: DatabaseReference, payload: () -> Map<String, Any?>) {
+     *  다음 동기화 때 올라간다. 서버가 받았으면 true. 화면 스레드에서 부르지 않는다. */
+    private fun sendImage(ref: DatabaseReference, payload: () -> Map<String, Any?>): Boolean =
         synchronized(imageLine) {
-            if (unsent?.isComplete == false) return
+            if (unsent?.isComplete == false) return false
             val task = ref.setValue(payload())
             unsent = task
             runCatching { Tasks.await(task, 60, TimeUnit.SECONDS) }
+                .onFailure { Log.w("Backup", "upload failed", it); uploadError = it.cause ?: it }.isSuccess
         }
-    }
 
     fun decodeImage(base64: String): Bitmap? = runCatching {
         val bytes = Base64.decode(base64, Base64.NO_WRAP)
@@ -74,10 +77,8 @@ class BackupRepository {
         )
     }
 
-    fun pushSketchbookCover(uid: String, bookId: String, bmp: Bitmap, updatedAt: Long) {
-        root.child(uid).child("sketchbooks").child(bookId).child("cover")
-            .let { sendImage(it) { mapOf("updatedAt" to updatedAt, "image" to encode(bmp)) } }
-    }
+    fun pushSketchbookCover(uid: String, bookId: String, bmp: Bitmap, updatedAt: Long): Boolean =
+        sendImage(root.child(uid).child("sketchbooks").child(bookId).child("cover")) { mapOf("updatedAt" to updatedAt, "image" to encode(bmp)) }
 
     /** Marks the cover removed instead of deleting the node — same reason [deleteSketchbook] leaves a
      *  tombstone: a hard remove is indistinguishable from "never had a cover" on another device's
@@ -87,10 +88,10 @@ class BackupRepository {
             .setValue(mapOf("removed" to true, "updatedAt" to updatedAt))
     }
 
-    fun pushSketchbookPage(uid: String, bookId: String, index: Int, bmp: Bitmap, updatedAt: Long) {
-        root.child(uid).child("sketchbooks").child(bookId).child("pages").child(index.toString())
-            .let { sendImage(it) { mapOf("updatedAt" to updatedAt, "image" to encode(bmp, preserveAlpha = true)) } }
-    }
+    fun pushSketchbookPage(uid: String, bookId: String, index: Int, bmp: Bitmap, updatedAt: Long): Boolean =
+        sendImage(root.child(uid).child("sketchbooks").child(bookId).child("pages").child(index.toString())) {
+            mapOf("updatedAt" to updatedAt, "image" to encode(bmp, preserveAlpha = true))
+        }
 
     /** No tombstone needed here (unlike [deleteSketchbookCover]): the only caller is a page reorder,
      *  which immediately re-pushes the full new page set from the same device in the same operation —
@@ -133,13 +134,12 @@ class BackupRepository {
      *  diary day that predates that feature (or hasn't been redrawn since), same as the local file
      *  possibly not existing. Pushed with [preserveAlpha]=true (like sketchbook pages) since it's a
      *  transparent PNG, not the opaque composite. */
-    fun pushDiaryDay(uid: String, date: String, bmp: Bitmap, updatedAt: Long, contentBmp: Bitmap? = null) {
+    fun pushDiaryDay(uid: String, date: String, bmp: Bitmap, updatedAt: Long, contentBmp: Bitmap? = null): Boolean =
         sendImage(root.child(uid).child("diary").child(date)) {
             val payload = mutableMapOf<String, Any?>("updatedAt" to updatedAt, "image" to encode(bmp, preserveAlpha = true))
             if (contentBmp != null) payload["content"] = encode(contentBmp, preserveAlpha = true)
             payload
         }
-    }
 
     /** [avatarBmp] is encoded here (mirrors the other pushX functions taking a raw Bitmap) —
      *  [record].avatarBase64 is a read-direction-only field (populated by [pullIndex]), ignored here. */
@@ -161,24 +161,35 @@ class BackupRepository {
     }
 
     /** [ref] 바로 아래 이름만 읽는다. 앱용 SDK는 아래의 그림까지 통째로 받기 때문에 이것만 REST로 묻는다. */
-    private suspend fun childNames(ref: DatabaseReference): List<String> {
-        val token = FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token ?: throw IOException("not signed in")
+    private suspend fun childNames(ref: DatabaseReference): List<String> =
+        // 시계가 어긋난 기기 등에서 저장된 로그인 확인값이 거절되면 새로 받아 한 번 더 묻는다.
+        try { childNames(ref, freshToken = false) } catch (e: BackupDenied) { childNames(ref, freshToken = true) }
+
+    private suspend fun childNames(ref: DatabaseReference, freshToken: Boolean): List<String> {
+        val user = FirebaseAuth.getInstance().currentUser ?: throw BackupDenied("not signed in")
+        val token = answered(20_000) { user.getIdToken(freshToken).await() }.token ?: throw BackupDenied("no token")
         val http = URL("$ref.json?shallow=true&auth=$token").openConnection() as HttpURLConnection
         try {
             http.connectTimeout = 15_000; http.readTimeout = 15_000
-            if (http.responseCode != 200) throw IOException("backup list failed: ${http.responseCode}")
+            val code = http.responseCode
+            if (code == 401 || code == 403) throw BackupDenied("backup list: $code")
+            if (code != 200) throw IOException("backup list: $code")
             val body = http.inputStream.bufferedReader().use { it.readText() }.trim()
             return if (body == "null") emptyList() else JSONObject(body).keys().asSequence().toList()
         } finally { http.disconnect() }
     }
 
-    private suspend fun DatabaseReference.read(path: String): DataSnapshot = child(path).get().await()
+    /** 읽는 도중 연결이 끊기면 Firebase는 그 요청에 답도 오류도 주지 않는다. 기다릴 시간을 정해 두지 않으면 동기화가 영영 끝나지 않는다. */
+    private suspend fun DatabaseReference.read(path: String, wait: Long = 30_000): DataSnapshot = answered(wait) { child(path).get().await() }
+
+    private suspend fun <T : Any> answered(wait: Long, ask: suspend () -> T): T =
+        withTimeoutOrNull(wait) { ask() } ?: throw SocketTimeoutException("no answer in ${wait / 1000}s")
 
     /** 그림 한 장과 그 저장 시각. 계정의 그림을 한꺼번에 들고 있지 않도록 필요한 것만 그때 읽는다. */
     suspend fun pullPage(uid: String, bookId: String, index: Int): Pair<Long, Bitmap>? =
-        readImage(root.child(uid).read("sketchbooks/$bookId/pages/$index"))
+        readImage(root.child(uid).read("sketchbooks/$bookId/pages/$index", IMAGE_WAIT))
 
-    suspend fun pullCover(uid: String, bookId: String): Pair<Long, Bitmap>? = readImage(root.child(uid).read("sketchbooks/$bookId/cover"))
+    suspend fun pullCover(uid: String, bookId: String): Pair<Long, Bitmap>? = readImage(root.child(uid).read("sketchbooks/$bookId/cover", IMAGE_WAIT))
 
     private fun readImage(s: DataSnapshot): Pair<Long, Bitmap>? {
         val at = s.child("updatedAt").getValue(Long::class.java) ?: return null
@@ -186,7 +197,7 @@ class BackupRepository {
     }
 
     suspend fun pullDiaryDay(uid: String, date: String): RemoteDiaryDay? {
-        val s = root.child(uid).read("diary/$date")
+        val s = root.child(uid).read("diary/$date", IMAGE_WAIT)
         return RemoteDiaryDay(
             updatedAt = s.child("updatedAt").getValue(Long::class.java) ?: return null,
             image = s.child("image").getValue(String::class.java) ?: return null,
@@ -291,8 +302,13 @@ class BackupRepository {
         RemoteSnapshot(nonVectorRemoteBooks(sketchbooks), diary, settings, sharedBooks, colorLibraries)
     }
 
-    private companion object {
-        val imageLine = Any()
-        var unsent: Task<Void>? = null
+    companion object {
+        private const val IMAGE_WAIT = 90_000L
+        private val imageLine = Any()
+        private var unsent: Task<Void>? = null
+
+        /** 마지막 그림 올리기가 안 된 까닭. */
+        @Volatile internal var uploadError: Throwable? = null
+            private set
     }
 }

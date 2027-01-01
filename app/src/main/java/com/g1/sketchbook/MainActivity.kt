@@ -98,6 +98,7 @@ private fun AppRoot(vm: RootViewModel = viewModel()) {
                 theme = state.theme,
                 myUid = state.uid ?: "",
                 syncGeneration = state.syncGeneration,
+                syncProblem = state.syncProblem, syncing = state.syncing, onSync = { vm.syncNow(context) },
                 onTab = vm::selectTab,
                 onTheme = vm::setTheme,
                 onSignOut = vm::signOut,

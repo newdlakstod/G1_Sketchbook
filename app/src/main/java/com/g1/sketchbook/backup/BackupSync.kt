@@ -12,6 +12,8 @@ import com.g1.sketchbook.diary.canDrawDiary
 import com.g1.sketchbook.sketchbook.MAX_PAGES
 import com.g1.sketchbook.sketchbook.Sketchbook
 import com.g1.sketchbook.sketchbook.SketchbookRepository
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 
 /** Runs one full reconcile pass: pulls everything from the cloud, compares against local state
  *  item-by-item via [decideSyncAction], and applies whichever side is newer. Called on sign-in and
@@ -24,11 +26,38 @@ suspend fun reconcileBackup(context: Context, uid: String, backup: BackupReposit
     val session = SessionStore(context, uid)
     val remote = backup.pullIndex(uid)
 
-    reconcileSketchbooks(sketchbookRepo, backup, uid, remote.sketchbooks)
-    reconcileDiary(diaryRepo, backup, uid, remote.diary)
+    // 가벼운 것부터 맞춘다. 그림이 많아 오래 걸리는 사이 앱을 닫아도 이 기기의 옛 설정이 계정 것을 덮지 않는다.
     reconcileSettings(session, backup, uid, remote.settings)
     reconcileSharedBooks(sketchbookRepo, backup, uid, remote.sharedBooks)
     reconcileColorLibraries(session, backup, uid, remote.colorLibraries)
+    val misses = Misses { BackupRepository.uploadError }
+    reconcileSketchbooks(sketchbookRepo, backup, uid, remote.sketchbooks, misses)
+    reconcileDiary(diaryRepo, backup, uid, remote.diary, misses)
+    misses.report()
+}
+
+/** 그림 한 장이 막혀도 나머지는 계속 맞춘다. 연달아 [GIVE_UP]장이 막히면 연결 문제로 보고 멈춘다. */
+internal class Misses(private val uploadError: () -> Throwable?) {
+    private var count = 0
+    private var inRow = 0
+    private var last: Throwable? = null
+
+    suspend fun attempt(block: suspend () -> Boolean) {
+        val problem = try {
+            if (block()) null else uploadError() ?: IOException("upload not accepted")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e
+        }
+        if (problem == null) { inRow = 0; return }
+        count++; inRow++; last = problem
+        if (inRow >= GIVE_UP) report()
+    }
+
+    fun report() { last?.let { throw BackupIncomplete(count, it) } }
+
+    companion object { const val GIVE_UP = 3 }
 }
 
 /** 공유 스케치북은 그림이 아니라 "참여 중"이라는 사실만 동기화한다(계정의 다른 기기에 같은 코드의
@@ -93,7 +122,7 @@ private fun reconcileColorLibraries(session: SessionStore, backup: BackupReposit
     }
 }
 
-private suspend fun reconcileSketchbooks(repo: SketchbookRepository, backup: BackupRepository, uid: String, remote: List<RemoteSketchbook>) {
+private suspend fun reconcileSketchbooks(repo: SketchbookRepository, backup: BackupRepository, uid: String, remote: List<RemoteSketchbook>, misses: Misses) {
     val local = repo.list().filter { !it.shared }
     val remoteById = remote.associateBy { it.id }
     val allIds = (local.map { it.id } + remote.map { it.id }).toSet()
@@ -120,10 +149,11 @@ private suspend fun reconcileSketchbooks(repo: SketchbookRepository, backup: Bac
             SyncAction.DELETE_LOCAL -> repo.removeCover(id)
             // 받아온 표지 파일의 mtime을 원격 타임스탬프로 되돌려 찍는다 — 안 그러면 "방금 저장 =
             // 지금"이라 다음 동기화가 이걸 곧바로 되밀어 올린다(핑퐁 + 매번 JPEG 재인코딩).
-            SyncAction.PULL -> backup.pullCover(uid, id)?.let { (at, bmp) ->
-                repo.saveCover(id, bmp); repo.setCoverUpdatedAt(id, at); bmp.recycle()
+            SyncAction.PULL -> misses.attempt {
+                backup.pullCover(uid, id)?.let { (at, bmp) -> repo.saveCover(id, bmp); repo.setCoverUpdatedAt(id, at); bmp.recycle() }
+                true
             }
-            SyncAction.PUSH -> repo.loadCover(id)?.let { backup.pushSketchbookCover(uid, id, it, repo.coverUpdatedAt(id)) } ?: Unit
+            SyncAction.PUSH -> misses.attempt { repo.loadCover(id)?.let { backup.pushSketchbookCover(uid, id, it, repo.coverUpdatedAt(id)) } ?: true }
             SyncAction.NOOP -> {}
         }
 
@@ -132,17 +162,22 @@ private suspend fun reconcileSketchbooks(repo: SketchbookRepository, backup: Bac
             val localPageAt = repo.pageUpdatedAt(id, index).takeIf { it > 0L }
             val remotePageAt = r?.pages?.get(index)
             when (decideSyncAction(localPageAt, remotePageAt)) {
-                SyncAction.PULL -> backup.pullPage(uid, id, index)?.let { (at, bmp) ->
-                    repo.savePage(id, index, bmp); repo.setPageUpdatedAt(id, index, at); bmp.recycle()
+                SyncAction.PULL -> misses.attempt {
+                    backup.pullPage(uid, id, index)?.let { (at, bmp) -> repo.savePage(id, index, bmp); repo.setPageUpdatedAt(id, index, at); bmp.recycle() }
+                    true
                 }
-                SyncAction.PUSH -> repo.loadPage(id, index)?.let { backup.pushSketchbookPage(uid, id, index, it, repo.pageUpdatedAt(id, index)); it.recycle() }
+                SyncAction.PUSH -> misses.attempt {
+                    repo.loadPage(id, index)?.let { bmp ->
+                        backup.pushSketchbookPage(uid, id, index, bmp, repo.pageUpdatedAt(id, index)).also { bmp.recycle() }
+                    } ?: true
+                }
                 else -> {}
             }
         }
     }
 }
 
-private suspend fun reconcileDiary(repo: DiaryRepository, backup: BackupRepository, uid: String, remote: Map<String, Long>) {
+private suspend fun reconcileDiary(repo: DiaryRepository, backup: BackupRepository, uid: String, remote: Map<String, Long>, misses: Misses) {
     val allDates = (repo.listDates() + remote.keys).toSet()
     val rollbackUnsafeRecovery = repo.needsUnsafeRecoveryRollback()
     val today = repo.today()
@@ -156,18 +191,22 @@ private suspend fun reconcileDiary(repo: DiaryRepository, backup: BackupReposito
             // 받아오고(hasEntry=true) content는 영영 안 생겨서(hasContent=false) "투명 배경 PNG로
             // 다운로드"가 그 기기에서는 항상 "기존 일기는 지원 안 해요" 오류만 떴다(2026-08-30,
             // "오늘일기 저장하기에서 투명배경 저장 계속 오류" 리포트로 원인 확정).
-            SyncAction.PULL -> backup.pullDiaryDay(uid, date)?.let { remoteDay ->
-                backup.decodeImage(remoteDay.image)?.let { composite ->
-                    val content = remoteDay.contentBase64?.let { backup.decodeImage(it) }
-                    repo.save(date, composite); repo.setUpdatedAt(date, remoteDay.updatedAt)
-                    if (content != null) repo.saveContent(date, content)
-                    else if (shouldDropStaleDiaryContent(remoteHasContent = false, isLockedPastDate = locked)) repo.removeContent(date)
+            SyncAction.PULL -> misses.attempt {
+                backup.pullDiaryDay(uid, date)?.let { remoteDay ->
+                    backup.decodeImage(remoteDay.image)?.let { composite ->
+                        val content = remoteDay.contentBase64?.let { backup.decodeImage(it) }
+                        repo.save(date, composite); repo.setUpdatedAt(date, remoteDay.updatedAt)
+                        if (content != null) repo.saveContent(date, content)
+                        else if (shouldDropStaleDiaryContent(remoteHasContent = false, isLockedPastDate = locked)) repo.removeContent(date)
+                    }
                 }
+                true
             }
-            SyncAction.PUSH -> repo.load(date)?.let { image ->
-                val content = repo.loadContent(date)
-                backup.pushDiaryDay(uid, date, image, repo.updatedAt(date), content)
-                image.recycle(); content?.recycle()
+            SyncAction.PUSH -> misses.attempt {
+                repo.load(date)?.let { image ->
+                    val content = repo.loadContent(date)
+                    backup.pushDiaryDay(uid, date, image, repo.updatedAt(date), content).also { image.recycle(); content?.recycle() }
+                } ?: true
             }
             SyncAction.DELETE_LOCAL, SyncAction.NOOP -> {} // diary has no delete feature — tombstones never occur
         }
@@ -185,7 +224,17 @@ private fun reconcileSettings(session: SessionStore, backup: BackupRepository, u
         syncSettingsUp(session, backup, uid)
     } else if (remote.updatedAt > session.settingsSyncedAt) {
         applyRemoteSettings(session, backup, remote)
+    } else if (session.settingsSyncedMark != settingsMark(session)) {
+        syncSettingsUp(session, backup, uid)   // 지난번에 앱이 꺼지거나 해서 못 올린 변경
     }
+}
+
+/** 지금 설정을 한 줄로 나타낸 값. 마지막으로 계정과 맞춘 값과 같으면 바뀐 것이 없다. */
+private fun settingsMark(session: SessionStore): String = "${settingsRecord(session, 0L)}|${session.avatarVersion}".hashCode().toString()
+
+/** 바뀐 것이 있을 때만 올린다. 보기만 하고 닫은 기기가 다른 기기에서 바꾼 설정을 옛 값으로 덮지 않게 한다. */
+fun syncSettingsUpIfChanged(session: SessionStore, backup: BackupRepository, uid: String) {
+    if (session.settingsSyncedMark != settingsMark(session)) syncSettingsUp(session, backup, uid)
 }
 
 /** Pushes the current settings snapshot (including the avatar image, if any) and records the sync
@@ -193,21 +242,23 @@ private fun reconcileSettings(session: SessionStore, backup: BackupRepository, u
  *  setting changes that should sync right away (theme, avatar) or when the app backgrounds. */
 fun syncSettingsUp(session: SessionStore, backup: BackupRepository, uid: String) {
     val now = System.currentTimeMillis()
-    val record = RemoteSettings(
-        nickname = session.nickname, themeMode = session.themeMode,
-        activeLibraryIds = session.activeLibraryIds, quickFavorites = session.quickFavorites,
-        gesture2Tap = session.gesture(2, GestureMotion.TAP).name, gesture3Tap = session.gesture(3, GestureMotion.TAP).name,
-        gestures = GestureFingers.flatMap { n -> GestureMotion.entries.map { m -> "${n}_${m.name}" to session.gesture(n, m).name } }.toMap(),
-        largeCovers = session.largeCovers,
-        brushColor = session.brushColor,
-        brushSizes = BrushType.entries.associate { it.name to session.brushSize(it) },
-        brushOpacities = BrushType.entries.associate { it.name to session.brushOpacity(it) },
-        eraserSize = session.eraserSize, eraserOpacity = session.eraserOpacity, eraserBlur = session.eraserBlur,
-        avatarBase64 = null, updatedAt = now,
-    )
-    backup.pushSettings(uid, record, session.loadAvatarImage())
+    backup.pushSettings(uid, settingsRecord(session, now), session.loadAvatarImage())
     session.settingsSyncedAt = now
+    session.settingsSyncedMark = settingsMark(session)
 }
+
+private fun settingsRecord(session: SessionStore, at: Long) = RemoteSettings(
+    nickname = session.nickname, themeMode = session.themeMode,
+    activeLibraryIds = session.activeLibraryIds, quickFavorites = session.quickFavorites,
+    gesture2Tap = session.gesture(2, GestureMotion.TAP).name, gesture3Tap = session.gesture(3, GestureMotion.TAP).name,
+    gestures = GestureFingers.flatMap { n -> GestureMotion.entries.map { m -> "${n}_${m.name}" to session.gesture(n, m).name } }.toMap(),
+    largeCovers = session.largeCovers,
+    brushColor = session.brushColor,
+    brushSizes = BrushType.entries.associate { it.name to session.brushSize(it) },
+    brushOpacities = BrushType.entries.associate { it.name to session.brushOpacity(it) },
+    eraserSize = session.eraserSize, eraserOpacity = session.eraserOpacity, eraserBlur = session.eraserBlur,
+    avatarBase64 = null, updatedAt = at,
+)
 
 private fun applyRemoteSettings(session: SessionStore, backup: BackupRepository, r: RemoteSettings) {
     if (r.nickname != null) session.nickname = r.nickname
@@ -233,4 +284,5 @@ private fun applyRemoteSettings(session: SessionStore, backup: BackupRepository,
     session.eraserBlur = r.eraserBlur
     r.avatarBase64?.let { b64 -> backup.decodeImage(b64)?.let { session.saveAvatarImage(it) } }
     session.settingsSyncedAt = r.updatedAt
+    session.settingsSyncedMark = settingsMark(session)
 }

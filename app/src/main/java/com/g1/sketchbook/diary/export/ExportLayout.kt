@@ -34,6 +34,17 @@ internal object PolaroidSpec {
     const val DATE_SIZE = 68f
 }
 
+/** 그림 자리의 가로세로 비율과 많이 다른 종이를 통째로 담을 바탕 크기. 비슷하면 null. */
+internal fun photoCanvas(width: Int, height: Int): Pair<Int, Int>? {
+    val want = PolaroidSpec.photo.width / PolaroidSpec.photo.height
+    val ratio = width.toFloat() / height
+    return when {
+        ratio in want * 0.9f..want * 1.1f -> null
+        ratio > want -> width to (width / want).toInt()
+        else -> (height * want).toInt() to height
+    }
+}
+
 /** 달력 포스터 좌표. 목업 크기(468×624) 기준이고 [SCALE]배로 저장한다. */
 internal object PosterSpec {
     const val WIDTH = 468f

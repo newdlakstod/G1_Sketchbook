@@ -35,6 +35,8 @@ class SessionStore(context: Context, uid: String? = null) {
     fun saveAvatarImage(bmp: Bitmap) {
         FileOutputStream(avatarFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+    /** 계정 이미지가 바뀌면 달라지는 값. */
+    val avatarVersion: Long get() = avatarFile.lastModified()
     fun loadAvatarImage(): Bitmap? = if (avatarFile.exists()) BitmapFactory.decodeFile(avatarFile.absolutePath) else null
 
     /** 툴바에 항상 보이는 빠른 접근 색상 3개 — [paletteColors]와 서로 독립이다. 아직 한 번도 따로
@@ -103,10 +105,15 @@ class SessionStore(context: Context, uid: String? = null) {
         set(value) = prefs.edit().putBoolean(KEY_COVER_SIZE_LARGE, value).apply()
 
     /** 스케치북 화면에서 마지막으로 쓰던 브러시 색상/굵기/투명도 — 앱을 다시 켜도 이어서 쓸 수 있게
-     *  저장한다(브러시 종류 자체나 지우개 선택 여부는 저장하지 않고 매번 펜으로 시작). */
+     *  저장한다. 지우개를 쓰던 중이었어도 다시 들어오면 붓부터 시작한다. */
     var brushColor: Long
         get() = prefs.getLong(KEY_BRUSH_COLOR, DefaultFavorites[0])
         set(value) = prefs.edit().putLong(KEY_BRUSH_COLOR, value).apply()
+
+    /** 마지막으로 쓰던 붓. 일기, 개인 스케치북, 공유 스케치북이 같이 쓴다. 이 기기에만 둔다. */
+    var lastBrush: BrushType
+        get() = prefs.getString(KEY_LAST_BRUSH, null)?.let { runCatching { BrushType.valueOf(it) }.getOrNull() } ?: BrushType.PEN
+        set(value) = prefs.edit().putString(KEY_LAST_BRUSH, value.name).apply()
 
     fun brushSize(type: BrushType): Float = prefs.getFloat(KEY_BRUSH_SIZE_PREFIX + type.name, defaultBrushSize(type))
     fun setBrushSize(type: BrushType, value: Float) = prefs.edit().putFloat(KEY_BRUSH_SIZE_PREFIX + type.name, value).apply()
@@ -133,6 +140,11 @@ class SessionStore(context: Context, uid: String? = null) {
         get() = prefs.getLong(KEY_SETTINGS_SYNCED_AT, 0L)
         set(value) = prefs.edit().putLong(KEY_SETTINGS_SYNCED_AT, value).apply()
 
+    /** 마지막으로 계정과 맞춘 설정 내용을 나타내는 값. 지금 내용과 다르면 아직 안 올린 변경이 있다. */
+    var settingsSyncedMark: String?
+        get() = prefs.getString(KEY_SETTINGS_SYNCED_MARK, null)
+        set(value) = prefs.edit().putString(KEY_SETTINGS_SYNCED_MARK, value).apply()
+
     private fun defaultBrushSize(type: BrushType): Float = when (type) {
         BrushType.BALL, BrushType.PEN -> Dimens.Brush.penWidth
         BrushType.CRAYON -> Dimens.Brush.crayonWidth
@@ -158,6 +170,8 @@ class SessionStore(context: Context, uid: String? = null) {
         private const val KEY_ERASER_OPACITY = "eraser_opacity"
         private const val KEY_ERASER_BLUR = "eraser_blur"
         private const val KEY_SETTINGS_SYNCED_AT = "settings_synced_at"
+        private const val KEY_SETTINGS_SYNCED_MARK = "settings_synced_mark"
+        private const val KEY_LAST_BRUSH = "last_brush"
         private const val KEY_LIBRARIES = "color_libraries"
         private const val KEY_ACTIVE_LIBRARIES = "active_color_libraries"
         const val QuickFavoritesCount = 3

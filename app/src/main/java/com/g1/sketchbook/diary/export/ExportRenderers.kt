@@ -59,6 +59,17 @@ private fun coverShader(bmp: Bitmap, dst: ExportRect): BitmapShader {
 internal fun coverPaint(bmp: Bitmap, dst: ExportRect) =
     Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { shader = coverShader(bmp, dst) }
 
+/** 노트 한 쪽을 폴라로이드·액자 자리에 맞춘 그림. 종이 비율이 자리와 비슷하면 그대로 두고(가장자리만 조금 잘린다),
+ *  가로로 길거나 아주 길쭉한 종이는 그림이 잘려 나가지 않게 흰 바탕 가운데에 통째로 놓는다. */
+internal fun wholePage(page: Bitmap): Bitmap {
+    val (width, height) = photoCanvas(page.width, page.height) ?: return page
+    val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val c = Canvas(out)
+    c.drawColor(android.graphics.Color.WHITE)
+    c.drawBitmap(page, (width - page.width) / 2f, (height - page.height) / 2f, null)
+    return out
+}
+
 // ---------------- 액자 ----------------
 
 internal enum class FrameStyle(val label: String, @DrawableRes val image: Int, val oval: Boolean = false) {

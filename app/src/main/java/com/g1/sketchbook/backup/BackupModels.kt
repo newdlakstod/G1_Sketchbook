@@ -64,6 +64,25 @@ data class RemoteSettings(
     val avatarBase64: String?, val updatedAt: Long,
 )
 
+/** 계정이 백업을 읽거나 쓰는 것을 거절당했다. */
+class BackupDenied(message: String) : java.io.IOException(message)
+
+/** 그림 [count]장을 못 맞추고 끝났다. [cause]는 마지막으로 막힌 까닭. */
+class BackupIncomplete(val count: Int, cause: Throwable) : java.io.IOException("$count pictures not synced", cause)
+
+/** 설정 화면에 보여 줄, 동기화가 안 된 까닭. */
+fun syncProblem(e: Throwable): String {
+    val root = if (e is BackupIncomplete) e.cause ?: e else e
+    val why = when {
+        root is BackupDenied || root.message.orEmpty().contains("permission", ignoreCase = true) ->
+            "계정 확인이 안 됐어요. 로그아웃했다가 다시 로그인해 주세요."
+        root is java.io.IOException || root is java.util.concurrent.TimeoutException || root.message.orEmpty().contains("network", ignoreCase = true) ->
+            "인터넷 연결이 끊기거나 느려요."
+        else -> "${root.javaClass.simpleName}: ${root.message.orEmpty().take(80)}"
+    }
+    return if (e is BackupIncomplete) "그림 ${e.count}장을 맞추지 못했어요. $why" else why
+}
+
 /** What to do with one synced item (a sketchbook's meta, one page, one cover, one diary day). */
 enum class SyncAction { PUSH, PULL, DELETE_LOCAL, NOOP }
 

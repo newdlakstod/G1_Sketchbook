@@ -58,5 +58,11 @@ private fun DiarySaveSheetPreview() = DaymoryTheme(mode = ThemeMode.LIGHT) {
 @Preview(name = "26 Save sheet - sketchbook", showBackground = true, backgroundColor = 0xFFF4F0E7, widthDp = 360)
 @Composable
 private fun SketchbookSaveSheetPreview() = DaymoryTheme(mode = ThemeMode.LIGHT) {
-    SaveOptions(listOf(SaveOption("스케치", IconSaveSketch, onClick = {}), SaveOption("투명 배경", IconSaveTransparent, onClick = {})))
+    val sketch = remember { sampleDiarySketch() }
+    var style by remember { mutableStateOf(FrameStyle.ANTIQUE) }
+    SaveOptions(listOf(
+        SaveOption("액자", IconSaveFrame, onClick = {}, controls = { FrameStrip(sketch, style) { style = it } }),
+        SaveOption("스케치", IconSaveSketch, onClick = {}), SaveOption("투명 배경", IconSaveTransparent, onClick = {}),
+        SaveOption("폴라로이드", IconSavePolaroid, onClick = {}, controls = { SaveChip("글씨 쓰기", onClick = {}) }),
+    ))
 }

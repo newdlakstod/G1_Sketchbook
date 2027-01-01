@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.g1.sketchbook.brush.IconEraserLine
 import com.g1.sketchbook.brush.GestureAction
 import com.g1.sketchbook.brush.GestureFingers
 import com.g1.sketchbook.brush.GestureMotion
@@ -87,7 +88,8 @@ private val GestureAction.text: ActionText
         GestureAction.REDO -> ActionText("다시 실행", "되돌린 선을 다시 살립니다", Icons.AutoMirrored.Filled.Redo)
         GestureAction.SIZE -> ActionText("브러시 굵기 조절", "손을 떼지 않고 위·오른쪽은 굵게, 아래·왼쪽은 가늘게", Icons.Filled.LineWeight)
         GestureAction.OPACITY -> ActionText("브러시 투명도 조절", "손을 떼지 않고 위·오른쪽은 진하게, 아래·왼쪽은 투명하게", Icons.Filled.Opacity)
-        GestureAction.BRUSHES -> ActionText("브러시 고르기", "옆으로 넘기며 고르는 붓 목록을 엽니다", Icons.Filled.Brush)
+        GestureAction.BRUSHES -> ActionText("브러시 고르기", "옆으로 넘기며 붓과 지우개를 고르는 목록을 엽니다", Icons.Filled.Brush)
+        GestureAction.ERASER -> ActionText("지우개", "지우개로 바꾸고, 다시 하면 쓰던 붓으로 돌아옵니다", IconEraserLine)
         GestureAction.PAGE_NEXT -> ActionText("다음 페이지", "스케치북을 한 장 넘깁니다", Icons.AutoMirrored.Filled.KeyboardArrowRight)
         GestureAction.PAGE_PREV -> ActionText("이전 페이지", "스케치북을 한 장 되넘깁니다", Icons.AutoMirrored.Filled.KeyboardArrowLeft)
         GestureAction.EYEDROP -> ActionText("색상 스포이드", "다음에 누르는 곳의 색을 고릅니다", Icons.Filled.Colorize)
@@ -96,7 +98,7 @@ private val GestureAction.text: ActionText
     }
 
 private val ActionOrder = listOf(
-    GestureAction.UNDO, GestureAction.REDO, GestureAction.SIZE, GestureAction.OPACITY, GestureAction.BRUSHES,
+    GestureAction.UNDO, GestureAction.REDO, GestureAction.SIZE, GestureAction.OPACITY, GestureAction.BRUSHES, GestureAction.ERASER,
     GestureAction.PAGE_NEXT, GestureAction.PAGE_PREV, GestureAction.EYEDROP, GestureAction.TOGGLE_TOOLBARS, GestureAction.NONE,
 )
 

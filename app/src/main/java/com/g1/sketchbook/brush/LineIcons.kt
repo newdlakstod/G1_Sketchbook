@@ -396,3 +396,8 @@ val IconColorRing: ImageVector by lazy {
 
 /** 스포이드 — Lucide "pipette". */
 val IconPipetteLine: ImageVector by lazy { lineIcon("PipetteLine", "M2 22l1 -1h3l9 -9", "M3 21v-3l9 -9", "M15 6l3.4 -3.4a2.1 2.1 0 1 1 3 3L18 9l0.4 0.4a2.1 2.1 0 1 1 -3 3l-3.8 -3.8a2.1 2.1 0 1 1 3 -3l0.4 0.4z") }
+
+/** 지우개 아이콘. 제스처 설정에서 쓴다. */
+val IconEraserLine: ImageVector by lazy {
+    lineIcon("EraserLine", "M7 21l-4.3 -4.3c-1 -1 -1 -2.5 0 -3.4l9.6 -9.6c1 -1 2.5 -1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21", "M22 21H7", "M5 11l9 9")
+}

@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /** 제스처에 연결할 수 있는 기능. 이름은 설정과 백업에 저장되므로 바꾸지 않는다. */
-enum class GestureAction { NONE, UNDO, REDO, EYEDROP, TOGGLE_TOOLBARS, SIZE, OPACITY, PAGE_NEXT, PAGE_PREV, BRUSHES }
+enum class GestureAction { NONE, UNDO, REDO, EYEDROP, TOGGLE_TOOLBARS, SIZE, OPACITY, PAGE_NEXT, PAGE_PREV, BRUSHES, ERASER }
 
 /** 여러 손가락으로 하는 동작. 이름은 설정과 백업에 저장되므로 바꾸지 않는다. */
 enum class GestureMotion { TAP, HOLD, UP, DOWN, LEFT, RIGHT }

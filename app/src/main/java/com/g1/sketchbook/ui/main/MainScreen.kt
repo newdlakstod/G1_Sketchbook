@@ -12,16 +12,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +27,10 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,33 +70,34 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.g1.sketchbook.data.SessionStore
+import com.g1.sketchbook.readmode.ReadingPane
 import com.g1.sketchbook.sketchbook.Catalog
 import com.g1.sketchbook.sketchbook.DefaultSketchbookCoverColor
+import com.g1.sketchbook.sketchbook.HomeCoverShape
 import com.g1.sketchbook.sketchbook.Sketchbook
 import com.g1.sketchbook.sketchbook.SketchbookCover
-import com.g1.sketchbook.sketchbook.HomeCoverShape
 import com.g1.sketchbook.sketchbook.SketchbookCoverShape
 import com.g1.sketchbook.sketchbook.SketchbookRepository
 import com.g1.sketchbook.sketchbook.decodeCoverBitmap
-import com.g1.sketchbook.readmode.ReadingPane
 import com.g1.sketchbook.ui.LocalBookOpening
 import com.g1.sketchbook.ui.OpenedBook
 import com.g1.sketchbook.ui.bounceClick
@@ -116,6 +118,8 @@ fun MainScreen(
     /** Bumped by RootViewModel after each successful background sync — the tabs that cache a list
      *  behind a local `refresh` counter re-read from disk when this changes. */
     syncGeneration: Int = 0,
+    /** 마지막 동기화가 안 된 까닭(잘 됐으면 null)과 다시 하기. 설정 탭에 보여 준다. */
+    syncProblem: String? = null, syncing: Boolean = false, onSync: () -> Unit = {},
     onTab: (Int) -> Unit,
     onTheme: (ThemeMode) -> Unit,
     onSignOut: () -> Unit,
@@ -160,8 +164,9 @@ fun MainScreen(
                 onOpenDay = onOpenCalendarDay,
                 onOpenCalendar = onOpenCalendar,
                 previewMarkedDates = previewDiaryDates,
+                syncGeneration = syncGeneration,
             )
-            else -> SettingsTab(nickname, avatarVersion, theme, onTheme, onSignOut, onRename, onSetAvatarImage)
+            else -> SettingsTab(nickname, avatarVersion, theme, onTheme, onSignOut, onRename, onSetAvatarImage, syncProblem, syncing, onSync)
         }
     }
     MainTabLayout(tab, onTab) { content() }
@@ -382,6 +387,11 @@ private fun CoverListPanel(
     }
 }
 
+/** 태블릿 홈에서 가운데 노트의 높이(dp). 너비는 화면의 절반까지, 높이는 그림자와 기울기가 잘리지 않을 만큼 남긴다.
+ *  휴대폰 크기보다 작아지지는 않는다. */
+internal fun tabletCoverHeight(areaWidth: Float, areaHeight: Float): Float =
+    minOf(areaWidth * 0.5f / Dimens.Home.coverRatio, areaHeight - 72f).coerceAtLeast(Dimens.Home.carouselCenterH.value)
+
 /** 표지를 옆으로 넘기는 입체 책장 — 가운데 책은 정면을 보고, 옆 책은 비스듬히 돌아 뒤로 물러난다.
  *  가운데 표지를 누르면 [onOpen](책, 표지 자리, 표지색, 표지 사진)으로 열고, 옆 표지를 누르면 가운데로 온다.
  *  길게 누르면 수정 창. 아래 제목은 항상 가운데 책 하나만 설명한다. */
@@ -406,13 +416,16 @@ private fun HomeCarousel(
         }
     }
     val centeredBook = books.getOrNull(centeredIndex)
-    val w = Dimens.Home.carouselCenterW
-    val h = Dimens.Home.carouselCenterH
-    // 책 한 권의 자리 = 표지 너비의 86%. 옆 책은 돌아가고 작아져 좁아 보이므로 가운데 책과 겹치지 않고 거의 맞닿는다.
-    val slot = w * 0.86f
+    val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
 
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize()) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // 태블릿에서는 남는 자리에 맞춰 노트를 키운다. 휴대폰은 늘 같은 크기.
+            val h = if (tablet) tabletCoverHeight(maxWidth.value, maxHeight.value).dp else Dimens.Home.carouselCenterH
+            val w = h * Dimens.Home.coverRatio
+            // 책 한 권의 자리 = 표지 너비의 86%. 옆 책은 돌아가고 작아져 좁아 보이므로 가운데 책과 겹치지 않고 거의 맞닿는다.
+            val slot = w * 0.86f
+            val thumbPx = with(LocalDensity.current) { w.roundToPx() }.coerceAtLeast(400)
             // 표지가 자기 칸보다 넓다. 화면 밖 칸의 책도 미리 그려져 있어야 갑자기 나타나지 않으므로
             // 목록 자체를 화면보다 양쪽으로 한 칸씩 넓게 둔다.
             val rowWidth = maxWidth + slot * 2
@@ -420,7 +433,7 @@ private fun HomeCarousel(
                 state = listState,
                 flingBehavior = snapFling,
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.requiredWidth(rowWidth).wrapContentHeight().align(Alignment.TopCenter),
+                modifier = Modifier.requiredWidth(rowWidth).wrapContentHeight().align(if (tablet) Alignment.Center else Alignment.TopCenter),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = (rowWidth - slot) / 2),
             ) {
                 itemsIndexed(books, key = { _, b -> b.id }) { index, book ->
@@ -435,8 +448,8 @@ private fun HomeCarousel(
                     // 없으면 기본색을 보여준다(목록탭 CoverCard와 동일). coverVersion을 키에 넣어야 같은 id라도
                     // 표지 사진이 바뀌면 다시 읽어온다.
                     var cover by remember(book.id) { mutableStateOf<ImageBitmap?>(null) }
-                    LaunchedEffect(book.id, book.coverVersion, repo) {
-                        cover = withContext(Dispatchers.IO) { repo?.loadCoverThumb(book.id)?.asImageBitmap() }
+                    LaunchedEffect(book.id, book.coverVersion, repo, thumbPx) {
+                        cover = withContext(Dispatchers.IO) { repo?.loadCoverThumb(book.id, thumbPx)?.asImageBitmap() }
                     }
                     // 표지가 사진이면 책을 펼칠 때 보이는 안쪽 색은 검정으로 고정 — book.coverColor에는 사진 적용 전 색이 남아 있다.
                     val stackColor = if (cover != null) Color.Black else (book.coverColor?.let { Color(it) } ?: DefaultSketchbookCoverColor)
@@ -455,7 +468,7 @@ private fun HomeCarousel(
                                 scaleX = size
                                 scaleY = size
                                 rotationY = -38f * near
-                                cameraDistance = 12.5f * density
+                                cameraDistance = 12.5f * density * (h / Dimens.Home.carouselCenterH)   // 커져도 기울기가 같아 보이게
                                 alpha = (3.5f - far).coerceIn(0f, 1f)
                                 compositingStrategy = CompositingStrategy.ModulateAlpha
                             }
@@ -530,7 +543,8 @@ private fun HomeCarousel(
 
 @Composable
 private fun SettingsTab(nickname: String, avatarVersion: Int, theme: ThemeMode, onTheme: (ThemeMode) -> Unit,
-                        onSignOut: () -> Unit, onRename: (String) -> Unit, onSetAvatarImage: (Bitmap) -> Unit) {
+                        onSignOut: () -> Unit, onRename: (String) -> Unit, onSetAvatarImage: (Bitmap) -> Unit,
+                        syncProblem: String?, syncing: Boolean, onSync: () -> Unit) {
     var confirmSignOut by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -589,6 +603,17 @@ private fun SettingsTab(nickname: String, avatarVersion: Int, theme: ThemeMode, 
                     Text("계정 이미지를 눌러 갤러리에서 선택", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = { editing = true }) { Icon(Icons.Filled.Edit, "별명 수정") }
+            }
+            // 동기화가 안 됐을 때만 까닭과 함께 보인다.
+            if (syncProblem != null) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(Modifier.padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("계정 동기화를 마치지 못했어요", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                        Text(syncProblem, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = onSync, enabled = !syncing) { Text(if (syncing) "맞추는 중" else "다시 시도") }
+                }
             }
         }
         Spacer(Modifier.height(18.dp))

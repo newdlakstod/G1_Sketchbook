@@ -154,7 +154,8 @@ fun SharedBookScreen(
     // 색상/굵기/투명도는 SessionStore에 저장(개인 스케치북과 동일한 키)해 앱을 다시 켜도, 개인·공유
     // 화면을 오가도 이어서 쓸 수 있게 한다.
     val session = remember { com.g1.sketchbook.data.SessionStore(context) }
-    var brush by remember { mutableStateOf(BrushType.PEN) }
+    var brush by remember { mutableStateOf(session.lastBrush) }
+    LaunchedEffect(brush) { session.lastBrush = brush }
     var color by remember { mutableLongStateOf(session.brushColor) }
     var erasing by remember { mutableStateOf(false) }
     var lassoActive by remember { mutableStateOf(false) }
@@ -313,6 +314,7 @@ fun SharedBookScreen(
         v.connectGestures(hud, session::gesture, brush, erasing, sizeDp, opacity, { setSize(it) }, { setOpacity(it) }) { action ->
             when (action) {
                 com.g1.sketchbook.brush.GestureAction.EYEDROP -> eyedropArmed = true
+                com.g1.sketchbook.brush.GestureAction.ERASER -> { erasing = !erasing; if (erasing) { lassoActive = false; fillActive = false } }
                 com.g1.sketchbook.brush.GestureAction.TOGGLE_TOOLBARS -> toolbarCollapsed = !toolbarCollapsed
                 com.g1.sketchbook.brush.GestureAction.PAGE_NEXT -> deck.turn(1)
                 com.g1.sketchbook.brush.GestureAction.PAGE_PREV -> deck.turn(-1)
@@ -474,7 +476,8 @@ fun SharedBookScreen(
                     if (!collapsed && horizontal) it.fillMaxWidth() else it
                 }
                 .offset { IntOffset(dragPx.x.roundToInt(), dragPx.y.roundToInt()) }
-            com.g1.sketchbook.brush.GestureOverlay(hud, brush, androidx.compose.ui.graphics.Color(color), erasing, sizeDp, opacity, { s -> view?.onScreen(s) ?: s }) {
+            com.g1.sketchbook.brush.GestureOverlay(hud, brush, androidx.compose.ui.graphics.Color(color), erasing, sizeDp, opacity, { s -> view?.onScreen(s) ?: s },
+                top = belowBar(toolbarDock, fullscreen), onEraser = { erasing = true; lassoActive = false; fillActive = false }) {
                 brush = it; erasing = false; lassoActive = false; fillActive = false
             }
             BrushControls(
@@ -540,16 +543,9 @@ fun SharedBookScreen(
     }
     if (inviteOpen) InviteDialog(book.name, code, onDismiss = { inviteOpen = false })
     if (showDownloadSheet) {
-        fun saveImage(bmp: Bitmap?, name: String) {
-            showDownloadSheet = false
-            if (bmp != null) com.g1.sketchbook.ui.saveAndAnnounce(context, savedPhotos, bmp, name)
-            else android.widget.Toast.makeText(context, "저장 실패", android.widget.Toast.LENGTH_SHORT).show()
-        }
         com.g1.sketchbook.sketchbook.SketchbookDownloadSheet(
-            loadPlain = { view?.exportBitmap() }, loadTransparent = { view?.exportContent() },
+            "sketchbook_${book.id}_p${page}", loadPlain = { view?.exportBitmap() }, loadTransparent = { view?.exportContent() },
             onDismiss = { showDownloadSheet = false },
-            onPlain = { saveImage(view?.exportBitmap(), "sketchbook_${book.id}_p${page}") },
-            onTransparent = { saveImage(view?.exportContent(), "sketchbook_${book.id}_p${page}_transparent") },
         )
     }
     if (pagesOpen) {

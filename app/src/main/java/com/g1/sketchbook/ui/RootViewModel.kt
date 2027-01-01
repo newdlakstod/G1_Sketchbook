@@ -8,14 +8,17 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.g1.sketchbook.SketchApp
 import com.g1.sketchbook.backup.reconcileBackup
-import com.g1.sketchbook.backup.syncSettingsUp
+import com.g1.sketchbook.backup.syncProblem
+import com.g1.sketchbook.backup.syncSettingsUpIfChanged
 import com.g1.sketchbook.ui.theme.ThemeMode
 import com.google.firebase.auth.FirebaseUser
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -43,6 +46,9 @@ data class RootState(
      *  know when to re-read from disk (reconcileBackup writes files directly, bypassing
      *  Compose's normal recomposition triggers). */
     val syncGeneration: Int = 0,
+    /** 마지막 동기화가 안 된 까닭. 잘 됐으면 null. */
+    val syncProblem: String? = null,
+    val syncing: Boolean = false,
 )
 
 /** Top-level app state for Phase 1: auth, nickname onboarding, theme, and bottom-tab selection. */
@@ -97,24 +103,32 @@ class RootViewModel(app: Application) : AndroidViewModel(app) {
         val appContext = context.applicationContext
         if (syncing?.isActive == true && syncingUid == uid) return   // 앞의 동기화가 아직 돌고 있다
         syncingUid = uid
+        _state.update { it.copy(syncing = true) }
         syncing = viewModelScope.launch(Dispatchers.IO) {
-            runCatching { reconcileBackup(appContext, uid, graph.backupRepository) }
-                .onSuccess {
-                    // reconcileSettings writes straight into SessionStore, which RootState was only
-                    // seeded from once (at construction) — re-publish it, then let the tabs know
-                    // there is new data on disk to re-read.
-                    withContext(Dispatchers.Main) {
-                        // 동기화가 끝나기 전에 로그아웃했거나 계정을 바꿨으면 화면에 반영하지 않는다.
-                        if (_state.value.uid == uid) _state.value = _state.value.copy(
-                            needsNickname = _state.value.needsNickname && graph.sessionStore.nickname.isNullOrBlank(),
-                            theme = graph.sessionStore.themeMode.toThemeMode(),
-                            nickname = graph.sessionStore.nickname,
-                            avatarVersion = _state.value.avatarVersion + 1,
-                            syncGeneration = _state.value.syncGeneration + 1,
-                        )
-                    }
+            val problem = try {
+                reconcileBackup(appContext, uid, graph.backupRepository)
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.w("RootViewModel", "syncNow failed", e)
+                syncProblem(e)
+            }
+            // 중간에 막혔어도 그때까지 받은 것은 화면에 보여 준다. reconcileSettings는 SessionStore에 바로 쓰므로
+            // 상태에도 다시 옮기고, 탭들이 새 파일을 읽게 한다.
+            withContext(Dispatchers.Main) {
+                // 동기화가 끝나기 전에 로그아웃했거나 계정을 바꿨으면 화면에 반영하지 않는다.
+                _state.update {
+                    if (it.uid != uid) it else it.copy(
+                        needsNickname = it.needsNickname && graph.sessionStore.nickname.isNullOrBlank(),
+                        theme = graph.sessionStore.themeMode.toThemeMode(),
+                        nickname = graph.sessionStore.nickname,
+                        avatarVersion = it.avatarVersion + 1,
+                        syncGeneration = it.syncGeneration + 1,
+                        syncProblem = problem, syncing = false,
+                    )
                 }
-                .onFailure { e -> Log.w("RootViewModel", "syncNow failed", e) }
+            }
         }
     }
 
@@ -126,9 +140,9 @@ class RootViewModel(app: Application) : AndroidViewModel(app) {
         val uid = _state.value.uid ?: return
         val session = graph.sessionStore
         // 이 계정이 이 기기에서 아직 한 번도 동기화되지 않았으면 올리지 않는다 — 방금 로그인한 계정의
-        // 빈 기본 설정이 클라우드의 진짜 설정을 덮어쓰게 된다. 첫 동기화가 끝나면 0이 아니게 된다.
-        if (session.settingsSyncedAt == 0L) return
-        viewModelScope.launch(Dispatchers.IO) { syncSettingsUp(session, graph.backupRepository, uid) }
+        // 빈 기본 설정이 클라우드의 진짜 설정을 덮어쓰게 된다.
+        if (session.settingsSyncedMark == null) return
+        viewModelScope.launch(Dispatchers.IO) { syncSettingsUpIfChanged(session, graph.backupRepository, uid) }
     }
 
     fun saveNickname(name: String) {
@@ -140,7 +154,7 @@ class RootViewModel(app: Application) : AndroidViewModel(app) {
 
     fun signOut() {
         graph.authClient.signOut()
-        _state.value = _state.value.copy(user = null, needsNickname = false, uid = null)
+        _state.value = _state.value.copy(user = null, needsNickname = false, uid = null, syncProblem = null, syncing = false)
     }
 
     fun selectTab(i: Int) { _state.value = _state.value.copy(tab = i) }

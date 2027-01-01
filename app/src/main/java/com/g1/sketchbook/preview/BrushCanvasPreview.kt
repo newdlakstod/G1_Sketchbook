@@ -159,6 +159,7 @@ private fun BrushCanvasPreview() {
                         { if (erasing) eraserOpacity = it else opacity = it }) { action ->
                         when (action) {
                             GestureAction.EYEDROP -> eyedropArmed = true
+                            GestureAction.ERASER -> { erasing = !erasing; if (erasing) { lassoActive = false; fillActive = false } }
                             GestureAction.TOGGLE_TOOLBARS -> collapsed = !collapsed
                             else -> {}
                         }
@@ -177,7 +178,8 @@ private fun BrushCanvasPreview() {
                     if (!barCollapsed && horizontal) it.fillMaxWidth() else it
                 }
                 .offset { IntOffset(barDragPx.x.roundToInt(), barDragPx.y.roundToInt()) }
-            GestureOverlay(hud, brush, Color(color), erasing, sizeDp, effectiveOpacity, { s -> view?.onScreen(s) ?: s }) {
+            GestureOverlay(hud, brush, Color(color), erasing, sizeDp, effectiveOpacity, { s -> view?.onScreen(s) ?: s },
+                top = com.g1.sketchbook.share.belowBar(dock, fullscreen), onEraser = { erasing = true; lassoActive = false; fillActive = false }) {
                 brush = it; erasing = false; lassoActive = false; fillActive = false
             }
             BrushControls(
@@ -238,13 +240,11 @@ private fun BrushCanvasPreview() {
             MockReadModeOverlay(onClose = { readModeOpen = false })
         }
         if (showDownloadSheet) {
-            // 실제 저장 창(SketchbookScreens.kt)을 그대로 재사용 — onPlain/onTransparent는
-            // 실제 저장 대신 그냥 닫기만 한다(로컬 저장소 안 건드리는 미리보기 규칙).
+            // 실제 저장 창(SketchbookScreens.kt)을 그대로 재사용 — 저장은 하지 않고 닫기만 한다.
             com.g1.sketchbook.sketchbook.SketchbookDownloadSheet(
-                loadPlain = { view?.exportBitmap() }, loadTransparent = { view?.exportContent() },
+                "preview", loadPlain = { view?.exportBitmap() }, loadTransparent = { view?.exportContent() },
                 onDismiss = { showDownloadSheet = false },
-                onPlain = { showDownloadSheet = false },
-                onTransparent = { showDownloadSheet = false },
+                previewMode = true,
             )
         }
     }

@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.g1.sketchbook.ui.theme.DaymoryTeal
@@ -108,10 +109,11 @@ internal fun Modifier.watchPen(view: () -> BrushView?) = pointerInput(Unit) {
     }
 }
 
-/** 제스처를 쓰는 동안만 잠깐 나타나는 굵기·투명도 표시와 붓 캐러셀. */
+/** 제스처를 쓰는 동안만 잠깐 나타나는 굵기·투명도 표시와 붓 캐러셀. [top]은 버튼바를 피한 캐러셀의 위쪽 자리. */
 @Composable
 internal fun GestureOverlay(
-    hud: GestureHud, brush: BrushType, ink: Color, erasing: Boolean, size: Float, opacity: Float, dotPx: (Float) -> Float, onBrush: (BrushType) -> Unit,
+    hud: GestureHud, brush: BrushType, ink: Color, erasing: Boolean, size: Float, opacity: Float, dotPx: (Float) -> Float, top: Dp,
+    onEraser: () -> Unit, onBrush: (BrushType) -> Unit,
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         var shown by remember { mutableStateOf(GestureAction.SIZE) }
@@ -119,8 +121,8 @@ internal fun GestureOverlay(
         AnimatedVisibility(hud.adjusting != null, enter = fadeIn(), exit = fadeOut()) {
             AdjustBubble(shown, if (erasing) Color.White else ink, size, if (erasing) EraserSizeRange else brushSizeRange(brush), opacity, dotPx)
         }
-        AnimatedVisibility(hud.brushesOpen, Modifier.align(Alignment.BottomCenter), enter = fadeIn() + slideInVertically { it / 4 }, exit = fadeOut() + slideOutVertically { it / 4 }) {
-            BrushCarousel(brush, ink, onBrush) { hud.brushesOpen = false }
+        AnimatedVisibility(hud.brushesOpen, enter = fadeIn() + slideInVertically { -it / 8 }, exit = fadeOut() + slideOutVertically { -it / 8 }) {
+            BrushCarousel(brush, erasing, ink, top, onBrush, onEraser) { hud.brushesOpen = false }
         }
     }
 }
@@ -147,18 +149,19 @@ private fun AdjustBubble(action: GestureAction, ink: Color, size: Float, range: 
     }
 }
 
-/** 옆으로 넘기며 붓을 고르는 캐러셀. 가운데 온 붓이 바로 선택되고, 가운데나 바깥을 누르면 닫힌다. */
+/** 옆으로 넘기며 붓과 지우개를 고르는 캐러셀. 맨 끝이 지우개다. 가운데 온 것이 바로 선택되고, 가운데나 바깥을 누르면 닫힌다. */
 @Composable
-private fun BrushCarousel(current: BrushType, ink: Color, onBrush: (BrushType) -> Unit, onClose: () -> Unit) {
-    val pager = rememberPagerState(BrushArt.indexOfFirst { it.first == current }.coerceAtLeast(0)) { BrushArt.size }
+private fun BrushCarousel(current: BrushType, erasing: Boolean, ink: Color, top: Dp, onBrush: (BrushType) -> Unit, onEraser: () -> Unit, onClose: () -> Unit) {
+    val now = if (erasing) BrushArt.size else BrushArt.indexOfFirst { it.first == current }.coerceAtLeast(0)
+    val pager = rememberPagerState(now) { BrushArt.size + 1 }
     val scope = rememberCoroutineScope()
-    val pick by rememberUpdatedState(onBrush)
+    val pick by rememberUpdatedState { i: Int -> if (i == BrushArt.size) onEraser() else onBrush(BrushArt[i].first) }
     BackHandler(onBack = onClose)
-    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.drop(1).collect { pick(BrushArt[it].first) } }
-    Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = "닫기", onClick = onClose), contentAlignment = Alignment.BottomCenter) {
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.drop(1).collect { pick(it) } }
+    Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = "닫기", onClick = onClose), contentAlignment = Alignment.TopCenter) {
         Surface(
             // 판의 빈 곳을 눌러도 닫히지 않게 한다.
-            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 40.dp).widthIn(max = 440.dp).fillMaxWidth()
+            Modifier.padding(start = 16.dp, end = 16.dp, top = top).widthIn(max = 440.dp).fillMaxWidth()
                 .clickable(remember { MutableInteractionSource() }, null) {},
             shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp,
         ) {
@@ -169,12 +172,12 @@ private fun BrushCarousel(current: BrushType, ink: Color, onBrush: (BrushType) -
                     pager, Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = (maxWidth - item) / 2), pageSize = PageSize.Fixed(item),
                     beyondViewportPageCount = 2, flingBehavior = PagerDefaults.flingBehavior(pager, PagerSnapDistance.atMost(4)),
                 ) { i ->
-                    val (type, art) = BrushArt[i]
+                    val art = BrushArt.getOrNull(i)?.second ?: EraserArt
                     val parts = remember(art) { art.paths() }
                     Box(
                         Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, role = Role.Button) {
-                            if (i == pager.currentPage) { onBrush(type); onClose() } else scope.launch { pager.animateScrollToPage(i) }
-                        }.semantics { contentDescription = art.name; selected = type == current },
+                            if (i == pager.currentPage) { pick(i); onClose() } else scope.launch { pager.animateScrollToPage(i) }
+                        }.semantics { contentDescription = art.name; selected = i == now },
                         contentAlignment = Alignment.Center,
                     ) {
                         Canvas(Modifier.width(48.dp).height(120.dp).graphicsLayer {
