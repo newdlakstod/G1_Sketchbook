@@ -38,6 +38,8 @@ internal class TipLook(
     val bleed: Float = 0f,
     /** 종이 결을 따라 물감이 알갱이로 앉는 정도. */
     val speckle: Float = 0f,
+    /** 얼룩 하나의 크기(화면 px). 0이면 선 굵기에 맞춘다. */
+    val cloud: Float = 0f,
 ) {
     companion object {
         val Pen = TipLook(body = 1f)
@@ -91,7 +93,7 @@ internal class TipStroke(
     private val patient = if (look.bleed > 0f) 0.2f else 0.12f
     // 번짐 무늬의 한 얼룩(64px)을 선 굵기에 맞춘다.
     private val wobScale = min(1.6f, 64f / max(8f, r * 1.3f))
-    private val mottleScale = min(1f, 64f / max(56f, r * 1.7f))
+    private val mottleScale = if (look.cloud > 0f) 64f / (look.cloud * grainPx) else min(1f, 64f / max(56f, r * 1.7f))
     private val grainScale = 1f / max(1f, grainPx * 0.6f)
     private val shift = seed and 255
     private val plain = look.mottle == 0f && look.press == 0f && look.speckle == 0f
@@ -252,7 +254,12 @@ internal class TipStroke(
                 touched = true
                 if (plain) { buf[out + x] = solid[v]; continue }
                 var alpha = strength[v]
-                if (look.mottle > 0f) alpha *= 1f + (flow[mottleRow + (((x + shift) * mottleScale).toInt() and 255)] - 0.5f) * look.mottle * 2f
+                if (look.mottle > 0f) {
+                    var n = flow[mottleRow + (((x + shift) * mottleScale).toInt() and 255)]
+                    // 잔 얼룩은 같은 무늬가 금방 되풀이되므로, 크기가 다른 것을 돌려서 겹친다.
+                    if (look.cloud > 0f) n = (n + flow[(((x - y + 4096) * mottleScale * 0.43f).toInt() and 255) * 256 + (((x + y) * mottleScale * 0.43f).toInt() and 255)]) * 0.5f
+                    alpha *= 1f + (n - 0.5f) * look.mottle * 2f
+                }
                 if (look.speckle > 0f) alpha *= 1f + (0.5f - grain[grainRow + ((x * grainScale).toInt() and 255)]) * look.speckle * 2f
                 if (look.press > 0f) {
                     val k = (hold[v] - grain[grainRow + ((x * grainScale).toInt() and 255)]) / look.soft + 0.5f
