@@ -28,7 +28,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-enum class BrushType { PEN, PENCIL, CRAYON, WATER, GOUACHE, OIL }
+enum class BrushType { PEN, PENCIL, CRAYON, WATER, WATER_DRY, GOUACHE, OIL }
 
 /** Action a gesture can trigger — mapped per-gesture in Settings, off (NONE) by default. */
 enum class GestureAction { NONE, UNDO, REDO, EYEDROP, TOGGLE_TOOLBARS }
@@ -1024,7 +1024,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         c.drawColor(0, PorterDuff.Mode.CLEAR); c.drawBitmap(b, 0f, 0f, null)
         compositeP.alpha = (inkAlpha() * 255).toInt()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            compositeP.blendMode = if (brush == BrushType.WATER) BlendMode.MULTIPLY else BlendMode.SRC_OVER
+            compositeP.blendMode = if (brush == BrushType.WATER || brush == BrushType.WATER_DRY) BlendMode.MULTIPLY else BlendMode.SRC_OVER
         }
         c.drawBitmap(sb, 0f, 0f, compositeP)
     }
@@ -1099,12 +1099,14 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
             // 볼펜과 연필은 빠르게 그을수록 가늘어진다. speed는 캔버스 px/ms.
             brush == BrushType.PEN -> liveStroke?.lineTo(x1, y1, 1 - minOf(0.65f, speed * 0.2f))
             brush == BrushType.PENCIL -> liveStroke?.lineTo(x1, y1, 1 - minOf(0.45f, speed * 0.06f))
+            // 수채화는 붓끝이 들리듯 조금만 가늘어진다.
+            brush == BrushType.WATER || brush == BrushType.WATER_DRY -> liveStroke?.lineTo(x1, y1, 1 - minOf(0.4f, speed * 0.08f))
             else -> liveStroke?.lineTo(x1, y1)
         }
     }
 
     private fun scaleFor(): Float = when (brush) {
-        BrushType.PEN -> 1f; BrushType.PENCIL -> 1f; BrushType.CRAYON -> 2f; BrushType.WATER -> 6f
+        BrushType.PEN -> 1f; BrushType.PENCIL -> 1f; BrushType.CRAYON -> 2f; BrushType.WATER -> 6f; BrushType.WATER_DRY -> 6f
         BrushType.GOUACHE -> 2f; BrushType.OIL -> 2f
     }
     private val EraserScale = 2f

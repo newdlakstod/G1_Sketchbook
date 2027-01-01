@@ -23,7 +23,7 @@ class TipStrokeTest {
     private class P(val x: Float, val y: Float, val w: Float = 1f)
 
     private val navy = 0xFF1E2D4C.toInt()
-    private val looks = listOf(TipLook.Pen, TipLook.Pencil, TipLook.Crayon, TipLook.Water)
+    private val looks = listOf(TipLook.Pen, TipLook.Pencil, TipLook.Crayon, TipLook.Wet, TipLook.Damp)
 
     private fun Board.draw(look: TipLook, width: Float, pts: List<P>, color: Int = navy, grain: Float = 2f, seed: Int = 3, painted: (Int, Int, Int, Int) -> Unit = { _, _, _, _ -> }) {
         val s = TipStroke(look, width, color, seed, grain, cover, this, painted)
@@ -56,15 +56,15 @@ class TipStrokeTest {
         val b = Board(200, 120)
         val hit = BooleanArray(b.px.size)
         b.draw(look, 50f, (0..40).map { P(-60f + it * 8f, 20f + it * 2.4f) }) { l, t, r, bt -> for (y in t until bt) for (x in l until r) hit[y * 200 + x] = true }
-        b.px.indices.forEach { if (b.px[it] != 0) assertTrue(hit[it]) }
+        b.px.indices.forEach { if (b.px[it] != 0 || b.cover[it] != 0.toByte()) assertTrue(hit[it]) }
     }
 
     @Test
     fun pencilAndCrayonShowThePaperWhileWaterCoversIt() {
-        fun share(look: TipLook) = Board(400, 120).run { draw(look, 60f, line(40, 360, 60f)); (60..340).flatMap { x -> (50..70).map { alpha(x, it) } }.let { a -> a.count { it > 60 } / a.size.toFloat() } }
+        fun share(look: TipLook, floor: Int = 60) = Board(400, 120).run { draw(look, 60f, line(40, 360, 60f)); (60..340).flatMap { x -> (50..70).map { alpha(x, it) } }.let { a -> a.count { it > floor } / a.size.toFloat() } }
         assertTrue(share(TipLook.Pencil) in 0.5f..0.97f, "${share(TipLook.Pencil)}")
         assertTrue(share(TipLook.Crayon) in 0.5f..0.97f, "${share(TipLook.Crayon)}")
-        assertEquals(1f, share(TipLook.Water))
+        assertEquals(1f, share(TipLook.Wet, 25)); assertEquals(1f, share(TipLook.Damp, 50))
     }
 
     /** `TIP_SHEET` 폴더에 지금 붓을 그린다. 눈으로 확인할 때만 쓴다. */
@@ -100,9 +100,9 @@ class TipStrokeTest {
             out.position(54); paper.forEach { out.putInt(it) }
             File(dir, name).writeBytes(out.array())
         }
-        sheet("tips-now.bmp", listOf(Row(TipLook.Pen, listOf(4f, 10f, 24f)), Row(TipLook.Pencil, listOf(6f, 16f, 46f)), Row(TipLook.Crayon, listOf(12f, 26f, 60f)), Row(TipLook.Water, listOf(18f, 44f, 84f), multiply = true)))
+        sheet("tips-now.bmp", listOf(Row(TipLook.Pen, listOf(4f, 10f, 24f)), Row(TipLook.Pencil, listOf(6f, 16f, 46f)), Row(TipLook.Crayon, listOf(12f, 26f, 60f)), Row(TipLook.Wet, listOf(18f, 44f, 84f), multiply = true), Row(TipLook.Damp, listOf(18f, 44f, 84f), multiply = true)))
         PaintNoise.prepare()
-        listOf("pen 30" to (TipLook.Pen to 30f), "pencil 60" to (TipLook.Pencil to 60f), "crayon 120" to (TipLook.Crayon to 120f), "water 60" to (TipLook.Water to 60f), "water 570" to (TipLook.Water to 570f)).forEach { (n, l) ->
+        listOf("pen 30" to (TipLook.Pen to 30f), "pencil 60" to (TipLook.Pencil to 60f), "crayon 120" to (TipLook.Crayon to 120f), "wet 60" to (TipLook.Wet to 60f), "wet 200" to (TipLook.Wet to 200f), "wet 570" to (TipLook.Wet to 570f), "damp 200" to (TipLook.Damp to 200f)).forEach { (n, l) ->
             val b = Board(1654, 2339); var ms = 0L; var c = 0
             repeat(6) { k -> b.cover.fill(0); val t = System.nanoTime(); b.draw(l.first, l.second, (0..150).map { P(300f + it * 7f, 1100f + 300f * sin(it / 20f)) }); if (k > 2) { ms += System.nanoTime() - t; c += 150 } }
             println("SPEED $n: ${"%.3f".format(ms / 1e6 / c)} ms/touch")

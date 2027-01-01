@@ -20,4 +20,15 @@ class BrushRollTest {
             }
         }
     }
+
+    @Test
+    fun paintStaysInsideItsWellAndEveryWellLooksDifferent() {
+        val fills = (0 until 21).map(::paintFill)
+        assertEquals(21, fills.toSet().size)
+        fills.forEach { d ->
+            val n = Regex("-?[0-9.]+").findAll(d).map { it.value.toFloat() }.toList()
+            n.chunked(2).forEach { (x, y) -> assertTrue(x in 2f..46f && y in 1.5f..62f, "$x,$y in $d") }
+        }
+        System.getenv("PALETTE_DUMP")?.let { java.io.File(it).writeText(fills.joinToString("\n")) }
+    }
 }

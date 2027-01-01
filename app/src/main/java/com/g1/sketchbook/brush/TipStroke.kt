@@ -32,18 +32,28 @@ internal class TipLook(
     val floor: Float = 0f,
     /** 굵은 종이 결을 쓸지. */
     val coarse: Boolean = false,
+    /** 가장자리가 종이 결을 따라 끊기는 깊이(화면 px). */
+    val ragged: Float = 0f,
+    /** 번지는 너비가 자리마다 다른 정도. 어떤 곳은 또렷하고 어떤 곳은 넓게 번진다. */
+    val bleed: Float = 0f,
+    /** 종이 결을 따라 물감이 알갱이로 앉는 정도. */
+    val speckle: Float = 0f,
 ) {
     companion object {
         val Pen = TipLook(body = 1f)
         val Pencil = TipLook(body = 0.84f, band = 0.9f, press = 0.66f, lift = 0.42f, soft = 0.50f)
         val Crayon = TipLook(body = 0.95f, band = 0.5f, press = 0.74f, lift = 0.50f, soft = 0.24f, wobble = 0.12f, coarse = true)
-        val Water = TipLook(body = 0.50f, band = 0.16f, rim = 0.20f, mottle = 0.26f, wobble = 0.22f)
+        /** 물이 많은 수채화: 옅고, 가장자리가 종이로 번지고, 군데군데 물감이 고인다. */
+        val Wet = TipLook(body = 0.40f, band = 0.34f, rim = 0.10f, feather = true, mottle = 0.48f, wobble = 0.42f, ragged = 1.6f, bleed = 0.85f, speckle = 0.06f)
+        /** 물이 적은 수채화: 진하고, 가장자리가 종이 결을 따라 또렷하게 끊기고, 결 사이에 물감이 앉는다. */
+        val Damp = TipLook(body = 0.64f, band = 0.07f, rim = 0.20f, mottle = 0.26f, wobble = 0.16f, ragged = 3.2f, speckle = 0.11f)
 
         fun of(brush: BrushType): TipLook? = when (brush) {
             BrushType.PEN -> Pen
             BrushType.PENCIL -> Pencil
             BrushType.CRAYON -> Crayon
-            BrushType.WATER -> Water
+            BrushType.WATER -> Wet
+            BrushType.WATER_DRY -> Damp
             BrushType.GOUACHE, BrushType.OIL -> null
         }
     }
@@ -59,6 +69,7 @@ internal interface LiveStroke {
 
 /**
  * 둥근 촉으로 긋는 선 하나. 픽셀마다 "가장자리에서 얼마나 안쪽인지"의 최댓값만 [cover]에 남기고 그 값으로 진하기를 정한다.
+ * 번짐 무늬는 깊이가 더 깊어진 픽셀에서만 계산한다.
  * 그래서 같은 자리를 여러 구간이 지나가도 이음매나 겹친 자국이 생기지 않고, 이미 다 찬 픽셀은 건너뛰어 가볍다.
  * 종이 결은 캔버스에 고정돼 있어 여러 번 칠하면 같은 결이 점점 진해진다.
  *
@@ -72,11 +83,18 @@ internal class TipStroke(
     private val rgb = color and 0xFFFFFF
     private val bandPx = max(1.5f, r * look.band)
     private val wob = look.wobble * r
-    private val wobScale = min(1f, 51f / max(6f, r * 0.7f))
-    private val mottleScale = min(1f, 51f / max(40f, r * 1.2f))
+    private val rag = min(look.ragged * grainPx, r * 0.5f)
+    private val ragScale = 1f / max(1f, grainPx * 0.9f)
+    private val spread = wob + rag
+    /** [cover]의 0~255가 나타내는 깊이(px). 가장 바깥으로 번진 자리부터 무늬와 상관없이 꽉 차는 자리까지다. */
+    private val span = spread + bandPx * (1f + look.bleed)
+    private val patient = if (look.bleed > 0f) 0.2f else 0.12f
+    // 번짐 무늬의 한 얼룩(64px)을 선 굵기에 맞춘다.
+    private val wobScale = min(1.6f, 64f / max(8f, r * 1.3f))
+    private val mottleScale = min(1f, 64f / max(56f, r * 1.7f))
     private val grainScale = 1f / max(1f, grainPx * 0.6f)
     private val shift = seed and 255
-    private val plain = look.mottle == 0f && look.press == 0f
+    private val plain = look.mottle == 0f && look.press == 0f && look.speckle == 0f
 
     // 안쪽 깊이(0~255)마다 미리 계산해 둔 진하기와, 그 깊이에서 물감이 묻는 종이 결의 높이.
     private val strength = FloatArray(256)
@@ -115,7 +133,7 @@ internal class TipStroke(
 
     override fun lineTo(x: Float, y: Float, width: Float) {
         // 아주 짧은 움직임은 모아서 한 번에 그린다.
-        if (hypot(x - px, y - py) < max(1f, r * 0.12f)) return
+        if (hypot(x - px, y - py) < max(1f, r * patient)) return
         if (!moved) { pw = width; midW = width }
         val mx = (px + x) / 2f
         val my = (py + y) / 2f
@@ -159,7 +177,7 @@ internal class TipStroke(
     }
 
     private inline fun paint(x0: Float, y0: Float, x1: Float, y1: Float, draw: () -> Unit) {
-        val pad = r + wob / 2f + 1.5f
+        val pad = r + spread / 2f + 1.5f
         left = max(0, floor(min(x0, x1) - pad).toInt())
         top = max(0, floor(min(y0, y1) - pad).toInt())
         right = min(board.width, ceil(max(x0, x1) + pad).toInt() + 1)
@@ -182,10 +200,11 @@ internal class TipStroke(
         val dy = by - ay
         val lengthSq = dx * dx + dy * dy
         val perLength = if (lengthSq > 1e-6f) 1f / lengthSq else 0f
-        val reach = max(ra, rb) + wob / 2f + 0.5f
+        val reach = max(ra, rb) + spread / 2f + 0.5f
         val slab = reach * sqrt(lengthSq)
         val grain = if (look.coarse) PaintNoise.coarseTooth else PaintNoise.fineTooth
-        val blotch = PaintNoise.blotch
+        val flow = PaintNoise.bleed
+        val ragTooth = PaintNoise.coarseTooth
         val w = right - left
         for (y in top until bottom) {
             val oy = y - ay
@@ -200,8 +219,10 @@ internal class TipStroke(
             }
             val row = y * board.width
             val out = (y - top) * w - left
-            val wobRow = (((y + shift) * wobScale).toInt() and 255) * 256
+            val wobY = (y + shift) * wobScale
+            val bandRow = ((wobY + 90f).toInt() and 255) * 256
             val mottleRow = (((y + shift) * mottleScale).toInt() and 255) * 256
+            val ragRow = ((y * ragScale).toInt() and 255) * 256
             val grainRow = ((y * grainScale).toInt() and 255) * 256
             for (x in from..to) {
                 val old = cover[row + x].toInt() and 0xFF
@@ -212,17 +233,27 @@ internal class TipStroke(
                 val ex = ox - dx * t
                 val ey = oy - dy * t
                 val distSq = ex * ex + ey * ey
-                var rr = ra + (rb - ra) * t + 0.5f
-                if (wob > 0f) rr += (blotch[wobRow + (((x + shift) * wobScale).toInt() and 255)] - 0.5f) * wob
-                if (rr <= 0f || distSq >= rr * rr) continue
-                val deep = rr - bandPx
-                val v = if (deep > 0f && distSq <= deep * deep) 255 else min(255, ((rr - sqrt(distSq)) / bandPx * 255f).toInt())
-                if (v <= old) continue
-                cover[row + x] = v.toByte()
+                val rr = ra + (rb - ra) * t + 0.5f + spread / 2f
+                if (distSq >= rr * rr) continue
+                val full = rr - span
+                val depth = if (full > 0f && distSq <= full * full) 255 else min(255, ((rr - sqrt(distSq)) / span * 255f).toInt())
+                if (depth <= old) continue
+                cover[row + x] = depth.toByte()
+                touched = true      // 색이 안 묻어도 [cover]를 적었으면 알려야 다음 선 전에 지워진다
+                var v = depth
+                if (spread > 0f && depth < 255) {
+                    var inside = depth * span / 255f - spread / 2f
+                    inside += (smooth(flow, (x + shift) * wobScale, wobY) - 0.5f) * wob + (ragTooth[ragRow + ((x * ragScale).toInt() and 255)] - 0.5f) * rag
+                    if (inside <= 0f) continue
+                    val band = if (look.bleed == 0f) bandPx
+                    else max(1.5f, bandPx * (1f + (flow[bandRow + (((x + shift) * wobScale + 40f).toInt() and 255)] - 0.5f) * 2f * look.bleed))
+                    v = min(255, (inside / band * 255f).toInt())
+                }
                 touched = true
                 if (plain) { buf[out + x] = solid[v]; continue }
                 var alpha = strength[v]
-                if (look.mottle > 0f) alpha *= 1f + (blotch[mottleRow + (((x + shift) * mottleScale).toInt() and 255)] - 0.5f) * look.mottle * 2f
+                if (look.mottle > 0f) alpha *= 1f + (flow[mottleRow + (((x + shift) * mottleScale).toInt() and 255)] - 0.5f) * look.mottle * 2f
+                if (look.speckle > 0f) alpha *= 1f + (0.5f - grain[grainRow + ((x * grainScale).toInt() and 255)]) * look.speckle * 2f
                 if (look.press > 0f) {
                     val k = (hold[v] - grain[grainRow + ((x * grainScale).toInt() and 255)]) / look.soft + 0.5f
                     alpha *= if (k >= 1f) 1f else if (k <= 0f) look.floor else look.floor + (1f - look.floor) * k * k * (3f - 2f * k)
@@ -230,5 +261,16 @@ internal class TipStroke(
                 buf[out + x] = ((alpha.coerceIn(0f, 1f) * 255f + 0.5f).toInt() shl 24) or rgb
             }
         }
+    }
+
+    /** 256칸 무늬를 칸 사이까지 부드럽게 읽는다. 그냥 읽으면 굵은 붓의 가장자리가 계단처럼 보인다. */
+    private fun smooth(tile: FloatArray, x: Float, y: Float): Float {
+        val xi = x.toInt(); val yi = y.toInt()
+        val u = x - xi; val v = y - yi
+        val x0 = xi and 255; val x1 = xi + 1 and 255
+        val a = (yi and 255) * 256; val b = (yi + 1 and 255) * 256
+        val top = tile[a + x0] + (tile[a + x1] - tile[a + x0]) * u
+        val low = tile[b + x0] + (tile[b + x1] - tile[b + x0]) * u
+        return top + (low - top) * v
     }
 }

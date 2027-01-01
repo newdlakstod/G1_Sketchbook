@@ -375,3 +375,6 @@ val IconGridViewLine: ImageVector by lazy {
 
 /** 큰 화면과 작은 창 맞바꾸기 — "arrows-exchange". */
 val IconSwapLine: ImageVector by lazy { lineIcon("SwapLine", "M7 10h14l-4 -4", "M17 14h-14l4 4") }
+
+/** 물감 튜브. 팔레트에 어떤 색을 짜 둘지 고르는 버튼. */
+val IconPaintTubeLine: ImageVector by lazy { lineIcon("PaintTubeLine", "M5 2.5h14", "M6.5 2.5L8.3 13.5h7.4L17.5 2.5", "M10 13.5v3.5h4v-3.5", "M12 20v1.5") }

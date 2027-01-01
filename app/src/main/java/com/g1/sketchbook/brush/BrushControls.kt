@@ -300,19 +300,20 @@ internal fun pageTop(free: Float, bar: Float): Float = when {
 private val FavoriteSwatchSize = 24.dp
 private const val FavoriteGridRows = 3
 
-/** [favorites]를 카드 폭에 맞는 칸 수 × [FavoriteGridRows]줄로 배치 — 칸 하나하나의 생김새/동작은
+/** [favorites]를 [PaletteColumns]칸 × [FavoriteGridRows]줄로 배치 — 칸 하나하나의 생김새/동작은
  *  호출부가 [cell]로 그린다(선택만 하는 미리보기용과, 다시 탭하면 편집 팝업이 뜨는 관리용이 서로
  *  다르게 그려야 해서 여기서는 배치만 책임진다). */
 @Composable
-private fun FavoritesGrid(favorites: List<Long>, modifier: Modifier = Modifier, cell: @Composable (index: Int, color: Long) -> Unit) {
+private fun FavoritesGrid(favorites: List<Long>, modifier: Modifier = Modifier, cell: @Composable (index: Int, color: Long, width: Dp) -> Unit) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val columns = (maxWidth / WellWidth.dp).toInt().coerceAtLeast(1)
+        val columns = PaletteColumns
+        val width = maxWidth / columns
         Column {
             for (row in 0 until FavoriteGridRows) {
                 Row {
                     for (col in 0 until columns) {
                         val i = row * columns + col
-                        cell(i, favorites.getOrElse(i) { BrushPalette[i % BrushPalette.size] })
+                        cell(i, favorites.getOrElse(i) { BrushPalette[i % BrushPalette.size] }, width)
                     }
                 }
             }
@@ -965,6 +966,7 @@ private fun currentToolIcon(brush: BrushType, erasing: Boolean): Int = when {
     brush == BrushType.PENCIL -> R.drawable.brush_pencil
     brush == BrushType.CRAYON -> R.drawable.brush_crayon
     brush == BrushType.GOUACHE -> R.drawable.brush_gouache
+    brush == BrushType.WATER_DRY -> R.drawable.brush_water_dry
     brush == BrushType.OIL -> R.drawable.brush_oil
     else -> R.drawable.brush_water
 }
@@ -1082,7 +1084,7 @@ internal fun brushSizeRange(brush: BrushType): ClosedFloatingPointRange<Float> =
     BrushType.PEN -> Dimens.Brush.penMinWidth..Dimens.Brush.penMaxWidth
     BrushType.PENCIL -> Dimens.Brush.pencilMinWidth..Dimens.Brush.pencilMaxWidth
     BrushType.CRAYON -> Dimens.Brush.crayonMinWidth..Dimens.Brush.crayonMaxWidth
-    BrushType.WATER -> Dimens.Brush.waterMinWidth..Dimens.Brush.waterMaxWidth
+    BrushType.WATER, BrushType.WATER_DRY -> Dimens.Brush.waterMinWidth..Dimens.Brush.waterMaxWidth
     BrushType.GOUACHE -> Dimens.Brush.gouacheMinWidth..Dimens.Brush.gouacheMaxWidth
     BrushType.OIL -> Dimens.Brush.oilMinWidth..Dimens.Brush.oilMaxWidth
 }
@@ -1483,14 +1485,14 @@ internal fun FavoritesGridPopup(
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp)) {
             Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("팔레트", style = MaterialTheme.typography.labelLarge)
-                if (onManage != null) IconBtn(Icons.Filled.Tune, "라이브러리 관리", tint = PaletteInk, onClick = onManage)
+                if (onManage != null) IconBtn(IconPaintTubeLine, "라이브러리 관리", tint = PaletteInk, onClick = onManage)
             }
             if (palette.isEmpty()) {
                 Text(if (onManage != null) "선택된 라이브러리가 없어요 — \"관리\"에서 최대 3개를 골라주세요." else "켜 둔 팔레트가 없어요", style = MaterialTheme.typography.bodySmall)
             } else {
-                FavoritesGrid(palette) { i, c ->
+                FavoritesGrid(palette) { i, c, width ->
                     PaintWell(Color(c), i, selected = !erasing && c == color,
-                        Modifier.size(WellWidth.dp, WellHeight.dp).clickable(onClickLabel = "팔레트 색상 ${i + 1}") { onColor(c) })
+                        Modifier.size(width, WellHeight.dp).clickable(onClickLabel = "팔레트 색상 ${i + 1}") { onColor(c) })
                 }
             }
         }

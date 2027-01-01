@@ -393,11 +393,25 @@ internal object PaintNoise {
     val fineTooth: FloatArray by lazy { tooth(0.9f, 71) }
     val coarseTooth: FloatArray by lazy { tooth(1.5f, 72) }
 
-    fun prepare() { grain; blotch; fineTooth; coarseTooth }
+    /** 물이 번지고 고이는 무늬. 큰 얼룩 위에 잔 얼룩이 얹혀 있고, 값이 0~1에 고르게 퍼져 있다. */
+    val bleed: FloatArray by lazy {
+        // 번진 무늬를 4배로 늘려 큰 얼룩을 만든다.
+        val wide = tooth(4.2f, 31, repeat = 64)
+        val mid = tooth(1.7f, 32, repeat = 64)
+        fun big(a: FloatArray, x: Int, y: Int): Float {
+            val x0 = x shr 2; val y0 = y shr 2
+            val u = (x and 3) / 4f; val v = (y and 3) / 4f
+            fun at(i: Int, j: Int) = a[(j and 63) * 256 + (i and 63)]
+            return (at(x0, y0) * (1 - u) + at(x0 + 1, y0) * u) * (1 - v) + (at(x0, y0 + 1) * (1 - u) + at(x0 + 1, y0 + 1) * u) * v
+        }
+        even(tile { x, y -> big(wide, x, y) * 0.52f + big(mid, x, y) * 0.28f + coarseTooth[y * 256 + x] * 0.06f })
+    }
+
+    fun prepare() { grain; blotch; fineTooth; coarseTooth; bleed }
 
     /** 점 무늬를 둥글게 번지게 한 뒤 순위로 고르게 편다. 격자에 맞춘 무늬는 경계를 자르면 네모나게 보인다. */
-    private fun tooth(spread: Float, seed: Int): FloatArray {
-        var a = tile { x, y -> hash(x, y, seed) }
+    private fun tooth(spread: Float, seed: Int, repeat: Int = 256): FloatArray {
+        var a = tile { x, y -> hash(x % repeat, y % repeat, seed) }
         val reach = ceil(spread * 3f).toInt()
         val weight = FloatArray(reach * 2 + 1) { val d = (it - reach) / spread; exp(-d * d / 2f) }
         for (dir in 0..1) {
@@ -408,6 +422,10 @@ internal object PaintNoise {
                 sum
             }
         }
+        return even(a)
+    }
+
+    private fun even(a: FloatArray): FloatArray {
         val sorted = a.copyOf().apply { sort() }
         return FloatArray(a.size) { sorted.binarySearch(a[it]).coerceAtLeast(0) / (a.size - 1f) }
     }
