@@ -92,7 +92,7 @@ private fun BrushCanvasPreview() {
     var locked by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(true) }
     var collapsed by remember { mutableStateOf(false) }
-    // 고른 붓·지우개를 한 번 더 누르면 열리는 굵기/불투명도 슬라이더. 그리기 시작하면 닫힌다.
+    // 고른 붓·지우개를 한 번 더 누르면 열리는 붓 종류 창. 그리기 시작하면 닫힌다.
     var brushPanelOpen by remember { mutableStateOf(false) }
     var dock by remember { mutableStateOf(ToolbarDock.TOP) }
     var dragPx by remember { mutableStateOf(Offset.Zero) }

@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -370,10 +371,12 @@ fun BrushControls(
     /** 버튼바가 지금 어느 가장자리에 붙어있는지 — 좌/우면 세로로 눕고(내부 배치·스크롤 방향 전환),
      *  팝업(브러시 패널·색상휠·즐겨찾기 편집)도 화면 밖으로 안 나가는 쪽으로 열린다. */
     dock: ToolbarDock = ToolbarDock.TOP,
-    /** 선택된 붓·지우개를 한 번 더 누르면 열리는 굵기/불투명도 세로 슬라이더와 붓 종류 창. 그리기 시작하면
-     *  닫아야 하므로 호출부가 상태를 갖고 [BrushView.onTouchDown]에서 끈다. */
+    /** 선택된 붓·지우개를 한 번 더 누르면 열리는 붓 종류(지우개는 경계 블러) 창. 그리기 시작하면 닫아야 하므로
+     *  호출부가 상태를 갖고 [BrushView.onTouchDown]에서 끈다. */
     panelOpen: Boolean = false,
     onPanelOpen: (Boolean) -> Unit = {},
+    /** 굵기/불투명도 막대를 가운데 대신 아래쪽 절반에 둔다 — 위쪽에 친구 그림창이 있는 공유 화면용. */
+    slidersLow: Boolean = false,
     /** 버튼바 맨 끝에 들어가는 화면별 버튼(쪽 번호, [ScreenControls] 등). */
     trailing: @Composable () -> Unit = {},
     modifier: Modifier = Modifier.fillMaxWidth(),
@@ -397,7 +400,6 @@ fun BrushControls(
         ToolbarDock.LEFT -> SideAnchor(gap, toRight = true)
         ToolbarDock.RIGHT -> SideAnchor(gap, toRight = false)
     }
-    val sideMargin = with(LocalDensity.current) { 10.dp.roundToPx() }
     // 붓 종류·지우개·색 창 전용 앵커 — 화면 가장자리에서 최소 20dp는 띄워서 뜨게 한다.
     val panelAnchor: PopupPositionProvider = when (dock) {
         ToolbarDock.BOTTOM -> AboveAnchor(gap, screenEdgeMargin)
@@ -484,16 +486,6 @@ fun BrushControls(
                 if (erasing && !collapsed) BlurPanel(eraserBlur, onEraserBlur, onClear = { confirmClear = true })
                 else MiniBrushPopup(brush, erasing, onPick = onBrush,
                     onEraser = if (collapsed) { { if (!erasing) onToggleErase() } } else null)
-            }
-            val atEnd = dock == ToolbarDock.LEFT
-            val panelHeight = if (containerHeightPx <= 0f) SliderPanelHeight
-            else (with(density) { containerHeightPx.toDp() } - 128.dp).coerceIn(160.dp, SliderPanelHeight)
-            Popup(remember(sideMargin, atEnd) { ScreenSideAnchor(sideMargin, atEnd) }, null, stay) {
-                BrushSliderPanel(
-                    sizeDp, sizeRange, opacity,
-                    tint = if (erasing) MaterialTheme.colorScheme.onSurfaceVariant else Color(color),
-                    onSize = onSize, onOpacity = onOpacity, height = panelHeight, bubbleFirst = atEnd,
-                )
             }
         }
     }
@@ -600,6 +592,29 @@ fun BrushControls(
         trailing()
     }
 
+    // 굵기/불투명도 막대는 붓이나 지우개를 쥐고 있는 동안 늘 떠 있다. 버튼바를 접으면 화면을 비우려는 것이라 함께 숨는다.
+    // 팝업이 아니라 버튼바와 같은 바탕에 놓아야 저장 창이나 메뉴를 가리지 않는다.
+    if (toolSelected && !eyedropArmed && (!collapsed || panelOpen)) {
+        val full = if (containerHeightPx <= 0f) SliderPanelHeight + SliderBarRoom * 2 else with(density) { containerHeightPx.toDp() }
+        // 낮은 가로 화면에서는 아래쪽 절반도 친구 그림창과 겹치므로 반대편에 둔다.
+        val atEnd = dock == ToolbarDock.LEFT || (slidersLow && full < 600.dp && dock != ToolbarDock.RIGHT)
+        val room = if (slidersLow) full / 2 - 16.dp - (if (dock == ToolbarDock.BOTTOM) SliderBarRoom else 0.dp) else full - SliderBarRoom * 2
+        Box(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)
+                .padding(start = 6.dp, end = 6.dp, bottom = if (!slidersLow) 0.dp else if (dock == ToolbarDock.BOTTOM) SliderBarRoom else 16.dp),
+            contentAlignment = when {
+                slidersLow -> if (atEnd) Alignment.BottomEnd else Alignment.BottomStart
+                else -> if (atEnd) Alignment.CenterEnd else Alignment.CenterStart
+            },
+        ) {
+            BrushSliderPanel(
+                sizeDp, sizeRange, opacity,
+                tint = if (erasing) MaterialTheme.colorScheme.onSurfaceVariant else Color(color),
+                onSize = onSize, onOpacity = onOpacity, height = room.coerceIn(150.dp, SliderPanelHeight), bubbleFirst = atEnd,
+            )
+        }
+    }
+
     val toolbarPadding = PaddingValues(start = 10.dp, end = 10.dp, top = if (dock == ToolbarDock.TOP) 8.dp else 10.dp, bottom = 10.dp)
     Box(modifier, contentAlignment = Alignment.Center) {
         Surface(
@@ -636,16 +651,9 @@ fun BrushControls(
     }
 }
 
-private val SliderPanelHeight = 340.dp
-
-/** 버튼바와 상관없이 화면 왼쪽(또는 오른쪽) 가장자리 가운데에 띄운다. */
-private class ScreenSideAnchor(private val marginPx: Int, private val atEnd: Boolean) : PopupPositionProvider {
-    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) =
-        IntOffset(
-            if (atEnd) windowSize.width - popupContentSize.width - marginPx else marginPx,
-            ((windowSize.height - popupContentSize.height) / 2).coerceAtLeast(0),
-        )
-}
+private val SliderPanelHeight = 300.dp
+/** 막대가 버튼바와 겹치지 않게 비워 두는 높이. */
+private val SliderBarRoom = 76.dp
 
 /** 세로 슬라이더 두 개 — 위는 굵기(위로 갈수록 굵어지는 모양), 아래는 불투명도(위로 갈수록 진해지는 색).
  *  움직이는 동안에만 옆에 지금 굵기와 진하기를 점으로 보여 준다. */
@@ -679,8 +687,10 @@ private fun BrushSliderPanel(
     }
     Row(Modifier.height(height)) {
         if (bubbleFirst) bubble()
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp, tonalElevation = 3.dp) {
-            Column(Modifier.width(44.dp).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // 늘 떠 있으므로 가늘고 살짝 비치게, 그림자 대신 얇은 테두리로 그린다.
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))) {
+            Column(Modifier.width(38.dp).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 VerticalSlider(sizeFraction, "굵기", { onSize(sizeRange.start + it * (sizeRange.endInclusive - sizeRange.start)) },
                     { active = if (it) 0 else -1 }, Modifier.weight(1f)) { top, bottom, thumbY ->
                     val wedge = Path().apply {
