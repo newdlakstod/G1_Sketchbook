@@ -196,7 +196,7 @@ private fun AdjustBubble(action: GestureAction, ink: Color, size: Float, range: 
     }
 }
 
-/** 가운데 점이 지금 색을, 아래 막대가 그 색이 바뀌는 범위와 지금 자리를 보여 준다. */
+/** 가운데 점이 지금 색을, 아래 막대가 그 색이 바뀌는 범위와 지금 자리를 보여 준다. 손을 미는 방향과 같게 명도는 왼쪽이 밝다. */
 @Composable
 private fun TintBubble(action: GestureAction, tint: Hsv) {
     val saturation = action == GestureAction.SATURATION
@@ -217,8 +217,9 @@ private fun TintBubble(action: GestureAction, tint: Hsv) {
                 val bar = 8.dp.toPx()
                 val r = this.size.height / 2f
                 val ends = listOf(Color(tint.with(action, 0f).toColor()), Color(tint.with(action, 1f).toColor()))
+                    .let { if (saturation) it else it.reversed() }
                 drawRoundRect(Brush.horizontalGradient(ends), Offset(0f, r - bar / 2f), Size(this.size.width, bar), CornerRadius(bar / 2f))
-                val at = Offset(r + (this.size.width - 2 * r) * fraction, r)
+                val at = Offset(r + (this.size.width - 2 * r) * (if (saturation) fraction else 1f - fraction), r)
                 drawCircle(Color.White, r, at)
                 drawCircle(Color(tint.toColor()), r - 2.dp.toPx(), at)
                 drawCircle(Color.Black.copy(alpha = 0.25f), r - 0.5.dp.toPx(), at, style = Stroke(1.dp.toPx()))

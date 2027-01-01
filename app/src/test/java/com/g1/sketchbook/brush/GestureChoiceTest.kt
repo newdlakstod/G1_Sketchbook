@@ -17,6 +17,15 @@ class GestureChoiceTest {
     }
 
     @Test
+    fun brightnessGrowsToTheLeftAndTheRestToTheRight() {
+        for (a in GestureAction.entries.filter { it.adjusts }) {
+            val right = a.pull(10f, 0f)
+            if (a == GestureAction.BRIGHTNESS) assertTrue(right < 0f) else assertTrue(right > 0f)
+            assertTrue(a.pull(0f, -10f) > 0f)   // 위로 밀면 모두 커진다
+        }
+    }
+
+    @Test
     fun colorsSurviveTheRoundTrip() {
         for (c in listOf(0xFF1E2D4CL, 0xFFFF0000L, 0xFF00FF00L, 0xFF0000FFL, 0xFFE3B7B7L, 0xFFFF00FFL, 0xFF808080L, 0xFF000000L, 0xFFFFFFFFL))
             assertEquals(c, hsvOf(c).toColor())

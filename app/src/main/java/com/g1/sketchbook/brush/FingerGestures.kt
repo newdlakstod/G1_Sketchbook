@@ -24,6 +24,9 @@ fun defaultGesture(fingers: Int, motion: GestureMotion): GestureAction = when {
 val GestureAction.adjusts: Boolean
     get() = this == GestureAction.SIZE || this == GestureAction.OPACITY || this == GestureAction.SATURATION || this == GestureAction.BRIGHTNESS
 
+/** 손가락이 [dx], [dy](아래가 +)만큼 움직였을 때 값이 커지는 정도. 위쪽과 오른쪽이 +이고, 명도만 왼쪽이 밝은 쪽이다. */
+fun GestureAction.pull(dx: Float, dy: Float): Float = (if (this == GestureAction.BRIGHTNESS) -dx else dx) - dy
+
 /** 움직인 만큼 바뀌는 기능은 한 번 터치에 연결할 수 없다. */
 fun GestureAction.fits(motion: GestureMotion) = motion != GestureMotion.TAP || !adjusts
 
