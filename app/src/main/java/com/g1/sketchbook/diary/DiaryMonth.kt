@@ -245,17 +245,15 @@ private fun DayCell(
             .clip(CellShape).background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         if (thumb != null) Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        Text(
+        // 그림이 있는 날은 그림만 보인다.
+        if (!hasPicture) Text(
             "$day", fontSize = if (large) 15.sp else 12.sp, lineHeight = if (large) 18.sp else 14.sp,
-            fontWeight = if (hasPicture || today) FontWeight.Bold else FontWeight.Normal,
+            fontWeight = if (today) FontWeight.Bold else FontWeight.Normal,
             color = when {
-                thumb != null -> Color(0xFF25292A)
                 today -> MaterialTheme.colorScheme.primary
                 else -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (future) 0.38f else 1f)
             },
-            modifier = Modifier.padding(4.dp)
-                .let { if (thumb != null) it.background(Color(0xFFFFFDF9), RoundedCornerShape(4.dp)) else it }
-                .padding(horizontal = 3.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
         )
     }
 }
