@@ -12,7 +12,6 @@ import com.g1.sketchbook.data.turnMark
 import com.g1.sketchbook.data.upright
 import com.g1.sketchbook.data.writeWhole
 import java.io.File
-import java.io.FileOutputStream
 import kotlin.random.Random
 
 /** A canvas size option. Paper sizes are millimetres; device sizes are pixels. */
@@ -176,7 +175,8 @@ class SketchbookRepository(context: Context, uid: String? = null) {
     }
 
     /** [bmp]는 모든 레이어를 합친 그림이라 레이어를 모르는 화면(목록, 읽기모드, 표지)은 이것만 읽는다. [layers]가 null이면 레이어가 없는
-     *  쪽이 되어, 전에 저장한 레이어별 그림은 지운다(다른 기기에서 고친 그림을 받아 온 때도 그렇다). */
+     *  쪽이 되어, 전에 저장한 레이어별 그림은 지운다(다른 기기에서 고친 그림을 받아 온 때도 그렇다).
+     *  저장 공간이 모자라면 [java.io.IOException]을 던진다. */
     fun savePage(id: String, index: Int, bmp: Bitmap, turn: Int?, layers: PageLayers? = null) {
         if (layers != null) layerFiles(id, index).save(layers)
         writeWhole(pageFile(id, index)) { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out).also { out.write(turnMark(turn)) } }
@@ -242,7 +242,7 @@ class SketchbookRepository(context: Context, uid: String? = null) {
 
     /** [bmp]는 미리 표지 비율로 크롭된 상태로 들어온다(호출부의 `cropToCoverAspect` 참고). */
     fun saveCover(id: String, bmp: Bitmap) {
-        FileOutputStream(coverFile(id)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        writeWhole(coverFile(id)) { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         bumpCoverVersion(id)
     }
 

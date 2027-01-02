@@ -224,7 +224,7 @@ private fun BrushCanvasPreview() {
             // 미리보기는 저장소를 읽지 않으므로 그림 없는 빈 쪽으로 보인다.
             com.g1.sketchbook.sketchbook.PageStrip(
                 pagesOpen, currentPage, MAX_PAGES, thumb = { null }, stamp = { 0L },
-                onSelect = { currentPage = it }, onReorder = { order -> currentPage = order.indexOf(currentPage) },
+                onSelect = { currentPage = it }, onReorder = { order -> currentPage = order.indexOf(currentPage); true },
                 onDismiss = { pagesOpen = false }, modifier = Modifier.align(Alignment.BottomCenter),
                 lift = if (dock == ToolbarDock.BOTTOM) com.g1.sketchbook.brush.TopBarSpace else 0.dp,
             )

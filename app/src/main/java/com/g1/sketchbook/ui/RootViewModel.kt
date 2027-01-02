@@ -185,7 +185,12 @@ class RootViewModel(app: Application) : AndroidViewModel(app) {
     fun setAvatarImage(bmp: Bitmap) {
         val session = graph.sessionStore
         viewModelScope.launch(Dispatchers.IO) {
-            session.saveAvatarImage(bmp)
+            try { session.saveAvatarImage(bmp) } catch (_: java.io.IOException) {
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(getApplication(), com.g1.sketchbook.sketchbook.SaveFailedText, android.widget.Toast.LENGTH_LONG).show()
+                }
+                return@launch
+            }
             withContext(Dispatchers.Main) {
                 _state.value = _state.value.copy(avatarVersion = _state.value.avatarVersion + 1)
                 flushSettings()

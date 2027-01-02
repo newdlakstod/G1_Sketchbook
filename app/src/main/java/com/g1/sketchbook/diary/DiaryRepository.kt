@@ -188,9 +188,8 @@ class DiaryRepository(context: Context, uid: String? = null) {
         return thumb
     }
 
-    fun save(date: String, bmp: Bitmap, turn: Int?) {
-        writePng(file(date), bmp, turn)
-    }
+    /** 저장했으면 true. */
+    fun save(date: String, bmp: Bitmap, turn: Int?): Boolean = writePng(file(date), bmp, turn)
 
     /** [bmp]는 레이어를 합친 그림이라 레이어를 모르는 화면은 이것만 읽는다. [layers]가 null이면 레이어가 없는 일기가 되어, 전에
      *  저장한 레이어별 그림은 지운다. 모두 저장했으면 true. */

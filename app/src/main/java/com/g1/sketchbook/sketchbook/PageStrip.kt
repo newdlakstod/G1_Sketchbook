@@ -102,7 +102,8 @@ internal fun PageStrip(
     thumb: (Int) -> Bitmap?, stamp: (Int) -> Long,
     onSelect: (Int) -> Unit,
     /** 새 순서 [newOrder]의 각 자리에는 그 자리로 올 예전 쪽 번호가 들어 있다. 부르는 즉시 파일 순서와 [currentPage]가 바뀌어야 한다. */
-    onReorder: (newOrder: List<Int>) -> Unit,
+    /** 순서를 바꾸지 못했으면 false. 그러면 필름도 전의 순서로 돌아간다. */
+    onReorder: (newOrder: List<Int>) -> Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     /** 버튼바가 아래에 붙어 있으면 그만큼 띄운다. */
@@ -151,7 +152,7 @@ private class Held {
 }
 
 @Composable
-private fun Film(currentPage: Int, pageCount: Int, thumb: (Int) -> Bitmap?, stamp: (Int) -> Long, onSelect: (Int) -> Unit, onReorder: (List<Int>) -> Unit) {
+private fun Film(currentPage: Int, pageCount: Int, thumb: (Int) -> Bitmap?, stamp: (Int) -> Long, onSelect: (Int) -> Unit, onReorder: (List<Int>) -> Boolean) {
     // 그림마다 변하지 않는 번호를 붙인다. saved는 파일의 순서, order는 끄는 동안 보이는 순서.
     var saved by remember(pageCount) { mutableStateOf((0 until pageCount).toList()) }
     var order by remember(pageCount) { mutableStateOf(saved) }
@@ -182,8 +183,7 @@ private fun Film(currentPage: Int, pageCount: Int, thumb: (Int) -> Bitmap?, stam
     }
     fun commit() {
         val moves = pageMoves(saved, order)
-        saved = order
-        if (moves != moves.indices.toList()) onReorder(moves)
+        if (moves == moves.indices.toList() || onReorder(moves)) saved = order else order = saved
     }
     fun drop() {
         val id = held.id

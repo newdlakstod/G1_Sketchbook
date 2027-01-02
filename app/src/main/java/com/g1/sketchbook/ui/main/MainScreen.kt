@@ -265,7 +265,10 @@ private fun HomeTab(
             onSave = { name, newCover, removeCover, newColor ->
                 repo?.let { r ->
                     com.g1.sketchbook.sketchbook.renameSynced(scope, r, backup, myUid, current.id, name)
-                    if (newCover != null) com.g1.sketchbook.sketchbook.saveCoverSynced(scope, r, backup, myUid, current.id, newCover)
+                    if (newCover != null) {
+                        if (!com.g1.sketchbook.sketchbook.saveCoverSynced(scope, r, backup, myUid, current.id, newCover))
+                            android.widget.Toast.makeText(context, com.g1.sketchbook.sketchbook.SaveFailedText, android.widget.Toast.LENGTH_LONG).show()
+                    }
                     else if (removeCover) com.g1.sketchbook.sketchbook.removeCoverSynced(scope, r, backup, myUid, current.id)
                     com.g1.sketchbook.sketchbook.setCoverColorSynced(scope, r, backup, myUid, current.id, newColor)
                 }

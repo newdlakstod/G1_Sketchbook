@@ -196,7 +196,9 @@ private suspend fun reconcileDiary(repo: DiaryRepository, backup: BackupReposito
                     backup.decodeImage(remoteDay.image)?.let { composite ->
                         val turn = backup.imageTurn(remoteDay.image)
                         val content = remoteDay.contentBase64?.let { backup.decodeImage(it) }
-                        repo.save(date, composite, turn); repo.setUpdatedAt(date, remoteDay.updatedAt)
+                        // 쓰지 못했는데 시각만 찍으면 옛 그림이 최신인 줄 알고 다시 받지 않는다.
+                        if (!repo.save(date, composite, turn)) throw IOException("diary not saved: $date")
+                        repo.setUpdatedAt(date, remoteDay.updatedAt)
                         if (content != null) repo.saveContent(date, content, turn, remoteDay.layers)
                         else if (shouldDropStaleDiaryContent(remoteHasContent = false, isLockedPastDate = locked)) repo.removeContent(date)
                     }

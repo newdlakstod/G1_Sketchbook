@@ -247,7 +247,9 @@ fun SketchbookTab(
         onToggleFav = { repo?.let { r -> toggleFavSynced(scope, r, backup, myUid, it.id) }; refresh++ },
         onEditBook = { book, name, newCover, removeCover, newColor ->
             repo?.let { r -> renameSynced(scope, r, backup, myUid, book.id, name) }
-            if (newCover != null) repo?.let { r -> saveCoverSynced(scope, r, backup, myUid, book.id, newCover) }
+            if (newCover != null) repo?.let { r ->
+                if (!saveCoverSynced(scope, r, backup, myUid, book.id, newCover)) Toast.makeText(context, SaveFailedText, Toast.LENGTH_LONG).show()
+            }
             else if (removeCover) repo?.let { r -> removeCoverSynced(scope, r, backup, myUid, book.id) }
             repo?.let { r -> setCoverColorSynced(scope, r, backup, myUid, book.id, newColor) }
             refresh++
@@ -776,7 +778,7 @@ fun SketchbookCanvasScreen(
         })
     }
     val page = deck.page
-    androidx.lifecycle.compose.LifecycleStartEffect(deck) { onStopOrDispose { deck.onStop() } }
+    androidx.lifecycle.compose.LifecycleStartEffect(deck) { deck.retry(); onStopOrDispose { deck.onStop() } }
     LaunchedEffect(page) { repo.setLastPage(book.id, page) }
     val pageCount = book.pageCount   // fixed at MAX_PAGES from creation — no add/remove anymore
     var layers by remember { mutableStateOf(emptyList<com.g1.sketchbook.data.LayerInfo>()) }
@@ -799,7 +801,16 @@ fun SketchbookCanvasScreen(
     com.g1.sketchbook.ui.ImmersiveModeEffect(hidden = fullscreen)
     // 저장을 기다리는 동안 또 눌러도 한 번만 나간다.
     val leaving = remember { java.util.concurrent.atomic.AtomicBoolean() }
-    val exit: () -> Unit = { if (!leaving.getAndSet(true)) { view?.drawEnabled = false; scope.launch { deck.finish(); onBack() } } }
+    var askLeave by remember { mutableStateOf(false) }
+    val exit: () -> Unit = {
+        if (!leaving.getAndSet(true)) {
+            view?.drawEnabled = false
+            scope.launch {
+                if (deck.finish()) onBack() else { leaving.set(false); view?.drawEnabled = true; askLeave = true }
+            }
+        }
+    }
+    SaveFailed(deck, askLeave, onStay = { askLeave = false; deck.retry() }, onLeave = { askLeave = false; onBack() })
     BackHandler { exit() }
     androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)

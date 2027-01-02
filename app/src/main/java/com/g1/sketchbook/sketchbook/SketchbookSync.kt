@@ -37,12 +37,14 @@ fun setCoverColorSynced(scope: CoroutineScope, repo: SketchbookRepository, backu
     pushMetaIfSignedIn(scope, repo, backup, uid, id)
 }
 
-fun saveCoverSynced(scope: CoroutineScope, repo: SketchbookRepository, backup: BackupRepository, uid: String, id: String, bmp: Bitmap) {
-    repo.saveCover(id, bmp)
+/** 저장 공간이 모자라 표지를 쓰지 못했으면 false. 전의 표지는 그대로 남는다. */
+fun saveCoverSynced(scope: CoroutineScope, repo: SketchbookRepository, backup: BackupRepository, uid: String, id: String, bmp: Bitmap): Boolean {
+    try { repo.saveCover(id, bmp) } catch (_: java.io.IOException) { return false }
     if (uid.isNotBlank()) scope.launch(Dispatchers.IO) {
         repo.get(id)?.let { backup.pushSketchbookMeta(uid, it) }
         repo.loadCover(id)?.let { backup.pushSketchbookCover(uid, id, it, repo.coverUpdatedAt(id)) }
     }
+    return true
 }
 
 fun removeCoverSynced(scope: CoroutineScope, repo: SketchbookRepository, backup: BackupRepository, uid: String, id: String) {

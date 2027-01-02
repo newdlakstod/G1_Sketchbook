@@ -11,7 +11,6 @@ import com.g1.sketchbook.brush.GestureMotion
 import com.g1.sketchbook.brush.defaultGesture
 import com.g1.sketchbook.ui.theme.Dimens
 import java.io.File
-import java.io.FileOutputStream
 
 /** Local persistence for user preferences that should survive app restarts. */
 class SessionStore(context: Context, uid: String? = null) {
@@ -34,7 +33,7 @@ class SessionStore(context: Context, uid: String? = null) {
     /** 계정 이미지(갤러리에서 선택) — 파일이 없으면(한 번도 선택 안 했으면) 기본 실루엣 아이콘을
      *  대신 보여준다(호출부 책임, 여기선 null만 반환). */
     fun saveAvatarImage(bmp: Bitmap) {
-        FileOutputStream(avatarFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        writeWhole(avatarFile) { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
     /** 계정 이미지가 바뀌면 달라지는 값. */
     val avatarVersion: Long get() = avatarFile.lastModified()

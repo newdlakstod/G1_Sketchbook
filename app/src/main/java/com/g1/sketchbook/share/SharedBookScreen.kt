@@ -195,7 +195,7 @@ fun SharedBookScreen(
             onLeave = { onPageLeave.value() }, onShown = { onPageShown.value() })
     }
     val page = deck.page
-    androidx.lifecycle.compose.LifecycleStartEffect(deck) { onStopOrDispose { deck.onStop() } }
+    androidx.lifecycle.compose.LifecycleStartEffect(deck) { deck.retry(); onStopOrDispose { deck.onStop() } }
     LaunchedEffect(page) { sbRepo.setLastPage(book.id, page) }
     val pageCount = book.pageCount   // fixed at MAX_PAGES from creation — no add/remove anymore
     var pagesOpen by remember { mutableStateOf(false) }
@@ -331,7 +331,17 @@ fun SharedBookScreen(
     com.g1.sketchbook.ui.ImmersiveModeEffect(hidden = fullscreen)
     // 저장을 기다리는 동안 또 눌러도 한 번만 나간다.
     val leaving = remember { java.util.concurrent.atomic.AtomicBoolean() }
-    val exit: () -> Unit = { if (!leaving.getAndSet(true)) { view?.drawEnabled = false; scope.launch { sender.now(); deck.finish(); onBack() } } }
+    var askLeave by remember { mutableStateOf(false) }
+    val exit: () -> Unit = {
+        if (!leaving.getAndSet(true)) {
+            view?.drawEnabled = false
+            scope.launch {
+                sender.now()
+                if (deck.finish()) onBack() else { leaving.set(false); view?.drawEnabled = true; askLeave = true }
+            }
+        }
+    }
+    com.g1.sketchbook.sketchbook.SaveFailed(deck, askLeave, onStay = { askLeave = false; deck.retry() }, onLeave = { askLeave = false; onBack() })
     BackHandler { exit() }
 
     // 뒤로가기 버튼·상단 헤더 바를 없애고 캔버스에 화면을 최대한 내줬다(2026-08-20) — 나가기는
@@ -547,8 +557,8 @@ fun SharedBookScreen(
             com.g1.sketchbook.sketchbook.PageStrip(
                 pagesOpen, page, pageCount, thumb = { sbRepo.loadPageThumb(book.id, it) }, stamp = { sbRepo.pageUpdatedAt(book.id, it) },
                 onSelect = { deck.go(it) },
-                onReorder = { order ->
-                    deck.reorder(order) { sbRepo.applyPageOrder(book.id, order) }
+                onReorder = onReorder@{ order ->
+                    if (!deck.reorder(order) { sbRepo.applyPageOrder(book.id, order) }) return@onReorder false
                     // 상대에게 보이는 순서도 같이 옮긴다. 옛 번호로 전송을 기다리던 그림은 무효로 하고, 지금
                     // 페이지는 아래 pushMine이 최신 그림으로 다시 올린다.
                     order.indices.forEach { snapshotWriter.ticket("$it") }
@@ -559,6 +569,7 @@ fun SharedBookScreen(
                         snapshotWriter.write("order", snapshotWriter.ticket("order")) { share.reorderSnapshots(code, myUid, moved, pageCount, deck.page) }
                     }
                     pushMine()
+                    true
                 },
                 onDismiss = { pagesOpen = false },
                 modifier = Modifier.align(Alignment.BottomCenter),

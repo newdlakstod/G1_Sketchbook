@@ -4,14 +4,17 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 
 private const val LAYER_TEXT = "layers.txt"
 
-/** 다 쓴 다음에 이름을 바꿔 끼운다. 저장하는 도중에 읽거나 앱이 꺼져도 반쯤 쓰인 그림이 남지 않는다. */
+/** 다 쓴 다음에 이름을 바꿔 끼운다. 저장하는 도중에 읽거나 앱이 꺼져도 반쯤 쓰인 그림이 남지 않는다.
+ *  저장 공간이 꽉 차는 등 끝까지 쓰지 못하면 [IOException]을 던지고 전의 파일은 그대로 둔다. */
 internal fun writeWhole(file: File, write: (FileOutputStream) -> Boolean) {
     val tmp = File.createTempFile("page_", ".tmp", file.parentFile)
     try {
-        if (FileOutputStream(tmp).use(write) && !tmp.renameTo(file)) tmp.copyTo(file, overwrite = true)
+        if (!FileOutputStream(tmp).use(write)) throw IOException("not written: ${file.name}")
+        if (!tmp.renameTo(file)) tmp.copyTo(file, overwrite = true)
     } finally { tmp.delete() }
 }
 
