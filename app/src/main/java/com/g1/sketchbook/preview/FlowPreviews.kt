@@ -38,7 +38,7 @@ private fun PictureCalendarLandscapePreview() = PreviewTheme { PictureCalendarSa
 @Composable
 private fun PictureCalendarSample() = DiaryMonthScreen(
     onBack = {}, day = "2026-08-12", onOpenDiary = {}, onOpenPoster = { _, _ -> },
-    previewMarkedDates = PreviewDiaryDates, previewPicture = remember { sampleDiarySketch() },
+    previewMarkedDates = PreviewDiaryDates, previewPicture = remember { sampleDiarySketch(paper = false) },
 )
 
 @Preview(name = "15Y Year calendar", showBackground = true, widthDp = PREVIEW_WIDTH, heightDp = PREVIEW_HEIGHT)
@@ -51,7 +51,7 @@ private fun YearCalendarLandscapePreview() = PreviewTheme { YearCalendarSample()
 
 @Composable
 private fun YearCalendarSample() {
-    val sketch = remember { sampleDiarySketch() }
+    val sketch = remember { sampleDiarySketch(paper = false) }
     DiaryYearScreen(year = 2026, onBack = {}, onYear = {}, onOpenDay = {}, onOpenMonth = {}, previewPictures = PreviewDiaryDates.associateWith { sketch })
 }
 

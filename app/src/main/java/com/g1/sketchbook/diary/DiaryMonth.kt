@@ -50,10 +50,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -69,9 +69,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-private val CellShape = RoundedCornerShape(6.dp)
 
-/** 달력에 그린 작은 그림. 다른 탭에 다녀와도 다시 읽지 않는다. 그림을 고치면 열쇠([DiaryRepository.stamp])가 바뀐다. */
+/** 달력에 놓는, 배경을 뺀 작은 그림. 다른 탭에 다녀와도 다시 읽지 않는다. 그림을 고치면 열쇠([DiaryRepository.stamp])가 바뀐다. */
 private val DayThumbs = LruCache<String, ImageBitmap>(70)
 
 internal fun dateOf(year: Int, month: Int, day: Int) = "%04d-%02d-%02d".format(java.util.Locale.US, year, month + 1, day)
@@ -178,22 +177,31 @@ private fun MonthGrid(
     previewPicture: Bitmap?, onMarked: (Set<String>) -> Unit, onPick: (String) -> Unit, modifier: Modifier,
 ) {
     val weeks = remember(year, month) { monthCells(year, month).chunked(7).filter { week -> week.any { it > 0 } } }
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+    // 그림에 종이가 없어서, 어두운 테마에서는 어두운 선이 묻히지 않게 밝은 종이 위에 놓는다.
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val sheet = if (dark) Modifier.clip(RoundedCornerShape(16.dp)).background(Color(YearPainter.GROUND)).padding(8.dp) else Modifier
+    val ink = if (dark) Color(YearPainter.INK) else MaterialTheme.colorScheme.onSurface
+    BoxWithConstraints(modifier.fillMaxWidth().then(sheet)) {
         val cellW = (maxWidth - CellGap * 6) / 7
-        val cellH = minOf(cellW * 3.7f / 3f, (maxHeight - WeekdayHeight - CellGap * weeks.size) / weeks.size)
-        val thumbPx = with(LocalDensity.current) { cellW.roundToPx() }.coerceIn(120, 360)
+        val cellH = minOf(cellW * 3.7f / 3f, (maxHeight - (if (dark) 16.dp else 0.dp) - WeekdayHeight - CellGap * weeks.size) / weeks.size)
         val thumbs = remember { mutableStateMapOf<String, ImageBitmap>() }
-        LaunchedEffect(repo, year, month, syncGeneration, thumbPx) {
+        LaunchedEffect(repo, year, month, syncGeneration) {
             if (repo == null) return@LaunchedEffect
             withContext(Dispatchers.IO) {
                 val dates = datesWithDiary(repo, year, month)
                 withContext(Dispatchers.Main) { onMarked(dates) }
+                val blank = HashSet<String>()
                 // 읽은 것부터 하나씩 보여 준다.
                 for (date in dates.sortedDescending()) {
                     ensureActive()
-                    val key = "${repo.stamp(date)}@$thumbPx"
-                    val thumb = DayThumbs.get(key) ?: runCatching { repo.loadThumb(date, thumbPx) }.getOrNull()?.asImageBitmap()
-                        ?.also { DayThumbs.put(key, it) } ?: continue
+                    val key = repo.stamp(date)
+                    val thumb = DayThumbs.get(key) ?: run {
+                        val cut = runCatching { repo.loadCutout(date, MONTH_CUTOUT_SIDE) }
+                        cut.getOrNull()?.asImageBitmap()?.also { DayThumbs.put(key, it) }.also {
+                            // 다 지워진 일기는 그림이 없는 날로 보인다.
+                            if (cut.isSuccess && it == null) { blank += date; val left = dates - blank; withContext(Dispatchers.Main) { thumbs.remove(date); onMarked(left) } }
+                        }
+                    } ?: continue
                     withContext(Dispatchers.Main) { thumbs[date] = thumb }
                 }
             }
@@ -203,7 +211,7 @@ private fun MonthGrid(
             Row(Modifier.fillMaxWidth().height(WeekdayHeight), horizontalArrangement = Arrangement.spacedBy(CellGap), verticalAlignment = Alignment.CenterVertically) {
                 WeekHeaders.forEach {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        Text(it, fontFamily = Cavorting, fontSize = 15.sp, maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(it, fontFamily = Cavorting, fontSize = 15.sp, maxLines = 1, softWrap = false, color = ink.copy(alpha = 0.6f))
                     }
                 }
             }
@@ -213,7 +221,7 @@ private fun MonthGrid(
                         if (d == 0) Spacer(Modifier.weight(1f)) else {
                             val date = dateOf(year, month, d)
                             DayCell(d, thumbs[date] ?: sample.takeIf { date in marked }, hasPicture = date in marked, picked = date == picked,
-                                today = date == today, future = date > today, modifier = Modifier.weight(1f).fillMaxHeight()) { onPick(date) }
+                                today = date == today, future = date > today, ink = ink, modifier = Modifier.weight(1f).fillMaxHeight()) { onPick(date) }
                         }
                     }
                 }
@@ -227,7 +235,7 @@ private val WeekdayHeight = 24.dp
 
 @Composable
 private fun DayCell(
-    day: Int, thumb: ImageBitmap?, hasPicture: Boolean, picked: Boolean, today: Boolean, future: Boolean, modifier: Modifier, onClick: () -> Unit,
+    day: Int, thumb: ImageBitmap?, hasPicture: Boolean, picked: Boolean, today: Boolean, future: Boolean, ink: Color, modifier: Modifier, onClick: () -> Unit,
 ) {
     val large = LocalConfiguration.current.smallestScreenWidthDp >= 600
     Box(
@@ -239,18 +247,14 @@ private fun DayCell(
                 val line = 3.dp.toPx()
                 drawRoundRect(DaymoryTeal, Offset(-line / 2, -line / 2), Size(size.width + line, size.height + line),
                     CornerRadius(7.5.dp.toPx()), Stroke(line))
-            }
-            .clip(CellShape).background(MaterialTheme.colorScheme.surfaceVariant),
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        if (thumb != null) Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (thumb != null) Image(thumb, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(2.dp))
         // 그림이 있는 날은 그림만 보인다.
         if (!hasPicture) Text(
             "$day", fontFamily = Cavorting, fontSize = if (large) 19.sp else 15.sp, lineHeight = if (large) 22.sp else 17.sp,
-            color = when {
-                today -> MaterialTheme.colorScheme.primary
-                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (future) 0.38f else 1f)
-            },
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+            color = if (today) DaymoryTeal else ink.copy(alpha = if (future) 0.3f else 0.65f),
         )
     }
 }

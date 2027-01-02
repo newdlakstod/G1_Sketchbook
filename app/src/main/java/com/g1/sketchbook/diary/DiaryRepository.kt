@@ -24,8 +24,9 @@ private const val PAST_DAYS_OPEN = true
 /** 날짜는 "yyyy-MM-dd". 앞날은 그릴 수 없다. */
 internal fun canDrawDiary(date: String, today: String): Boolean = date == today || (PAST_DAYS_OPEN && date < today)
 
-/** 연력에 놓는 작은 그림의 긴 변(px). */
-private const val CUTOUT_SIDE = 128
+/** 배경을 뺀 작은 그림의 긴 변(px). 연력용과 그림 달력용. 이 두 크기는 만든 것을 캐시에 둔다. */
+internal const val CUTOUT_SIDE = 128
+internal const val MONTH_CUTOUT_SIDE = 256
 
 internal fun diaryContentFileName(date: String) = "${date}_content.png"
 
@@ -181,22 +182,12 @@ class DiaryRepository(context: Context, uid: String? = null) {
         return preview
     }
 
-    fun loadThumb(date: String, reqPx: Int = 160): Bitmap? {
-        val full = loadDisplay(date, reqPx * 2) ?: return null
-        var sample = 1
-        while (full.width / (sample * 2) >= reqPx) sample *= 2
-        if (sample == 1) return full
-        val thumb = Bitmap.createScaledBitmap(full, full.width / sample, full.height / sample, true)
-        full.recycle()
-        return thumb
-    }
-
     private val cutouts by lazy { File(appContext.cacheDir, "cutouts/${dir.path.hashCode()}").apply { mkdirs() } }
 
-    /** 종이 없이 그림만 남기고 둘레를 잘라 긴 변 [side] 이하로 줄인 것. 연력이 쓴다. 기본 크기는 한 번 만들면 캐시에 둔다. 그린 것이 없으면 null. */
+    /** 종이 없이 그림만 남기고 둘레를 잘라 긴 변 [side] 이하로 줄인 것. 연력과 그림 달력이 쓴다. 달력 크기는 한 번 만들면 캐시에 둔다. 그린 것이 없으면 null. */
     fun loadCutout(date: String, side: Int = CUTOUT_SIDE): Bitmap? {
         val source = contentFile(date).takeIf { it.exists() } ?: file(date).takeIf { it.exists() } ?: return null
-        val kept = File(cutouts, "${date}_${source.lastModified()}_${source.length()}.png").takeIf { side == CUTOUT_SIDE }
+        val kept = File(cutouts, "${side}_${date}_${source.lastModified()}_${source.length()}.png").takeIf { side == CUTOUT_SIDE || side == MONTH_CUTOUT_SIDE }
         if (kept?.exists() == true) BitmapFactory.decodeFile(kept.path)?.let { return it }
         val whole = (if (hasContent(date)) loadContentSampled(date, side * 4) else loadWithoutPaper(date, side * 4)) ?: return null
         val px = IntArray(whole.width * whole.height).also { whole.getPixels(it, 0, whole.width, 0, 0, whole.width, whole.height) }
@@ -208,7 +199,7 @@ class DiaryRepository(context: Context, uid: String? = null) {
         while (small.width * 0.5f > cut.width * scale) small = Bitmap.createScaledBitmap(small, maxOf(1, small.width / 2), maxOf(1, small.height / 2), true)
         small = Bitmap.createScaledBitmap(small, maxOf(1, (cut.width * scale).toInt()), maxOf(1, (cut.height * scale).toInt()), true)
         if (kept != null) runCatching {
-            cutouts.listFiles { f -> f.name.startsWith("${date}_") }?.forEach { it.delete() }
+            cutouts.listFiles { f -> f.name.startsWith("${side}_${date}_") }?.forEach { it.delete() }
             val tmp = File(cutouts, "${kept.name}.tmp")
             if (FileOutputStream(tmp).use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }) tmp.renameTo(kept) else tmp.delete()
         }
