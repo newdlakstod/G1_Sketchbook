@@ -115,6 +115,15 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
      *  누른 채로 그리기 시작하면 안 지워짐" 리포트, 2026-09-08). [stylusButtonDown]을 같이 봐서 그
      *  프레임 지연 없이 즉시 지우개로 취급한다. */
     private val effectiveErasing: Boolean get() = erasing || stylusButtonDown
+    /** 같은 이유로, S펜 버튼을 누른 동안에는 페인트통이 켜져 있어도 채우지 않고 지운다. */
+    private val filling: Boolean get() = fillMode && !stylusButtonDown
+
+    private fun penButton(pressed: Boolean) {
+        if (pressed == stylusButtonDown) return
+        if (strokeStarted && filling) discardStroke()
+        stylusButtonDown = pressed
+        onStylusButtonChanged?.invoke(pressed)
+    }
 
     /** 올가미(라소) 선택 모드 — 켜져 있으면 손가락으로 자유형 영역을 그려 선택하고, 선택 영역
      *  안쪽을 다시 눌러 드래그하면 그 자리로 옮길 수 있다. 다른 브러시로 바꿔 꺼지면(false로
@@ -475,7 +484,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     /** 레이어를 바꾸기 전에 긋던 선과 올가미 선택을 마무리한다. 지금 바꿀 수 없으면 false. */
     private fun readyForLayers(): Boolean {
         if (pageLoading || layers.isEmpty()) return false
-        if (strokeStarted) { if (fillMode) discardStroke() else endStroke() }
+        if (strokeStarted) { if (filling) discardStroke() else endStroke() }
         if (movingSelection) commitMove()
         clearSelection()
         return true
@@ -666,7 +675,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
 
     /** 페이지를 넘기기 직전에 부른다. 긋던 선을 지금 페이지에 마무리하고 [loadContent]까지 그리기를 멈춘다. */
     fun holdPage() {
-        if (strokeStarted) { if (fillMode) discardStroke() else endStroke() }
+        if (strokeStarted) { if (filling) discardStroke() else endStroke() }
         undo.clear(); redo.clear()
         pageLoading = true
     }
@@ -753,7 +762,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
                 palmMuted = hand != HandUse.ALL
                 tapsOnly = hand == HandUse.TAPS
             }
-            if (!palmMuted) return handleTouch(e)
+            if (!palmMuted) return touch(e)
             if (tapsOnly) handleTaps(e)
             return true
         }
@@ -767,9 +776,9 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         }
         if (action == MotionEvent.ACTION_DOWN) penDown = true
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) { penDown = false; penLift = now }
-        if (e.pointerCount == 1) return handleTouch(e)
+        if (e.pointerCount == 1) return touch(e)
         val only = onlyPointer(e, pen, action)
-        handleTouch(only)
+        touch(only)
         only.recycle()
         return true
     }
@@ -801,6 +810,13 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         }
     }
 
+    /** 펜을 떼면 바로 원래 도구로 돌린다. 다음에 닿을 때까지 미루면 새 선의 첫 부분이 지워진다. */
+    private fun touch(e: MotionEvent): Boolean {
+        val used = handleTouch(e)
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) penButton(false)
+        return used
+    }
+
     private fun handleTouch(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
             if (strokeStarted) discardStroke()   // 손바닥이 긋던 선 위로 펜이 닿은 경우
@@ -814,12 +830,10 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         // BUTTON_STYLUS_PRIMARY가 아니라 마우스 우클릭과 같은 BUTTON_SECONDARY 비트로 들어오는
         // 경우가 실사용에서 흔해서("S펜 버튼 지우개 작동 안 함" 리포트, 2026-08-30), 둘 중 하나만
         // 켜져 있어도 눌린 것으로 인정한다.
-        val stylusButtonNow = e.isButtonPressed(MotionEvent.BUTTON_STYLUS_PRIMARY) ||
-            e.isButtonPressed(MotionEvent.BUTTON_SECONDARY)
-        if (stylusButtonNow != stylusButtonDown) {
-            stylusButtonDown = stylusButtonNow
-            onStylusButtonChanged?.invoke(stylusButtonNow)
-        }
+        // 뗄 때는 버튼이 먼저 풀려 오기도 하므로 여기서 보지 않고, 선을 마무리한 뒤 [touch]에서 푼다.
+        if (e.actionMasked != MotionEvent.ACTION_UP && e.actionMasked != MotionEvent.ACTION_CANCEL)
+            penButton(e.isButtonPressed(MotionEvent.BUTTON_STYLUS_PRIMARY) || e.isButtonPressed(MotionEvent.BUTTON_SECONDARY) ||
+                e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER)
         // 처리하는 시각이 아니라 실제로 닿은 시각을 쓴다(SystemClock.uptimeMillis()와 같은 시계). 선을 그은 직후에는 저장용
         // 사본을 뜨느라 터치가 밀려 처리되는데, 그러면 짧은 터치를 길게 누른 것으로 보고 첫 되돌리기를 놓쳤다.
         val now = e.eventTime
@@ -853,7 +867,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         // 두 손가락 트랜스폼 제스처와 같은 방식 — 손가락 중점을 축으로 매 프레임 회전→확대→이동을
         // 누적 적용).
         // 선택을 옮기는 중이 아닐 때 손가락이 더 닿으면 그리던 올가미를 접고 아래의 확대·제스처로 넘긴다.
-        if (lassoMode && (movingSelection || (e.pointerCount < 2 && fingers.phase == FingerGestures.Phase.IDLE))) {
+        if (lassoMode && (movingSelection || (!stylusButtonDown && e.pointerCount < 2 && fingers.phase == FingerGestures.Phase.IDLE))) {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     val p = mapPoint(e.x, e.y)
@@ -977,7 +991,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
                 stopAdjust(); fingers.reset(); prevDist = 0f
                 // 시스템이 터치를 가져가면(CANCEL) 손바닥이나 채우기처럼 뜻하지 않은 자국은 남기지 않는다.
                 val stray = e.actionMasked == MotionEvent.ACTION_CANCEL &&
-                    (fillMode || (penPress < 0f && (now - strokeAt < 600 || now - penSeen < 700)))
+                    (filling || (penPress < 0f && (now - strokeAt < 600 || now - penSeen < 700)))
                 if (strokeStarted) { if (stray) discardStroke() else endStroke() }
                 if (e.actionMasked == MotionEvent.ACTION_UP) performClick()
             }
@@ -1043,7 +1057,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
      *  never pushed an undo snapshot or touched the canvas in the first place (see [beginStroke]),
      *  so there's nothing to undo here — just drop the pending tap. */
     private fun discardStroke() {
-        if (fillMode) { strokeStarted = false; invalidate(); return }
+        if (filling) { strokeStarted = false; invalidate(); return }
         dirtyBounds()?.let { r -> base?.let { content?.drawBitmap(it, r, r, copyP) }; wipeStroke(r) }
         liveStroke = null; strokeStarted = false; dirtyRect = null; invalidate()
     }
@@ -1265,13 +1279,13 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
      *  2026-08-20). undo 스냅샷도 여기서 남기지 않는다 — floodFillAt이 실제로 채울 때 자체적으로
      *  pushUndo()한다. */
     private fun beginStroke(x: Float, y: Float) {
-        if (fillMode) { strokeStarted = true; return }
+        if (filling) { strokeStarted = true; return }
         strokePrep(); strokeStart(x, y); strokeStarted = true; invalidate()
     }
     private fun endStroke() {
         strokeStarted = false
         recordTurn(); active?.changed = true
-        if (fillMode) { try { floodFillAt(downX, downY) } catch (_: OutOfMemoryError) { undo.clear(); redo.clear() }; return }   // floodFillAt이 자체적으로 pushUndo/redo.clear/invalidate/onStrokeEnd 처리
+        if (filling) { try { floodFillAt(downX, downY) } catch (_: OutOfMemoryError) { undo.clear(); redo.clear() }; return }   // floodFillAt이 자체적으로 pushUndo/redo.clear/invalidate/onStrokeEnd 처리
         liveStroke?.let { it.finish(); compositePaint(); liveStroke = null }
         commitStrokeUndo()
         dirtyBounds()?.let { r -> contentBmp?.let { baseLayer?.drawBitmap(it, r, r, copyP) }; wipeStroke(r) }
@@ -1352,7 +1366,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         // 지수이동평균(EMA) — 0.35는 반응성:부드러움 비율. 올리면 순간속도에 더 민감하게
         // (더 소세지스럽게), 내리면 더 뭉근하게(더 느리게 두께가 따라옴) 반응한다.
         smoothedSpeed += (vRaw - smoothedSpeed) * 0.05f
-        if (!fillMode && strokeErasing != effectiveErasing) { endStroke(); beginStroke(lx, ly) }
+        if (!filling && strokeErasing != effectiveErasing) { endStroke(); beginStroke(lx, ly) }
         strokeMove(lx, ly, rawX, rawY, smoothedSpeed); lx = rawX; ly = rawY; lt = eventTimeMs
     }
 
@@ -1371,7 +1385,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         }
     }
     private fun strokeMove(x0: Float, y0: Float, x1: Float, y1: Float, speed: Float) {
-        if (fillMode) return   // 페인트통은 드래그로 아무것도 안 그림 — 손을 뗄 때 endStroke에서 한 번만 채운다.
+        if (filling) return   // 페인트통은 드래그로 아무것도 안 그림 — 손을 뗄 때 endStroke에서 한 번만 채운다.
         when {
             effectiveErasing -> {
                 eraseStroke.strokeWidth = max(1f, eraserDiameter())

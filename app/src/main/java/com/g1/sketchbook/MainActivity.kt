@@ -3,6 +3,7 @@ package com.g1.sketchbook
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Bundle
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -24,6 +25,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.g1.sketchbook.brush.penButtonTouch
 import com.g1.sketchbook.ui.BookOpening
 import com.g1.sketchbook.ui.BookOpeningOverlay
 import com.g1.sketchbook.ui.LocalBookOpening
@@ -48,6 +50,11 @@ class MainActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         keepPhoneUpright(newConfig)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val pen = penButtonTouch(ev) ?: return super.dispatchTouchEvent(ev)
+        return try { super.dispatchTouchEvent(pen) } finally { pen.recycle() }
     }
 
     /** 휴대폰(짧은 쪽 600dp 미만)은 세로로만 쓴다. 접는 폰은 접으면 세로, 펼치면 태블릿처럼 돌아간다. */
