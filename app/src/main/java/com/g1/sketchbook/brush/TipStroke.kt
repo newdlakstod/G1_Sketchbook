@@ -40,13 +40,20 @@ internal class TipLook(
     val speckle: Float = 0f,
     /** 얼룩 하나의 크기(화면 px). 0이면 선 굵기에 맞춘다. */
     val cloud: Float = 0f,
+    /** 종이 결 알갱이의 크기(고운 결을 1로). */
+    val tooth: Float = 1f,
+    /** 왼쪽 위에서 빛을 받은 것처럼 결을 따라 오톨도톨해 보이는 정도. [opaque]와 같이 쓴다. */
+    val relief: Float = 0f,
+    /** 자리마다 색이 살짝 따뜻하거나 차가워지는 정도(0~255 중 몇). [opaque]와 같이 쓴다. */
+    val warmth: Float = 0f,
     /** 얼룩을 진하기가 아니라 색의 밝고 어두움으로 낼지. 그러면 안쪽이 완전히 덮여 뒤에 그린 것이 비치지 않는다. */
     val opaque: Boolean = false,
 ) {
     companion object {
         val Pen = TipLook(body = 1f)
-        /** 크레파스: 가늘면 색연필, 굵으면 크레파스처럼 보인다. 덧칠하면 빈 곳이 채워진다. */
-        val Crayon = TipLook(body = 0.97f, band = 0.30f, press = 0.73f, lift = 0.26f, soft = 0.30f, wobble = 0.07f, ragged = 2.4f, streak = 0.42f)
+        /** 크레파스: 색이 도톰하게 덮이고 종이 결이 오톨도톨 비친다. 가끔 남는 흰 틈은 덧칠하면 채워진다. */
+        val Crayon = TipLook(body = 1f, opaque = true, band = 0.15f, feather = true, press = 0.97f, lift = 0.24f, soft = 0.26f, wobble = 0.06f, ragged = 4f,
+            streak = 0.85f, tooth = 1.3f, mottle = 0.05f, speckle = 0.06f, relief = 0.40f, warmth = 8f)
         /** 물이 많은 수채화: 옅고, 가장자리가 종이로 번지고, 군데군데 물감이 고인다. */
         val Wet = TipLook(body = 0.40f, band = 0.34f, rim = 0.10f, feather = true, mottle = 0.48f, wobble = 0.42f, ragged = 1.6f, bleed = 0.85f, speckle = 0.06f)
         /** 물이 적은 수채화: 진하고, 가장자리가 종이 결을 따라 또렷하게 끊기고, 결 사이에 물감이 앉는다. */
@@ -100,7 +107,7 @@ internal class TipStroke(
     private val wobScale = min(1.6f, 64f / max(8f, r * 1.3f))
     private val mottleScale = if (look.cloud > 0f) 64f / (look.cloud * grainPx) else min(1f, 64f / max(56f, r * 1.7f))
     // 굵은 선일수록 결도 조금 굵어진다.
-    private val grainScale = 1f / max(0.8f, grainPx * 0.6f * if (look.press > 0f) (r / 30f).coerceIn(0.7f, 1.05f) else 1f)
+    private val grainScale = 1f / max(0.8f, grainPx * 0.6f * if (look.press > 0f) (r / 30f).coerceIn(0.7f, 1.05f) * look.tooth else 1f)
     private val layered = look.press > 0f
     private val grainX = if (layered) seed ushr 8 and 255 else 0
     private val grainY = if (layered) seed ushr 16 and 255 else 0
@@ -281,6 +288,7 @@ internal class TipStroke(
                 touched = true
                 if (plain) { buf[out + x] = solid[v]; continue }
                 var alpha = if (look.opaque) 1f else strength[v]
+                var warm = 0f
                 if (look.mottle > 0f) {
                     var n = flow[mottleRow + (((x + shift) * mottleScale).toInt() and 255)]
                     // 잔 얼룩은 같은 무늬가 금방 되풀이되므로, 크기가 다른 것을 돌려서 겹친다.
@@ -288,6 +296,14 @@ internal class TipStroke(
                     alpha *= 1f + (n - 0.5f) * look.mottle * 2f
                 }
                 if (look.speckle > 0f) alpha *= 1f + (0.5f - grain[grainRow + ((x * grainScale).toInt() and 255)]) * look.speckle * 2f
+                if (look.relief > 0f) {
+                    val gx = x * grainScale; val gy = y * grainScale
+                    alpha -= (smooth(grain, gx + 1.1f, gy + 1.1f) - smooth(grain, gx, gy)) * look.relief
+                    warm = (ragTooth[((y * grainScale * 0.9f).toInt() + 77 and 255) * 256 + ((x * grainScale * 0.9f).toInt() and 255)] - 0.5f) * 2f * look.warmth
+                }
+                // 불투명한 붓은 여기까지의 값이 색의 밝고 어두움이고, 진하기는 따로 정한다.
+                val tone = alpha - 1f
+                if (look.opaque) alpha = strength[v]
                 if (look.press > 0f) {
                     val gx = x * grainScale + grainX + visit * 83
                     val gy = y * grainScale + grainY + visit * 149
@@ -300,21 +316,20 @@ internal class TipStroke(
                     val k = (hold[v] - tooth) / look.soft + 0.5f
                     alpha *= if (k >= 1f) 1f else if (k <= 0f) look.floor else look.floor + (1f - look.floor) * k * k * (3f - 2f * k)
                 }
-                if (look.opaque) { buf[out + x] = (solid[v] and (0xFF shl 24)) or tinted(alpha - 1f); continue }
                 var a = (alpha.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
                 if (layered) a = max(a, buf[out + x] ushr 24)
-                buf[out + x] = (a shl 24) or rgb
+                buf[out + x] = (a shl 24) or if (look.opaque) tinted(tone, warm) else rgb
             }
         }
         travel += length
     }
 
     /** 물감 색을 [by]만큼 바꾼다. 옅은 자리는 흰 쪽으로, 진한 자리는 같은 색이 짙어지게 해서 회색 얼룩이 끼지 않게 한다. */
-    private fun tinted(by: Float): Int {
+    private fun tinted(by: Float, warm: Float): Int {
         var c = 0
         for (k in 0..16 step 8) {
             val v = (rgb shr k and 0xFF).toFloat()
-            c = c or ((if (by < 0f) v - (255f - v) * by else v * (1f - by * (255f - v) / 255f)).toInt().coerceIn(0, 255) shl k)
+            c = c or ((if (by < 0f) v - (255f - v) * by else v * (1f - by * (255f - v) / 255f) + warm * (k / 8 - 1)).toInt().coerceIn(0, 255) shl k)
         }
         return c
     }

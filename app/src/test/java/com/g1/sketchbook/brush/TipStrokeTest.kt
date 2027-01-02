@@ -60,22 +60,32 @@ class TipStrokeTest {
     }
 
     @Test
-    fun crayonShowsThePaperWhileWaterCoversIt() {
+    fun waterCoversThePaper() {
         fun share(look: TipLook, floor: Int = 60) = Board(400, 120).run { draw(look, 60f, line(40, 360, 60f)); (60..340).flatMap { x -> (50..70).map { alpha(x, it) } }.let { a -> a.count { it > floor } / a.size.toFloat() } }
-        assertTrue(share(TipLook.Crayon) in 0.5f..0.97f, "${share(TipLook.Crayon)}")
         assertEquals(1f, share(TipLook.Wet, 25)); assertEquals(1f, share(TipLook.Damp, 50))
     }
 
     @Test
-    fun crayonFillsTheGapsWhenColoredOver() {
+    fun dryTipFillsTheGapsWhenColoredOver() {
+        val dry = TipLook(body = 0.97f, band = 0.30f, press = 0.73f, lift = 0.26f, soft = 0.30f, streak = 0.42f)
         fun Board.share() = (80..320).flatMap { x -> (50..70).map { alpha(x, it) } }.let { a -> a.count { it > 128 } / a.size.toFloat() }
         val there = line(40, 360, 60f)
-        val once = Board(400, 120).apply { draw(TipLook.Crayon, 60f, there) }.share()
-        val scrubbed = Board(400, 120).apply { draw(TipLook.Crayon, 60f, there + there.reversed() + there + there.reversed()) }.share()
+        val once = Board(400, 120).apply { draw(dry, 60f, there) }.share()
+        val scrubbed = Board(400, 120).apply { draw(dry, 60f, there + there.reversed() + there + there.reversed()) }.share()
         // 손을 떼고 다시 그은 선은 빈 곳의 위치가 달라야 한다.
-        val a = Board(400, 120).apply { draw(TipLook.Crayon, 60f, there, seed = 0x123456) }; val b = Board(400, 120).apply { draw(TipLook.Crayon, 60f, there, seed = 0x6589ab) }
+        val a = Board(400, 120).apply { draw(dry, 60f, there, seed = 0x123456) }; val b = Board(400, 120).apply { draw(dry, 60f, there, seed = 0x6589ab) }
         val both = Board(400, 120).apply { for (i in px.indices) px[i] = maxOf(a.px[i] ushr 24, b.px[i] ushr 24) shl 24 }.share()
         assertTrue(once in 0.6f..0.95f && scrubbed > 0.985f && both > once + (1 - once) * 0.5f, "$once $scrubbed $both")
+    }
+
+    @Test
+    fun crayonCoversThePaperInTheChosenColorWithATexture() {
+        val b = Board(400, 120).apply { draw(TipLook.Crayon, 60f, line(40, 360, 60f), 0xFF66834F.toInt()) }
+        val inside = (60..340).flatMap { x -> (50..70).map { b.px[it * 400 + x] } }
+        assertTrue(inside.count { it ushr 24 > 200 } > inside.size * 0.97f)
+        fun mean(shift: Int) = inside.map { it shr shift and 255 }.average()
+        assertEquals(0x66.toDouble(), mean(16), 6.0); assertEquals(0x83.toDouble(), mean(8), 6.0); assertEquals(0x4F.toDouble(), mean(0), 6.0)
+        assertTrue(inside.map { it shr 8 and 255 }.toSet().size > 30)
     }
 
     @Test
