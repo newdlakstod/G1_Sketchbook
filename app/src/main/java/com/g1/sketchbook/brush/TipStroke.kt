@@ -32,6 +32,8 @@ internal class TipLook(
     val floor: Float = 0f,
     /** 빈 곳이 긋는 방향으로 길게 긁히는 정도. 0이면 점처럼 흩어진다. */
     val streak: Float = 0f,
+    /** 길게 긁힌 틈 하나의 크기(결 알갱이를 1로). */
+    val sliver: Float = 1f,
     /** 가장자리가 종이 결을 따라 끊기는 깊이(화면 px). */
     val ragged: Float = 0f,
     /** 번지는 너비가 자리마다 다른 정도. 어떤 곳은 또렷하고 어떤 곳은 넓게 번진다. */
@@ -52,8 +54,8 @@ internal class TipLook(
     companion object {
         val Pen = TipLook(body = 1f)
         /** 크레파스: 색이 도톰하게 덮이고 종이 결이 오톨도톨 비친다. 가끔 남는 흰 틈은 덧칠하면 채워진다. */
-        val Crayon = TipLook(body = 1f, opaque = true, band = 0.15f, feather = true, press = 0.97f, lift = 0.24f, soft = 0.26f, wobble = 0.06f, ragged = 4f,
-            streak = 0.85f, tooth = 1.3f, mottle = 0.05f, speckle = 0.06f, relief = 0.40f, warmth = 8f)
+        val Crayon = TipLook(body = 1f, opaque = true, band = 0.15f, feather = true, press = 0.90f, lift = 0.22f, soft = 0.22f, wobble = 0.06f, ragged = 4f,
+            streak = 0.9f, sliver = 1.8f, tooth = 1.3f, mottle = 0.05f, speckle = 0.06f, relief = 0.40f, warmth = 8f)
         /** 물이 많은 수채화: 옅고, 가장자리가 종이로 번지고, 군데군데 물감이 고인다. */
         val Wet = TipLook(body = 0.40f, band = 0.34f, rim = 0.10f, feather = true, mottle = 0.48f, wobble = 0.42f, ragged = 1.6f, bleed = 0.85f, speckle = 0.06f)
         /** 물이 적은 수채화: 진하고, 가장자리가 종이 결을 따라 또렷하게 끊기고, 결 사이에 물감이 앉는다. */
@@ -108,6 +110,7 @@ internal class TipStroke(
     private val mottleScale = if (look.cloud > 0f) 64f / (look.cloud * grainPx) else min(1f, 64f / max(56f, r * 1.7f))
     // 굵은 선일수록 결도 조금 굵어진다.
     private val grainScale = 1f / max(0.8f, grainPx * 0.6f * if (look.press > 0f) (r / 30f).coerceIn(0.7f, 1.05f) * look.tooth else 1f)
+    private val sliverScale = grainScale / look.sliver
     private val layered = look.press > 0f
     private val grainX = if (layered) seed ushr 8 and 255 else 0
     private val grainY = if (layered) seed ushr 16 and 255 else 0
@@ -309,8 +312,8 @@ internal class TipStroke(
                     val gy = y * grainScale + grainY + visit * 149
                     var tooth = smooth(grain, gx, gy)
                     if (look.streak > 0f) {
-                        val q = (ox * dy - oy * dx) * unit * grainScale + 4096 + grainX + visit * 61
-                        val s = (travel + length * t) * grainScale * 0.12f + grainY
+                        val q = (ox * dy - oy * dx) * unit * sliverScale + 4096 + grainX + visit * 61
+                        val s = (travel + length * t) * sliverScale * 0.12f + grainY
                         tooth += (smooth(grain, q, s) - tooth) * look.streak
                     }
                     val k = (hold[v] - tooth) / look.soft + 0.5f
