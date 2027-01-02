@@ -197,7 +197,7 @@ private suspend fun reconcileDiary(repo: DiaryRepository, backup: BackupReposito
                         val turn = backup.imageTurn(remoteDay.image)
                         val content = remoteDay.contentBase64?.let { backup.decodeImage(it) }
                         repo.save(date, composite, turn); repo.setUpdatedAt(date, remoteDay.updatedAt)
-                        if (content != null) repo.saveContent(date, content, turn)
+                        if (content != null) repo.saveContent(date, content, turn, remoteDay.layers)
                         else if (shouldDropStaleDiaryContent(remoteHasContent = false, isLockedPastDate = locked)) repo.removeContent(date)
                     }
                 }
@@ -206,7 +206,7 @@ private suspend fun reconcileDiary(repo: DiaryRepository, backup: BackupReposito
             SyncAction.PUSH -> misses.attempt {
                 repo.load(date)?.let { image ->
                     val content = repo.loadContent(date)
-                    backup.pushDiaryDay(uid, date, image, repo.turn(date), repo.updatedAt(date), content).also { image.recycle(); content?.recycle() }
+                    backup.pushDiaryDay(uid, date, image, repo.turn(date), repo.updatedAt(date), content, repo.loadLayers(date)).also { image.recycle(); content?.recycle() }
                 } ?: true
             }
             SyncAction.DELETE_LOCAL, SyncAction.NOOP -> {} // diary has no delete feature — tombstones never occur

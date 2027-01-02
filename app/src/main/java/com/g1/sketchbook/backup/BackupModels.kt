@@ -1,5 +1,7 @@
 package com.g1.sketchbook.backup
 
+import com.g1.sketchbook.data.PageLayers
+
 /** One sketchbook's page/cover/meta as read from Firebase — plain data, no Android/Firebase types,
  *  so [decideSyncAction] can be unit-tested without a device or emulator. */
 data class RemoteSketchbook(
@@ -37,7 +39,7 @@ data class RemoteColorLibrary(
  *  reads/writes locally) — null for days pushed before this existed, or by an older app version. Synced
  *  alongside the composite [image] so "투명 배경 PNG로 다운로드" keeps working after a diary crosses devices,
  *  not just on the device it was drawn on (2026-08-30, was composite-only until now). */
-data class RemoteDiaryDay(val updatedAt: Long, val image: String, val contentBase64: String?)
+data class RemoteDiaryDay(val updatedAt: Long, val image: String, val contentBase64: String?, val layers: PageLayers? = null)
 
 data class RemoteSnapshot(
     val sketchbooks: List<RemoteSketchbook>,

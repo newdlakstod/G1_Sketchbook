@@ -7,6 +7,8 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import com.g1.sketchbook.R
+import com.g1.sketchbook.data.LayerFiles
+import com.g1.sketchbook.data.PageLayers
 import com.g1.sketchbook.data.readTurn
 import com.g1.sketchbook.data.turnMark
 import com.g1.sketchbook.data.upright
@@ -190,12 +192,23 @@ class DiaryRepository(context: Context, uid: String? = null) {
         writePng(file(date), bmp, turn)
     }
 
-    fun saveContent(date: String, bmp: Bitmap, turn: Int?) {
-        writePng(contentFile(date), bmp, turn)
+    /** [bmp]는 레이어를 합친 그림이라 레이어를 모르는 화면은 이것만 읽는다. [layers]가 null이면 레이어가 없는 일기가 되어, 전에
+     *  저장한 레이어별 그림은 지운다. 모두 저장했으면 true. */
+    fun saveContent(date: String, bmp: Bitmap, turn: Int?, layers: PageLayers?): Boolean {
+        val split = layers == null || runCatching { layerFiles(date).save(layers) }
+            .onFailure { android.util.Log.e("DiaryRepository", "layers not saved: $date", it) }.isSuccess
+        val whole = writePng(contentFile(date), bmp, turn)
+        if (layers == null && whole) layerFiles(date).delete()
+        return split && whole
     }
 
+    private fun layerFiles(date: String) = LayerFiles(File(dir, "${date}_layers"))
+
+    /** 이 날의 레이어들. 그림은 [PageLayers.picture]를 부를 때 한 장씩 읽는다. 레이어가 없으면 null. */
+    fun loadLayers(date: String): PageLayers? = if (hasContent(date)) layerFiles(date).load() else null
+
     /** 다 쓴 뒤 이름을 바꿔 끼운다 — 쓰는 도중에 다시 열거나 앱이 꺼져도 반쯤 쓰인 그림을 읽지 않는다. */
-    private fun writePng(target: File, bmp: Bitmap, turn: Int?) {
+    private fun writePng(target: File, bmp: Bitmap, turn: Int?): Boolean {
         val tmp = File(dir, "${target.name}.${System.nanoTime()}.tmp")
         val saved = runCatching {
             FileOutputStream(tmp).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out).also { out.write(turnMark(turn)) } } && tmp.renameTo(target)
@@ -204,9 +217,10 @@ class DiaryRepository(context: Context, uid: String? = null) {
             tmp.delete()
             android.util.Log.e("DiaryRepository", "save failed: ${target.name}")
         }
+        return saved
     }
 
-    fun removeContent(date: String) { contentFile(date).delete() }
+    fun removeContent(date: String) { contentFile(date).delete(); layerFiles(date).delete() }
 
     /** 로컬에 그림이 있는 모든 날짜("yyyy-MM-dd") — 백업 동기화가 "이 기기에만 있고 아직 클라우드에
      *  안 올라간 일기"를 찾을 때 쓴다(달력 UI는 안 씀, 그건 월 단위로 하루씩 hasEntry로 확인). */

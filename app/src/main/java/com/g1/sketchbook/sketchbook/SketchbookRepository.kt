@@ -5,13 +5,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import org.json.JSONArray
 import org.json.JSONObject
-import com.g1.sketchbook.data.MAX_LAYERS
+import com.g1.sketchbook.data.LayerFiles
 import com.g1.sketchbook.data.PageLayers
-import com.g1.sketchbook.data.layerText
-import com.g1.sketchbook.data.readLayerText
 import com.g1.sketchbook.data.readTurn
 import com.g1.sketchbook.data.turnMark
 import com.g1.sketchbook.data.upright
+import com.g1.sketchbook.data.writeWhole
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.random.Random
@@ -179,37 +178,17 @@ class SketchbookRepository(context: Context, uid: String? = null) {
     /** [bmp]는 모든 레이어를 합친 그림이라 레이어를 모르는 화면(목록, 읽기모드, 표지)은 이것만 읽는다. [layers]가 null이면 레이어가 없는
      *  쪽이 되어, 전에 저장한 레이어별 그림은 지운다(다른 기기에서 고친 그림을 받아 온 때도 그렇다). */
     fun savePage(id: String, index: Int, bmp: Bitmap, turn: Int?, layers: PageLayers? = null) {
-        if (layers != null) saveLayers(id, index, layers)
+        if (layers != null) layerFiles(id, index).save(layers)
         writeWhole(pageFile(id, index)) { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out).also { out.write(turnMark(turn)) } }
-        if (layers == null) layerDir(id, index).deleteRecursively()
+        if (layers == null) layerFiles(id, index).delete()
     }
 
-    /** 다 쓴 다음에 이름을 바꿔 끼운다. 저장하는 도중에 읽거나 앱이 꺼져도 반쯤 쓰인 그림이 남지 않는다. */
-    private fun writeWhole(file: File, write: (FileOutputStream) -> Boolean) {
-        val tmp = File.createTempFile("page_", ".tmp", file.parentFile)
-        try {
-            if (FileOutputStream(tmp).use(write) && !tmp.renameTo(file)) tmp.copyTo(file, overwrite = true)
-        } finally { tmp.delete() }
-    }
-
-    /** 레이어가 있는 쪽만 갖는 폴더. 레이어마다 그림 한 장과, 순서와 설정을 적은 글 하나. */
+    /** 레이어가 있는 쪽만 갖는 폴더. */
     private fun layerDir(id: String, index: Int) = File(File(root, id), "page_${index}_layers")
-    private fun layerFile(dir: File, layer: Int) = File(dir, "$layer.png")
-
-    private fun saveLayers(id: String, index: Int, layers: PageLayers) {
-        val dir = layerDir(id, index).apply { mkdirs() }
-        for (l in layers.infos) layers.picture(l.id)?.let { bmp -> writeWhole(layerFile(dir, l.id)) { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
-        writeWhole(File(dir, LAYER_TEXT)) { it.write(layerText(layers.infos, layers.active).toByteArray()); true }
-        // 설정이 가리키지 않게 된 다음에 지운다.
-        for (n in 1..MAX_LAYERS) if (layers.infos.none { it.id == n }) layerFile(dir, n).delete()
-    }
+    private fun layerFiles(id: String, index: Int) = LayerFiles(layerDir(id, index))
 
     /** 이 쪽의 레이어들. 그림은 [PageLayers.picture]를 부를 때 한 장씩 읽는다. 레이어가 없는 쪽은 null. */
-    fun loadLayers(id: String, index: Int): PageLayers? {
-        val dir = layerDir(id, index)
-        val (infos, active) = runCatching { readLayerText(File(dir, LAYER_TEXT).readText()) }.getOrNull() ?: return null
-        return PageLayers(infos, active) { n -> BitmapFactory.decodeFile(layerFile(dir, n).absolutePath) }
-    }
+    fun loadLayers(id: String, index: Int): PageLayers? = layerFiles(id, index).load()
 
     /** 페이지 파일이 마지막으로 저장된 시각 — 파일시스템 mtime을 그대로 씀(별도 타임스탐프 저장 불
      *  필요). 안 그려진 페이지는 0을 반환한다(파일이 없으면 File.lastModified()는 0). */
@@ -308,7 +287,6 @@ class SketchbookRepository(context: Context, uid: String? = null) {
 
     companion object {
         private const val KEY = "books"
-        private const val LAYER_TEXT = "layers.txt"
         private const val LAST_PAGE_PREFIX = "last_page_"
     }
 }

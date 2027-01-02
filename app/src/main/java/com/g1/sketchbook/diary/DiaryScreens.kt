@@ -56,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -233,7 +234,7 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
                 compositeWriter.exclusive { r.load(date) }?.let { image ->
                     // content를 빼고 올리면 원격의 필기 레이어가 지워지므로 있으면 항상 같이 올린다.
                     val content = contentWriter.exclusive { r.loadContent(date) }
-                    backup.pushDiaryDay(myUid, date, image, r.turn(date), at, content)
+                    backup.pushDiaryDay(myUid, date, image, r.turn(date), at, content, r.loadLayers(date))
                     image.recycle(); content?.recycle()
                 }
             } finally { uploading.decrementAndGet() }
@@ -267,16 +268,36 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
         scope.launch(Dispatchers.IO + NonCancellable) { saveComposite(ticket, composited, turn); uploadSaved() }
     }
 
+    var layers by remember { mutableStateOf(emptyList<com.g1.sketchbook.data.LayerInfo>()) }
+    var activeLayer by remember { mutableIntStateOf(1) }
+    // 아직 파일에 못 쓴 레이어. 건너뛰거나 실패한 저장에 담겼던 그림을 다음 저장이 이어받는다.
+    val unsavedLayers = remember { java.util.concurrent.atomic.AtomicReference<com.g1.sketchbook.data.PageLayers?>() }
+    /** 지금 필기의 사본을 뜬다. 돌려준 것을 부르면 파일로 쓴다(뒤에서 부른다). */
+    fun takeContent(v: BrushView): (() -> Unit)? {
+        val content = v.exportContent() ?: return null
+        val before = unsavedLayers.get()
+        val parts = v.takeLayers()?.let { now ->
+            // 레이어마다 가장 새 그림 한 장만 들고 있는다.
+            val pictures = now.infos.associate { it.id to (now.picture(it.id) ?: before?.picture?.invoke(it.id)) }
+            com.g1.sketchbook.data.PageLayers(now.infos, now.active, pictures::get)
+        }
+        unsavedLayers.set(parts)
+        val turn = v.drawnTurn
+        val ticket = contentWriter.ticket(date)
+        return {
+            contentWriter.write(date, ticket) { if (repo?.saveContent(date, content, turn, parts) != false) unsavedLayers.compareAndSet(parts, null) }
+            content.recycle()
+        }
+    }
+
     // 선마다 15MB 사본을 만들면 저장보다 빨리 쌓이므로, 손이 잠깐 쉴 때 앞의 저장이 끝난 다음 한 번만 만든다.
     val contentWriting = remember { java.util.concurrent.atomic.AtomicInteger() }
     val contentSaver = remember {
         com.g1.sketchbook.data.Coalescer(scope, 500, 4000, { contentWriting.get() > 0 || view?.drawing == true }) {
-            view?.takeIf { layered }?.exportContent()?.let { content ->
-                val turn = view?.drawnTurn
-                val ticket = contentWriter.ticket(date)
+            view?.takeIf { layered }?.let { takeContent(it) }?.let { write ->
                 contentWriting.incrementAndGet()
                 scope.launch(Dispatchers.IO + NonCancellable) {
-                    try { contentWriter.write(date, ticket) { repo?.saveContent(date, content, turn) } } finally { contentWriting.decrementAndGet(); content.recycle() }
+                    try { write() } finally { contentWriting.decrementAndGet() }
                 }
             }
         }
@@ -313,11 +334,7 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
             view?.drawEnabled = false
             view?.takeIf { contentChanged }?.let { v ->
                 contentSaver.cancel()
-                if (layered) v.exportContent()?.let { content ->
-                    val turn = v.drawnTurn
-                    withContext(Dispatchers.IO) { contentWriter.write(date, contentWriter.ticket(date)) { repo?.saveContent(date, content, turn) } }
-                    content.recycle()
-                }
+                if (layered) takeContent(v)?.let { write -> withContext(Dispatchers.IO) { write() } }
                 flushCompositeSave(v)
             }
             onBack()
@@ -358,7 +375,8 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
                                 layered = base == null
                                 v.paper = base ?: BitmapFactory.decodeResource(c.resources, R.drawable.paper_watercolor)
                                 v.initCanvas(cw, ch)
-                                v.loadContent(content, repo?.turn(date))
+                                v.loadContent(content, repo?.turn(date), repo?.loadLayers(date)?.loaded())
+                                v.onLayersChanged = { infos, active -> layers = infos; activeLayer = active }
                                 view = v
                             }
                         },
@@ -456,7 +474,10 @@ fun DiaryEditorScreen(date: String, myUid: String = "", onBack: () -> Unit, prev
             containerHeightPx = toolbarContainerHeightPx,
             dock = toolbarDock,
             panelOpen = brushPanelOpen, onPanelOpen = { brushPanelOpen = it },
+            layered = layers.size > 1,
             trailing = {
+                // 필기가 종이와 한 장으로 합쳐진 옛 일기는 레이어를 나눠 저장할 수 없다.
+                if (layered) com.g1.sketchbook.brush.LayerButton(layers, activeLayer, 0, { view }, toolbarDock)
                 com.g1.sketchbook.brush.ScreenControls(
                     onRotate = { view?.rotate() },
                     locked = locked, onToggleLock = { locked = !locked },

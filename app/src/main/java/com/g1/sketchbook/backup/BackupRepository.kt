@@ -169,10 +169,15 @@ class BackupRepository {
      *  diary day that predates that feature (or hasn't been redrawn since), same as the local file
      *  possibly not existing. Pushed with [preserveAlpha]=true (like sketchbook pages) since it's a
      *  transparent PNG, not the opaque composite. */
-    fun pushDiaryDay(uid: String, date: String, bmp: Bitmap, turn: Int?, updatedAt: Long, contentBmp: Bitmap? = null): Boolean =
+    fun pushDiaryDay(uid: String, date: String, bmp: Bitmap, turn: Int?, updatedAt: Long, contentBmp: Bitmap?, layers: PageLayers?): Boolean =
         sendImage(root.child(uid).child("diary").child(date)) {
-            val payload = mutableMapOf<String, Any?>("updatedAt" to updatedAt, "image" to encode(bmp, preserveAlpha = true, turn = turn))
-            if (contentBmp != null) payload["content"] = encode(contentBmp, preserveAlpha = true, turn = turn)
+            val image = encode(bmp, preserveAlpha = true, turn = turn)
+            val payload = mutableMapOf<String, Any?>("updatedAt" to updatedAt, "image" to image)
+            if (contentBmp != null) {
+                val content = encode(contentBmp, preserveAlpha = true, turn = turn)
+                payload["content"] = content
+                payload["layers"] = encodeLayers(layers, MAX_PAGE_TEXT - image.length - content.length)
+            }
             payload
         }
 
@@ -238,6 +243,7 @@ class BackupRepository {
             updatedAt = s.child("updatedAt").getValue(Long::class.java) ?: return null,
             image = s.child("image").getValue(String::class.java) ?: return null,
             contentBase64 = s.child("content").getValue(String::class.java),
+            layers = readLayers(s.child("layers")),
         )
     }
 
@@ -340,8 +346,8 @@ class BackupRepository {
 
     companion object {
         private const val IMAGE_WAIT = 90_000L
-        /** 한 쪽을 한 번에 올릴 수 있는 글자 수. */
-        private const val MAX_PAGE_TEXT = 12_000_000
+        /** 한 쪽이나 하루치 일기를 한 번에 올릴 수 있는 글자 수. 서버는 16MB까지 받는다. */
+        private const val MAX_PAGE_TEXT = 15_000_000
         private val imageLine = Any()
         private var unsent: Task<Void>? = null
 
