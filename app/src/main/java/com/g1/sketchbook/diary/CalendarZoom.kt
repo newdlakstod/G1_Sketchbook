@@ -1,5 +1,6 @@
 package com.g1.sketchbook.diary
 
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.min
@@ -47,7 +48,7 @@ internal class CalendarSpace(
     /** 배율이 고르게 변하도록 지수로 잇고, 배율이 변한 만큼 자리도 옮긴다. 그래야 한 점을 잡고 줌하는 것처럼 보인다. */
     private fun between(a: Frame, b: Frame, t: Float): Frame {
         fun size(from: Float, to: Float) = from * exp(ln(to / from) * t)
-        fun part(from: Float, to: Float, now: Float) = if (kotlin.math.abs(to / from - 1f) < 0.01f) t else (now - from) / (to - from)
+        fun part(from: Float, to: Float, now: Float) = if (abs(to / from - 1f) < 0.01f) t else (now - from) / (to - from)
         val w = size(a.w, b.w)
         val h = size(a.h, b.h)
         return Frame(a.x + (b.x - a.x) * part(a.w, b.w, w), a.y + (b.y - a.y) * part(a.h, b.h, h), w, h)
@@ -87,15 +88,39 @@ internal class CalendarSpace(
 }
 
 /**
- * 손을 뗐을 때 머물 단계. 조금만 움직였으면 가까운 단계로 돌아오고, 빠르게 튕겼으면 조금만 움직여도 넘어간다.
- * 크게 오므리면 한 번에 두 단계도 간다. [speed]는 1초에 움직인 단계.
+ * 손을 뗐을 때 머물 단계. 조금만 움직였으면 [from]으로 돌아오고, 빠르게 튕겼으면 조금만 움직여도 넘어간다.
+ * 아무리 크게 움직여도 한 번에 한 단계만 간다. [speed]는 1초에 움직인 단계.
  */
 internal fun settleLevel(from: Int, zoom: Float, speed: Float): Int {
     val way = if (zoom >= from) 1 else -1
     val moved = (zoom - from) * way
-    val passed = moved.toInt()
-    val rest = moved - passed
     val fast = speed * way
-    val more = rest > 0.04f && fast > 1.6f || rest > 0.35f && fast > -1f
-    return (from + way * (passed + if (more) 1 else 0)).coerceIn(DAY_LEVEL, YEAR_LEVEL)
+    val go = moved > 0.04f && fast > 1.6f || moved > 0.35f && fast > -1f
+    return (if (go) from + way else from).coerceIn(DAY_LEVEL, YEAR_LEVEL)
+}
+
+/**
+ * 옆으로 밀고 손을 뗐을 때 넘길 방향. 왼쪽으로 밀었으면 다음(1), 오른쪽이면 이전(-1), 덜 밀었거나 되돌렸으면 0. 한 번에 한 장만 넘긴다.
+ * [moved]는 이번에 민 거리, [speed]는 1초에 움직인 거리, [flick]은 튕긴 것으로 보는 빠르기다.
+ */
+internal fun swipeTurn(moved: Float, speed: Float, width: Float, flick: Float): Int {
+    val way = if (moved < 0f) -1 else 1
+    val go = speed * way > flick || abs(moved) > width * 0.18f && speed * way > -flick
+    return if (moved != 0f && go) -way else 0
+}
+
+internal enum class TwoFingers { SWIPE, ZOOM }
+
+/**
+ * 두 손가락이 옆으로 미는 중인지 줌하는 중인지. 아직 모르면 null. 한 번 정하면 손을 뗄 때까지 바꾸지 않는다.
+ * [dx], [dy]는 두 손가락의 가운데가 움직인 거리, [spread]는 가운데에서 손가락까지의 거리가 변한 만큼이다.
+ */
+internal fun twoFingerMove(dx: Float, dy: Float, spread: Float, slop: Float): TwoFingers? {
+    val side = abs(dx)
+    val pinch = abs(spread)
+    return when {
+        side > slop && side > pinch * 1.5f && side > abs(dy) -> TwoFingers.SWIPE
+        pinch > slop && pinch * 1.5f >= side -> TwoFingers.ZOOM
+        else -> null
+    }
 }

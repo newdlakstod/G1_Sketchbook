@@ -80,15 +80,35 @@ class CalendarZoomTest {
     }
 
     @Test
+    fun twoFingersEitherSwipeOrZoom() {
+        assertEquals(TwoFingers.SWIPE, twoFingerMove(-60f, 10f, 12f, 20f))
+        assertEquals(TwoFingers.ZOOM, twoFingerMove(25f, 0f, 30f, 20f))
+        assertEquals(TwoFingers.ZOOM, twoFingerMove(30f, 0f, 30f, 20f))   // 한 손가락만 움직여 벌릴 때
+        assertNull(twoFingerMove(10f, 0f, 5f, 20f))
+        assertNull(twoFingerMove(15f, 90f, 4f, 20f))
+    }
+
+    @Test
+    fun aSwipeTurnsOnePage() {
+        assertEquals(1, swipeTurn(-300f, 0f, 1080f, 1500f))
+        assertEquals(-1, swipeTurn(300f, 0f, 1080f, 1500f))
+        assertEquals(1, swipeTurn(-900f, -9000f, 1080f, 1500f))
+        assertEquals(1, swipeTurn(-60f, -2000f, 1080f, 1500f))   // 짧게 튕기기
+        assertEquals(0, swipeTurn(-60f, 0f, 1080f, 1500f))
+        assertEquals(0, swipeTurn(-300f, 2000f, 1080f, 1500f))   // 밀다가 되돌리기
+        assertEquals(0, swipeTurn(0f, 0f, 1080f, 1500f))
+    }
+
+    @Test
     fun smallPinchesComeBackAndFlicksGoOn() {
         assertEquals(0, settleLevel(0, 0.2f, 0f))
         assertEquals(1, settleLevel(0, 0.5f, 0f))
         assertEquals(1, settleLevel(0, 0.1f, 3f))
         assertEquals(0, settleLevel(0, 0.5f, -2f))
         assertEquals(-1, settleLevel(0, -0.5f, 0f))
-        assertEquals(2, settleLevel(0, 1.6f, 0f))
-        assertEquals(1, settleLevel(0, 1.1f, 0f))
-        assertEquals(0, settleLevel(2, 0.3f, 0f))
+        assertEquals(1, settleLevel(0, 1.6f, 5f))   // 크게 오므려도 한 단계만
+        assertEquals(1, settleLevel(2, 0f, -5f))
+        assertEquals(1, settleLevel(2, 0.3f, 0f))
         assertEquals(2, settleLevel(2, 2.4f, 2f))
     }
 }

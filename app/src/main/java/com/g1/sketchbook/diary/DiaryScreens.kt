@@ -11,9 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,7 +62,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.ui.composed
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.gestures.calculateZoom
@@ -615,22 +615,51 @@ internal fun CalendarBackButton(onClick: () -> Unit, modifier: Modifier = Modifi
     }
 }
 
-/** 원래 크기에서 두 손가락을 오므리면 닫는다. 달력에서 벌려 들어온 하루 보기를 반대로 나가는 길이다. 확대한 그림을 줄이는 손짓과는 섞이지 않는다. */
-private fun Modifier.pinchToClose(atRest: () -> Boolean, onClose: () -> Unit) = composed {
+/**
+ * 하루 보기의 손짓. 원래 크기([atRest])에서 한 손가락이나 두 손가락으로 옆으로 밀면 [onTurn]으로 앞뒤 날(-1, 1)로 가고, 오므리면 [onClose]로 달력에 돌아간다.
+ * 벌리거나 이미 확대한 그림에서는 [onTransform]으로 확대하고 옮긴다. 두 손가락은 밀기와 줌 중 하나로 정하면 손을 뗄 때까지 그것만 한다.
+ */
+private fun Modifier.dayGestures(key: Any?, atRest: () -> Boolean, onTurn: (Int) -> Unit, onClose: () -> Unit, onTransform: (Offset, Float) -> Unit) = composed {
+    val turn by rememberUpdatedState(onTurn)
     val close by rememberUpdatedState(onClose)
     val rest by rememberUpdatedState(atRest)
-    pointerInput(Unit) {
+    val transform by rememberUpdatedState(onTransform)
+    pointerInput(key) {
+        val enough = 72.dp.toPx()
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false)
-            val ready = rest()
+            var mode = if (rest()) null else TwoFingers.ZOOM
+            val enlarged = mode != null
+            var drag = Offset.Zero
+            var size0 = 0f
             var pinch = 1f
             while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val event = awaitPointerEvent()
                 val fingers = event.changes.count { it.pressed }
-                if (fingers == 0) break
-                if (!ready || fingers < 2) continue
-                pinch *= event.calculateZoom()
-                if (pinch < 0.78f) { event.changes.forEach { it.consume() }; close(); break }
+                if (fingers == 0 || event.changes.any { it.isConsumed }) break
+                val pan = event.calculatePan()
+                val zoom = event.calculateZoom()
+                drag += pan
+                if (enlarged) transform(pan, zoom)
+                else if (mode != TwoFingers.ZOOM) {
+                    if (fingers >= 2) {
+                        val size = event.calculateCentroidSize(useCurrent = true)
+                        if (size0 == 0f) { size0 = size; if (mode == null) drag = Offset.Zero }
+                        if (mode == null) mode = twoFingerMove(drag.x, drag.y, size - size0, viewConfiguration.touchSlop)
+                    }
+                    if ((fingers == 1 || mode == TwoFingers.SWIPE) && kotlin.math.abs(drag.x) > enough) {
+                        event.changes.forEach { it.consume() }
+                        turn(if (drag.x > 0) -1 else 1)
+                        // 한 번 밀 때 하루씩만 넘긴다.
+                        while (awaitPointerEvent().changes.onEach { it.consume() }.any { it.pressed }) Unit
+                        break
+                    }
+                } else {
+                    pinch *= zoom
+                    if (pinch < 0.78f) { event.changes.forEach { it.consume() }; close(); break }
+                    transform(pan, zoom)
+                }
+                if (drag.getDistance() > viewConfiguration.touchSlop || fingers >= 2) event.changes.forEach { if (it.positionChanged()) it.consume() }
             }
         }
     }
@@ -669,11 +698,6 @@ private fun CleanDetailBody(
     var scale by remember(date) { mutableFloatStateOf(1f) }
     var offsetX by remember(date) { mutableFloatStateOf(0f) }
     var offsetY by remember(date) { mutableFloatStateOf(0f) }
-    // 좌우 스와이프로 전날/다음날 이동 — 확대 중(scale>1)일 때는 팬으로 쓰이므로 스와이프를 건드리지
-    // 않고, 배율이 1일 때만 누적해서 임계값을 넘으면 즉시 날짜를 바꾼다(release까지 기다리지 않음).
-    var swipeAccum by remember(date) { mutableFloatStateOf(0f) }
-    val density = LocalDensity.current
-    val swipeThresholdPx = with(density) { 72.dp.toPx() }
     BackHandler(enabled = showOverlayPlacement) { showOverlayPlacement = false }
     val dateLabel = "${parts[0]}.${parts[1]}.${parts[2]}"
     Box(modifier) {
@@ -684,17 +708,9 @@ private fun CleanDetailBody(
                     // 세워 그린 그림을 세운 화면에서 볼 때만 화면을 꽉 채운다. 나머지는 그림이 크게 잘리므로 통째로 보여 준다.
                     contentScale = if (landscape || displayBitmap.width > displayBitmap.height) ContentScale.Fit else ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
-                        .pinchToClose({ scale <= 1.01f }) { onBack?.invoke() }
-                        .pointerInput(date) {
-                            detectTransformGestures { _, pan, zoom, _ ->
-                                scale = (scale * zoom).coerceIn(1f, 5f)
-                                if (scale <= 1f) {
-                                    offsetX = 0f; offsetY = 0f
-                                    swipeAccum += pan.x
-                                    if (swipeAccum > swipeThresholdPx) { onNavigate(shiftDate(date, -1)); swipeAccum = 0f }
-                                    else if (swipeAccum < -swipeThresholdPx) { onNavigate(shiftDate(date, 1)); swipeAccum = 0f }
-                                } else { offsetX += pan.x; offsetY += pan.y }
-                            }
+                        .dayGestures(date, { scale <= 1.01f }, { onNavigate(shiftDate(date, it)) }, { onBack?.invoke() }) { pan, zoom ->
+                            scale = (scale * zoom).coerceIn(1f, 5f)
+                            if (scale <= 1f) { offsetX = 0f; offsetY = 0f } else { offsetX += pan.x; offsetY += pan.y }
                         }
                         .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offsetX; translationY = offsetY },
                 )
@@ -773,14 +789,7 @@ private fun CleanDetailBody(
                 }
             } else if (ready) {
                 Box(
-                    Modifier.fillMaxSize().pinchToClose({ true }) { onBack?.invoke() }.pointerInput(date) {
-                        detectHorizontalDragGestures(onDragCancel = { swipeAccum = 0f }) { change, dragAmount ->
-                            swipeAccum += dragAmount
-                            if (swipeAccum > swipeThresholdPx) { onNavigate(shiftDate(date, -1)); swipeAccum = 0f }
-                            else if (swipeAccum < -swipeThresholdPx) { onNavigate(shiftDate(date, 1)); swipeAccum = 0f }
-                            change.consume()
-                        }
-                    },
+                    Modifier.fillMaxSize().dayGestures(date, { true }, { onNavigate(shiftDate(date, it)) }, { onBack?.invoke() }) { _, _ -> },
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {

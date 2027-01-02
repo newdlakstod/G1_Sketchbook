@@ -5,8 +5,10 @@ import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -17,6 +19,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateCentroidSize
+import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -105,7 +109,8 @@ private val OverviewZoom = ln(1.9f)
 
 /**
  * 일기 탭의 달력 한 장. 두 손가락을 오므리면 보던 달이 줄어들어 반년(여섯 달), 연(열두 달)의 제자리로 들어가고, 벌리면 그 자리의 달이나 날이 커진다.
- * 월에서 날을 누르거나 벌리면 하루 보기가 열리고, 반년이나 연에서 달을 누르면 그달이 커진다. 거기서 길게 누르면 손가락 아래의 그림이 크게 뜬다.
+ * 줌은 늘 한 단계씩 간다. 월에서 날을 누르면 하루 보기가 열리고, 연이나 반년에서 달을 누르면 그쪽으로 한 단계 들어간다.
+ * 두 손가락으로 옆으로 밀면 앞뒤 달(반년, 해)로 넘어간다. 연이나 반년에서 길게 누르면 손가락 아래의 그림이 크게 뜬다.
  */
 @Composable
 fun DiaryCalendarScreen(
@@ -162,7 +167,7 @@ fun DiaryCalendarScreen(
         onReturned()
         motion[0] = scope.launch { animate(zoom, 0f, 0f, spring(1f, 300f, 0.002f)) { v, _ -> zoom = v } }
     }
-    BackHandler(level > MONTH_LEVEL) { goTo(MONTH_LEVEL) }
+    BackHandler(level > MONTH_LEVEL) { goTo(level - 1) }
 
     // 그림. 보는 달은 크게, 한 해 전체는 작게 읽어 둔다.
     var marked by remember(previewMarkedDates) { mutableStateOf(previewMarkedDates ?: emptySet()) }
@@ -251,6 +256,27 @@ fun DiaryCalendarScreen(
         year = to / 12; month = to % 12; focusDay = 1
         pickDay(dateOf(year, month, 1))
     }
+    // 두 손가락으로 옆으로 넘기기. 달력이 손가락을 따라 밀리고, 넘어가면 다음 장이 반대쪽에서 들어온다.
+    var slide by remember { mutableFloatStateOf(0f) }
+    var turning by remember { mutableStateOf(false) }
+    val sliding = remember { arrayOfNulls<Job>(1) }
+    /** [moved]는 이번에 민 거리, [speed]는 1초에 움직인 px. */
+    fun letGo(moved: Float, speed: Float) {
+        val far = screen.width
+        val delta = swipeTurn(moved, speed, far, with(density) { 500.dp.toPx() })
+        sliding[0]?.cancel()
+        turning = delta != 0
+        sliding[0] = scope.launch {
+            if (delta != 0) {
+                animate(slide, -delta * far * 0.7f, 0f, tween(110, easing = LinearEasing)) { v, _ -> slide = v }
+                if (level == MONTH_LEVEL) moveMonth(delta) else movePage(delta)
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                slide = delta * far * 0.5f
+                turning = false
+            }
+            animate(slide, 0f, 0f, spring(0.9f, 380f, 0.5f)) { v, _ -> slide = v }
+        }
+    }
     fun look(at: Offset) {
         val s = space ?: return
         val date = s.nearest(level, at.x, at.y, marked) ?: return
@@ -263,14 +289,14 @@ fun DiaryCalendarScreen(
         if (level > MONTH_LEVEL) {
             if (abs(zoom - level) > 0.1f || at.y < with(density) { (yearHeaderTop + YearHeaderHeight).toPx() }) return
             zoomToMonthAt(at)
-            goTo(MONTH_LEVEL)
+            goTo(level - 1)
         } else if (zoom < 0.1f) s.dayAt(month, at.x, at.y)?.let(::openDayAt)
     }
 
     val gestures = Modifier.pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            if (opening) return@awaitEachGesture
+            if (opening || turning) return@awaitEachGesture
             var moved = false
             var held = false
             var last = down.uptimeMillis
@@ -282,7 +308,7 @@ fun DiaryCalendarScreen(
                     if (event == null) { held = true; look(down.position); continue }
                     last = event.changes.first().uptimeMillis
                     if (event.changes.count { it.pressed } >= 2) {
-                        // 두 손가락: 손을 뗄 때까지 줌만 한다.
+                        // 두 손가락: 줌인지 옆으로 밀기인지 먼저 정하고, 손을 뗄 때까지 그것만 한다.
                         peek = null
                         motion[0]?.cancel()
                         val from = level
@@ -290,7 +316,14 @@ fun DiaryCalendarScreen(
                         var aim = from > MONTH_LEVEL && abs(zoom - from) < 0.05f   // 모아 보다가 벌리기 시작하면 그 자리의 달로 들어간다.
                         val day = if (from == MONTH_LEVEL) space?.dayAt(month, center.x, center.y) else null
                         if (day != null && abs(zoom) < 0.05f) focusDay = day
-                        val least = if (from == MONTH_LEVEL && day != null) DAY_LEVEL.toFloat() else MONTH_LEVEL.toFloat()
+                        // 한 번에 한 단계만. 월에서는 날짜 위에서 벌렸을 때만 하루로 들어간다.
+                        val least = if (from == MONTH_LEVEL && day == null) MONTH_LEVEL else from - 1
+                        val most = (from + 1).coerceAtMost(YEAR_LEVEL)
+                        var mode = if (abs(zoom - from) < 0.05f) null else TwoFingers.ZOOM
+                        val size0 = event.calculateCentroidSize(useCurrent = true)
+                        var drag = Offset.Zero
+                        sliding[0]?.cancel()
+                        val slide0 = slide
                         var raw = zoom
                         var speed = 0f
                         var settled = false
@@ -299,16 +332,32 @@ fun DiaryCalendarScreen(
                             val fingers = e.changes.count { it.pressed }
                             if (fingers >= 2) {
                                 val time = e.changes.first().uptimeMillis
+                                val gap = (time - last).coerceAtLeast(1)
+                                drag += e.calculatePan()
+                                if (mode == null) {
+                                    mode = twoFingerMove(drag.x, drag.y, e.calculateCentroidSize(useCurrent = true) - size0, viewConfiguration.touchSlop)
+                                    if (mode == TwoFingers.ZOOM) slide = 0f
+                                }
+                                if (mode != TwoFingers.ZOOM) {
+                                    if (mode == TwoFingers.SWIPE) {
+                                        slide = slide0 + drag.x
+                                        speed = speed * 0.6f + e.calculatePan().x * 1000f / gap * 0.4f
+                                    }
+                                    last = time
+                                    e.changes.forEach { it.consume() }
+                                    continue
+                                }
                                 val step = -ln(e.calculateZoom().coerceIn(0.5f, 2f)) / if (raw < 0f) DayZoom else OverviewZoom
                                 raw += step
                                 if (aim && raw < from) { aim = false; zoomToMonthAt(center) }
-                                if (time > last) speed = speed * 0.6f + step * 1000f / (time - last) * 0.4f
+                                speed = speed * 0.6f + step * 1000f / gap * 0.4f
                                 last = time
                                 // 더 갈 곳이 없으면 고무줄처럼 조금만 따라온다.
-                                zoom = if (raw > YEAR_LEVEL) YEAR_LEVEL + (raw - YEAR_LEVEL) * 0.3f else raw.coerceAtLeast(least)
+                                zoom = if (raw > most) most + ((raw - most) * 0.2f).coerceAtMost(0.15f) else raw.coerceAtLeast(least.toFloat())
                             } else {
                                 settled = true
-                                goTo(settleLevel(from, zoom, speed).coerceAtLeast(least.toInt()), speed.coerceIn(-6f, 6f))
+                                if (mode == TwoFingers.ZOOM) goTo(settleLevel(from, zoom, speed).coerceAtLeast(least), speed.coerceIn(-6f, 6f))
+                                else if (mode == TwoFingers.SWIPE) letGo(drag.x, speed) else letGo(0f, 0f)
                             }
                             e.changes.forEach { it.consume() }
                             if (fingers == 0) return@awaitEachGesture
@@ -335,17 +384,21 @@ fun DiaryCalendarScreen(
     val ink = if (dark) Color(YearPainter.INK) else MaterialTheme.colorScheme.onSurface
 
     Box(Modifier.fillMaxSize().clipToBounds().onPlaced { root[0] = it; screen = Size(it.size.width.toFloat(), it.size.height.toFloat()) }.then(gestures)) {
-        Canvas(Modifier.fillMaxSize()) {
+        if (dark) Canvas(Modifier.fillMaxSize()) {
             val s = space ?: return@Canvas
-            if (dark) {
-                val out = zoom.coerceIn(0f, 1f)
-                val pad = 8.dp.toPx()
-                fun mix(a: Float, b: Float) = a + (b - a) * out
-                val top = mix(s.month.top - WeekdayHeight.toPx(), (yearHeaderTop + YearHeaderHeight).toPx())
-                drawRoundRect(Color(YearPainter.GROUND), Offset(mix(s.month.left - pad, pad), top),
-                    Size(mix(s.month.width + pad * 2, size.width - pad * 2), mix(s.month.top + s.month.height, size.height - pad / 2) - top),
-                    CornerRadius(16.dp.toPx()), alpha = (1f + zoom).coerceIn(0f, 1f))
-            }
+            val out = zoom.coerceIn(0f, 1f)
+            val pad = 8.dp.toPx()
+            fun mix(a: Float, b: Float) = a + (b - a) * out
+            val top = mix(s.month.top - WeekdayHeight.toPx(), (yearHeaderTop + YearHeaderHeight).toPx())
+            drawRoundRect(Color(YearPainter.GROUND), Offset(mix(s.month.left - pad, pad), top),
+                Size(mix(s.month.width + pad * 2, size.width - pad * 2), mix(s.month.top + s.month.height, size.height - pad / 2) - top),
+                CornerRadius(16.dp.toPx()), alpha = (1f + zoom).coerceIn(0f, 1f))
+        }
+        Canvas(Modifier.fillMaxSize().graphicsLayer {
+            translationX = slide
+            alpha = (1f - abs(slide) / (screen.width * 0.7f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        }) {
+            val s = space ?: return@Canvas
             drawIntoCanvas {
                 // 월에서 반년까지는 반년 장을 줌한다. 반년과 연 사이에서는 보던 달이 그대로 이어지고 나머지 달이 서로 바뀐다.
                 val turn = (zoom - HALF_LEVEL).coerceIn(0f, 1f)
