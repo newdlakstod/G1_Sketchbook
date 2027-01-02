@@ -16,7 +16,6 @@ import android.graphics.Typeface
 import androidx.annotation.DrawableRes
 import androidx.core.content.res.ResourcesCompat
 import com.g1.sketchbook.R
-import com.g1.sketchbook.diary.WeekHeaders
 import com.g1.sketchbook.diary.YearPainter
 import java.util.Locale
 import kotlin.math.max
@@ -109,7 +108,7 @@ internal fun renderFrame(frame: Bitmap, style: FrameStyle, diary: Bitmap, date: 
 /** [days]는 일기를 넣은 날의 수. */
 internal class MonthPoster(val bitmap: Bitmap, val days: Int)
 
-/** 한 달을 연력과 같은 모습으로 그린다. 선과 칸 없이 그림만 놓고, 그림이 없는 날은 숫자를 옅게 쓴다. [month]는 0부터.
+/** 한 달을 연력과 같은 모습으로 그린다. 선과 칸 없이 그림만 놓고, 그림이 없는 날은 작은 점이다. [month]는 0부터.
  *  [loadDay]는 배경을 뺀 그날의 그림, [now]는 오늘이다. [checkActive]는 달을 바꿔 이 작업이 필요 없어졌을 때 예외를 던져 멈추게 한다. */
 internal fun renderMonthPoster(
     typeface: Typeface, year: Int, month: Int, now: String, loadDay: (String) -> Bitmap?, checkActive: () -> Unit = {},
@@ -123,16 +122,13 @@ internal fun renderMonthPoster(
     c.drawText("%d.%02d".format(Locale.US, year, month + 1), PosterSpec.WIDTH / 2, PosterSpec.TITLE_BASELINE, text)
 
     c.translate(PosterSpec.SIDE, PosterSpec.CALENDAR_TOP)
-    text.textSize = layout.cellWidth * 0.36f
-    text.alpha = 140
-    WeekHeaders.forEachIndexed { i, name -> c.drawText(name, (i + 0.5f) * layout.cellWidth, layout.label(month).height * 0.62f, text) }
     var drawn = 0
     val picture = { date: String ->
         checkActive()
         // 읽을 수 없는 날은 그림이 없는 날처럼 두고 계속한다.
         runCatching { loadDay(date) }.getOrNull()?.also { drawn++ }
     }
-    YearPainter(typeface).draw(c, layout, emptySet(), picture, now, null, zoom = 0f, focus = month, numberSize = 0.34f)
+    YearPainter(typeface).draw(c, layout, emptySet(), picture, now, null, focus = month, labels = false, fill = PosterSpec.FILL)
     return MonthPoster(out, drawn)
 }
 

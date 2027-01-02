@@ -54,10 +54,13 @@ internal object PosterSpec {
     const val SIDE = 130f
     const val TITLE_BASELINE = 260f
     const val TITLE_SIZE = 170f
-    private const val TOP = 350f
+    private const val TOP = 200f
     private const val BOTTOM = 130f
 
-    /** [month]월만 놓은 달력. 달 숫자 자리에는 요일을 쓴다. */
+    /** 그림이 칸을 채우는 비율. 크게 보는 한 장이라 연력보다 그림 사이를 조금 더 띄운다. */
+    const val FILL = 0.86f
+
+    /** [month]월만 놓은 달력. 달 숫자 자리는 제목과의 사이로 비워 둔다. */
     fun layout(year: Int, month: Int) = YearLayout(year, WIDTH - SIDE * 2, HEIGHT - TOP - BOTTOM, 1, first = month, count = 1)
 
     /** 주가 적은 달에 남는 자리의 절반. 제목과 달력을 함께 이만큼 내려 가운데에 놓는다. */

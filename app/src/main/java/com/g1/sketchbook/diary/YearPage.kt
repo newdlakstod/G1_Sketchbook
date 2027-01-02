@@ -99,6 +99,7 @@ internal class YearPainter(typeface: Typeface) {
         canvas: Canvas, layout: YearLayout, marked: Set<String>, picture: (String) -> Bitmap?, now: String, today: String?,
         place: ZoomPlace = ZoomPlace(0f, 0f, 0f, 0f, 1f, 1f), zoom: Float = 1f, focus: Int = 0, day: Int = 1, others: Float = 1f, withFocus: Boolean = true,
         /** 숫자 크기. 칸 너비에 대한 비율. */ numberSize: Float = 0f, ringWidth: Float = Float.MAX_VALUE, ink: Int = INK,
+        /** 달 숫자를 쓸지. */ labels: Boolean = true, /** 그림이 칸을 채우는 비율. 작을수록 그림 사이가 벌어진다. */ fill: Float = 0.95f,
     ) {
         val numbers = part(1f - kotlin.math.abs(zoom) * 2.2f)
         for (m in layout.months) {
@@ -109,7 +110,7 @@ internal class YearPainter(typeface: Typeface) {
             paint(label, if (today != null && today.startsWith(dateOf(layout.year, m, 1).take(7))) TEAL else MONTH, if (here) part(zoom * 2f - 1f) else others)
             label.textSize = w * 0.95f
             label.textAlign = Paint.Align.LEFT
-            if (label.alpha > 0) canvas.drawText("${m + 1}", name.left + w * 0.2f, name.top + name.height * 0.82f, label)
+            if (labels && label.alpha > 0) canvas.drawText("${m + 1}", name.left + w * 0.2f, name.top + name.height * 0.82f, label)
             for (d in 1..layout.days(m)) {
                 val c = place.map(layout.cell(m, d))
                 if (c.left > canvas.width || c.top > canvas.height || c.left + c.width < 0 || c.top + c.height < 0) continue
@@ -122,7 +123,7 @@ internal class YearPainter(typeface: Typeface) {
                 }
                 val image = picture(date)
                 if (image != null) {
-                    val fit = min(c.width * 0.95f / image.width, c.height * 0.95f / image.height)
+                    val fit = min(c.width * fill / image.width, c.height * fill / image.height)
                     val hw = image.width * fit / 2f
                     val hh = image.height * fit / 2f
                     box.set(c.centerX - hw, c.centerY - hh, c.centerX + hw, c.centerY + hh)
