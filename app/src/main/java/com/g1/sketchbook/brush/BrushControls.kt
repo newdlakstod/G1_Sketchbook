@@ -7,9 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
-import android.app.Activity
 import android.net.Uri
-import android.view.View
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -103,7 +101,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -399,7 +396,6 @@ fun BrushControls(
     var paletteEditInUse by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
-    val screenEdgeMargin = with(LocalDensity.current) { 20.dp.roundToPx() }
     val vertical = dock == ToolbarDock.LEFT || dock == ToolbarDock.RIGHT
     val popupAnchor: PopupPositionProvider = when (dock) {
         ToolbarDock.BOTTOM -> AboveAnchor(gap)
@@ -489,9 +485,8 @@ fun BrushControls(
     val toolPanel: @Composable () -> Unit = {
         // 포커스를 갖지 않는 팝업이라 열어 둔 채로 캔버스에 바로 그릴 수 있다.
         val stay = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false)
-        val blur = erasing && !collapsed
-        if (blur) { if (panelOpen) Popup(toolAnchor(screenEdgeMargin), null, stay) { BlurPanel(eraserBlur, onEraserBlur, dock, onClear = { confirmClear = true }) } }
-        else {
+        // 지우개의 막대 셋은 모두 버튼바 옆 줄에 있다([BrushSliders]).
+        if (!erasing || collapsed) {
             // 지우개로 바꾸면 이 자리가 통째로 사라지므로 상태도 여기 둬서 함께 버린다.
             val rollShown = remember { MutableTransitionState(false) }
             rollShown.targetState = panelOpen
@@ -614,6 +609,7 @@ fun BrushControls(
                 sizeDp, sizeRange, opacity,
                 tint = if (erasing) MaterialTheme.colorScheme.onSurfaceVariant else Color(color),
                 onSize = onSize, onOpacity = onOpacity, compact = !panelOpen, dock = dock,
+                blur = if (erasing) eraserBlur else null, onBlur = onEraserBlur, onClear = { confirmClear = true },
                 modifier = if (vertical) Modifier.height(along)
                 else Modifier.padding(horizontal = if (panelOpen) 10.dp else 30.dp).widthIn(max = ToolbarMaxWidth).fillMaxWidth(),
             )
@@ -684,7 +680,9 @@ private val SliderThumbPad = 18.dp
 @Composable
 private fun BrushSliders(
     sizeDp: Float, sizeRange: ClosedFloatingPointRange<Float>, opacity: Float, tint: Color,
-    onSize: (Float) -> Unit, onOpacity: (Float) -> Unit, compact: Boolean, dock: ToolbarDock, modifier: Modifier,
+    onSize: (Float) -> Unit, onOpacity: (Float) -> Unit, compact: Boolean, dock: ToolbarDock,
+    /** 지우개의 경계 블러. 붓이면 null. 펼쳤을 때만 세 번째 막대와 전체 지우기가 나온다. */
+    blur: Float?, onBlur: (Float) -> Unit, onClear: () -> Unit, modifier: Modifier,
 ) {
     val vertical = dock == ToolbarDock.LEFT || dock == ToolbarDock.RIGHT
     val span = sizeRange.endInclusive - sizeRange.start
@@ -717,14 +715,32 @@ private fun BrushSliders(
             drawRoundRect(edge, corner, box, CornerRadius(half), Stroke(1.dp.toPx()))
         }
     }
-    // 가로는 굵기가 왼쪽, 세로는 위쪽.
+    val soft: @Composable (Modifier) -> Unit = { m ->
+        val softness = ((blur ?: 0f) / BlurRange.endInclusive).coerceIn(0f, 1f)
+        BrushSlider(softness, "경계 블러", "경계 블러 ${(blur ?: 0f).toInt()}", { onBlur(it * BlurRange.endInclusive) }, compact, dock,
+            { Canvas(Modifier.size(50.dp)) { softDot(center, 15.dp.toPx(), softness, tint) } }, m) { at, from, to, thumb ->
+            drawSoftBar(at, from, to, idle)
+            val now = at(thumb, 0f)
+            if (vertical) clipRect(top = now.y) { drawSoftBar(at, from, to, tint) } else clipRect(right = now.x) { drawSoftBar(at, from, to, tint) }
+        }
+    }
+    // 가로는 굵기가 왼쪽, 세로는 위쪽. 지우개는 경계 블러와 전체 지우기가 이어진다.
+    val clear: @Composable () -> Unit = { IconBtn(Icons.Filled.Delete, "전체 지우기", tint = Color(0xFFE85555), onClick = onClear) }
     val pair: @Composable () -> Unit = {
         val thick = if (compact) GripTouchThickness else LaneOpenThickness
         val gap = Arrangement.spacedBy(if (compact) 16.dp else 0.dp)
         if (vertical) Column(Modifier.width(thick), verticalArrangement = gap, horizontalAlignment = Alignment.CenterHorizontally) {
             size(Modifier.weight(1f).fillMaxWidth()); if (!compact) ToolbarDivider(vertical = true); fade(Modifier.weight(1f).fillMaxWidth())
+            if (!compact && blur != null) {
+                ToolbarDivider(vertical = true); soft(Modifier.weight(1f).fillMaxWidth()); ToolbarDivider(vertical = true)
+                Box(Modifier.padding(vertical = 5.dp)) { clear() }
+            }
         } else Row(Modifier.height(thick), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
             size(Modifier.weight(1f).fillMaxHeight()); if (!compact) ToolbarDivider(vertical = false); fade(Modifier.weight(1f).fillMaxHeight())
+            if (!compact && blur != null) {
+                ToolbarDivider(vertical = false); soft(Modifier.weight(1f).fillMaxHeight()); ToolbarDivider(vertical = false)
+                Box(Modifier.padding(start = 3.dp, end = 7.dp)) { clear() }
+            }
         }
     }
     if (compact) Box(modifier) { pair() }
@@ -804,9 +820,7 @@ private fun BrushSlider(
         }
         if (held) {
             val gap = with(LocalDensity.current) { 10.dp.roundToPx() }
-            val here = LocalView.current
-            val activity = LocalContext.current as? Activity
-            Popup(remember(fraction, dock, here) { ValueAnchor(dock, fraction, gap) { here.windowShift(activity) } }, null, PopupProperties(focusable = false)) {
+            Popup(remember(fraction, dock) { ValueAnchor(dock, fraction, gap) }, null, PopupProperties(focusable = false)) {
                 Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp, tonalElevation = 3.dp) {
                     Column(Modifier.size(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.height(54.dp), contentAlignment = Alignment.Center) { dot() }
@@ -834,18 +848,9 @@ private suspend fun PointerInputScope.holdAndDrag(onHeld: (Boolean) -> Unit, onD
     } finally { onHeld(false) }
 }
 
-/** 이 화면 조각이 들어 있는 창이 앱 창에서 얼마나 떨어져 있는지. 팝업 안에서 띄우는 팝업은 이만큼 더해야 제자리에 뜬다. */
-private fun View.windowShift(activity: Activity?): IntOffset {
-    val app = activity?.window?.decorView ?: return IntOffset.Zero
-    val mine = IntArray(2); val base = IntArray(2)
-    rootView.getLocationOnScreen(mine); app.getLocationOnScreen(base)
-    return IntOffset(mine[0] - base[0], mine[1] - base[1])
-}
-
 /** 값 표시를 손잡이 옆, 버튼바 반대쪽에 띄운다. */
-private class ValueAnchor(private val dock: ToolbarDock, private val fraction: Float, private val gapPx: Int, private val shift: () -> IntOffset) : PopupPositionProvider {
+private class ValueAnchor(private val dock: ToolbarDock, private val fraction: Float, private val gapPx: Int) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-        @Suppress("NAME_SHADOWING") val anchorBounds = anchorBounds.translate(shift())
         val x = when (dock) {
             ToolbarDock.LEFT -> anchorBounds.right + gapPx
             ToolbarDock.RIGHT -> anchorBounds.left - popupContentSize.width - gapPx
@@ -1029,37 +1034,18 @@ private fun sizeLevel(sizeDp: Float, range: ClosedFloatingPointRange<Float>): In
     return (fraction * (SliderStepCount + 1)).roundToInt() + 1
 }
 
-/** 지우개를 한 번 더 누르면 굵기와 불투명도 막대 아래에 나오는 경계 블러 막대. 위의 두 막대([BrushSliders])와 같은 모양이고,
- *  오른쪽으로 갈수록 흐려지는 점이 값의 뜻을 보여 준다(2027-01-02). 전체 지우기 버튼이 오른쪽에 있다(2026-08-29). */
-@Composable
-private fun BlurPanel(blur: Float, onBlur: (Float) -> Unit, dock: ToolbarDock, onClear: () -> Unit) {
-    val tint = MaterialTheme.colorScheme.onSurfaceVariant
-    val idle = MaterialTheme.colorScheme.outline
-    val fraction = (blur / BlurRange.endInclusive).coerceIn(0f, 1f)
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))) {
-        Row(Modifier.width(288.dp).height(LaneOpenThickness).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            BrushSlider(
-                fraction, "경계 블러", "경계 블러 ${blur.toInt()}", { onBlur(it * BlurRange.endInclusive) }, compact = false,
-                // 이 막대는 버튼바가 옆에 있어도 늘 가로다.
-                dock = if (dock == ToolbarDock.BOTTOM) dock else ToolbarDock.TOP,
-                dot = { Canvas(Modifier.size(50.dp)) { softDot(center, 15.dp.toPx(), fraction, tint) } },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            ) { at, from, to, thumb ->
-                for (n in 0 until BlurDots) {
-                    val t = n / (BlurDots - 1f)
-                    val along = from + (to - from) * t
-                    softDot(at(along, 0f), 6.5.dp.toPx(), t, if (along <= thumb) tint else idle.copy(alpha = 0.6f))
-                }
-            }
-            ToolbarDivider(vertical = false)
-            Spacer(Modifier.width(6.dp))
-            IconBtn(Icons.Filled.Delete, "전체 지우기", tint = Color(0xFFE85555), onClick = onClear)
+/** 왼쪽은 또렷하고 오른쪽으로 갈수록 가장자리가 번지는 곧은 막대. 끝으로 갈수록 벌어지는 옅은 막대를 겹쳐 그린다. */
+private fun DrawScope.drawSoftBar(at: (along: Float, across: Float) -> Offset, from: Float, to: Float, color: Color) {
+    val half = 5.dp.toPx()
+    for (n in 0 until 12) {
+        val far = half * (0.25f + 1.6f * n / 11f)
+        val bar = Path().apply {
+            listOf(at(from, -half), at(to, -far), at(to, far), at(from, half)).forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }
+            close()
         }
+        drawPath(bar, color.copy(alpha = color.alpha * 0.24f))
     }
 }
-
-private const val BlurDots = 9
 
 /** 가장자리가 [soft](0~1)만큼 번진 점. */
 private fun DrawScope.softDot(center: Offset, radius: Float, soft: Float, color: Color) {

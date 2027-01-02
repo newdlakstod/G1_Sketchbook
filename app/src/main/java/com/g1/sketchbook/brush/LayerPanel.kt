@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -33,7 +35,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -88,6 +90,7 @@ internal fun LayerButton(layers: List<LayerInfo>, active: Int, page: Int, view: 
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LayerPanel(layers: List<LayerInfo>, active: Int, page: Int, view: () -> BrushView?) {
     val context = LocalContext.current
@@ -134,8 +137,13 @@ private fun LayerPanel(layers: List<LayerInfo>, active: Int, page: Int, view: ()
                 val at = layers.indexOf(now)
                 Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("불투명도", fontSize = 12.sp, color = colors.onSurfaceVariant)
-                    Slider(now.opacity, { view()?.setLayerOpacity(now.id, it) }, Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = "레이어 불투명도" },
-                        colors = SliderDefaults.colors(thumbColor = DaymoryTeal, activeTrackColor = DaymoryTeal, inactiveTrackColor = colors.surfaceVariant))
+                    Slider(now.opacity, { view()?.setLayerOpacity(now.id, it) }, Modifier.weight(1f).height(36.dp).padding(horizontal = 8.dp).semantics { contentDescription = "레이어 불투명도" },
+                        thumb = { Box(Modifier.size(16.dp).background(DaymoryTeal, CircleShape).border(2.dp, colors.surface, CircleShape)) },
+                        track = { state ->
+                            Box(Modifier.fillMaxWidth().height(4.dp).background(colors.surfaceVariant, CircleShape)) {
+                                Box(Modifier.fillMaxWidth(state.value.coerceIn(0f, 1f)).height(4.dp).background(DaymoryTeal, CircleShape))
+                            }
+                        })
                     Text("${(now.opacity * 100).roundToInt()}%", fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.width(36.dp))
                 }
                 Row(Modifier.fillMaxWidth()) {
