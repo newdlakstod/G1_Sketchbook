@@ -12,14 +12,15 @@ import kotlin.math.min
 
 internal fun dateOf(year: Int, month: Int, day: Int) = "%04d-%02d-%02d".format(java.util.Locale.US, year, month + 1, day)
 
-/** 연력 한 장의 자리. 작은 달 열두 개를 [columns]칸씩 놓는다. 좌표는 모두 왼쪽 위가 0인 px. */
-internal class YearLayout(val year: Int, val width: Float, maxHeight: Float, val columns: Int) {
+/** 여러 달을 모은 한 장의 자리. [first]월부터 [count]달을 [columns]칸씩 놓는다(연력은 열두 달, 반년은 여섯 달). 좌표는 모두 왼쪽 위가 0인 px. */
+internal class YearLayout(val year: Int, val width: Float, maxHeight: Float, val columns: Int, val first: Int = 0, count: Int = 12) {
     class Cell(val left: Float, val top: Float, val width: Float, val height: Float) {
         val centerX get() = left + width / 2f
         val centerY get() = top + height / 2f
     }
 
-    private val rows = 12 / columns
+    val months = first until first + count
+    private val rows = count / columns
     val cellWidth = width / (columns * 7 + MONTH_GAP * (columns - 1))
     private val labelHeight = cellWidth * 0.9f
     private val gapY = cellWidth * 0.3f
@@ -38,7 +39,7 @@ internal class YearLayout(val year: Int, val width: Float, maxHeight: Float, val
             days[m] = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
         }
         // 달이 쓰는 주의 수(4~6)만큼만 자리를 주어 위아래 달 사이가 벌어지지 않게 한다.
-        val weeks = IntArray(rows) { r -> (r * columns until (r + 1) * columns).maxOf { (firstDay[it] + days[it] + 6) / 7 } }
+        val weeks = IntArray(rows) { r -> (first + r * columns until first + (r + 1) * columns).maxOf { (firstDay[it] + days[it] + 6) / 7 } }
         // 그림은 세로가 긴 것이 많아 칸도 세로로 조금 길게 둔다.
         cellHeight = min(cellWidth * 1.5f, (maxHeight - labelHeight * rows - gapY * (rows - 1)) / weeks.sum()).coerceAtLeast(1f)
         for (r in 0 until rows) tops[r + 1] = tops[r] + labelHeight + cellHeight * weeks[r] + gapY
@@ -48,8 +49,8 @@ internal class YearLayout(val year: Int, val width: Float, maxHeight: Float, val
     fun days(month: Int) = days[month]
     /** [month]가 걸치는 주의 수(4~6). */
     fun weeks(month: Int) = (firstDay[month] + days[month] + 6) / 7
-    private fun left(month: Int) = (month % columns) * cellWidth * (7 + MONTH_GAP)
-    private fun top(month: Int) = tops[month / columns]
+    private fun left(month: Int) = ((month - first) % columns) * cellWidth * (7 + MONTH_GAP)
+    private fun top(month: Int) = tops[(month - first) / columns]
 
     /** 달 숫자가 놓이는 자리. 1일이 있는 줄 바로 위 왼쪽. */
     fun label(month: Int) = Cell(left(month), top(month), cellWidth * 7, labelHeight)
@@ -63,14 +64,14 @@ internal class YearLayout(val year: Int, val width: Float, maxHeight: Float, val
     fun monthAt(x: Float, y: Float): Int {
         val column = ((x + cellWidth * MONTH_GAP / 2f) / (cellWidth * (7 + MONTH_GAP))).toInt().coerceIn(0, columns - 1)
         val row = (rows - 1 downTo 0).firstOrNull { y >= tops[it] } ?: 0
-        return row * columns + column
+        return first + row * columns + column
     }
 
     /** ([x], [y])에서 가장 가까운, [dates]에 있는 날. 칸이 작아 손가락이 빗나가도 옆 칸까지는 찾아 준다. */
     fun nearest(x: Float, y: Float, dates: Set<String>, reach: Float = cellWidth * 1.3f): String? {
         var best: String? = null
         var least = reach
-        for (m in 0..11) for (d in 1..days[m]) {
+        for (m in months) for (d in 1..days[m]) {
             val c = cell(m, d)
             val away = hypot(c.centerX - x, c.centerY - y)
             if (away < least) dateOf(year, m, d).takeIf { it in dates }?.let { best = it; least = away }
@@ -91,18 +92,18 @@ internal class YearPainter(typeface: Typeface) {
 
     /**
      * [picture]는 배경을 뺀 작은 그림. 아직 읽는 중인 날은 비워 둔다. [today]가 null이면 오늘을 표시하지 않는다.
-     * [zoom]이 1이면 연력, 0이면 [focus]월만 남은 월 달력(그림 없는 날은 점 대신 숫자), -1이면 [day]일만 남는다. [place]는 그때의 자리다.
+     * [focus]월은 [zoom]에 따라 바뀐다. 1 이상이면 다른 달과 같은 작은 달, 0이면 월 달력(그림 없는 날은 점 대신 숫자), -1이면 [day]일만 남는다.
+     * 나머지 달은 [others]만큼 진하게 그린다. [withFocus]가 false면 나머지 달만 그린다. [place]는 그때의 자리다.
      */
     fun draw(
         canvas: Canvas, layout: YearLayout, marked: Set<String>, picture: (String) -> Bitmap?, now: String, today: String?,
-        place: ZoomPlace = ZoomPlace(0f, 0f, 0f, 0f, 1f, 1f), zoom: Float = 1f, focus: Int = 0, day: Int = 1,
+        place: ZoomPlace = ZoomPlace(0f, 0f, 0f, 0f, 1f, 1f), zoom: Float = 1f, focus: Int = 0, day: Int = 1, others: Float = 1f, withFocus: Boolean = true,
         /** 숫자 크기. 칸 너비에 대한 비율. */ numberSize: Float = 0f, ringWidth: Float = Float.MAX_VALUE, ink: Int = INK,
     ) {
-        val others = part((zoom - 0.15f) * 3f)
         val numbers = part(1f - kotlin.math.abs(zoom) * 2.2f)
-        for (m in 0..11) {
+        for (m in layout.months) {
             val here = m == focus
-            if (!here && others == 0f) continue
+            if (if (here) !withFocus else others <= 0f) continue
             val name = place.map(layout.label(m))
             val w = name.width / 7f
             paint(label, if (today != null && today.startsWith(dateOf(layout.year, m, 1).take(7))) TEAL else MONTH, if (here) part(zoom * 2f - 1f) else others)

@@ -7,7 +7,8 @@ import kotlin.math.min
 /** 달력의 줌 단계. 사이의 값은 두 손가락으로 오므리거나 벌리는 중이다. */
 internal const val DAY_LEVEL = -1
 internal const val MONTH_LEVEL = 0
-internal const val YEAR_LEVEL = 1
+internal const val HALF_LEVEL = 1
+internal const val YEAR_LEVEL = 2
 
 internal class Box4(val left: Float, val top: Float, val width: Float, val height: Float)
 
@@ -24,31 +25,42 @@ internal class ZoomPlace(private val ax: Float, private val ay: Float, private v
 }
 
 /**
- * 달력 한 장. 월 달력은 연력에서 한 달을 [month] 자리에 꽉 차게 키운 것이고, 하루는 거기서 한 칸을 화면에 꽉 차게 키운 것이다.
- * 연력은 ([yearLeft], [yearTop])에 놓인다.
+ * 달력 한 장. 하루, 월, 반년, 연이 한 달([place]의 focus)을 붙잡고 이어진다. 월 달력은 그 한 달을 [month] 자리에 꽉 차게 키운 것이고,
+ * 하루는 거기서 한 칸을 화면에 꽉 차게 키운 것이다. [half]와 [year]는 각각 ([halfLeft], [halfTop]), ([yearLeft], [yearTop])에 놓인다.
  */
 internal class CalendarSpace(
-    val layout: YearLayout, val month: Box4, val yearLeft: Float, val yearTop: Float, val width: Float, val height: Float,
+    val year: YearLayout, private val yearLeft: Float, private val yearTop: Float,
+    val half: YearLayout, private val halfLeft: Float, private val halfTop: Float,
+    val month: Box4, val width: Float, val height: Float,
 ) {
-    val monthCellWidth = month.width / 7f
-    private fun monthCellHeight(m: Int) = min(month.height / layout.weeks(m), monthCellWidth * 1.5f)
+    /** 어느 단계에서 focus월의 첫 칸 자리와 칸 크기. */
+    private class Frame(val x: Float, val y: Float, val w: Float, val h: Float)
 
-    /** [focus]월과 그달의 [day]일을 가운데 두고 [zoom]만큼 줌한 자리. 배율이 고르게 변하도록 지수로 잇는다. */
-    fun place(focus: Int, day: Int, zoom: Float): ZoomPlace {
+    val monthCellWidth = month.width / 7f
+
+    private fun frame(focus: Int, level: Int): Frame = when (level) {
+        MONTH_LEVEL -> Frame(month.left, month.top, monthCellWidth, min(month.height / year.weeks(focus), monthCellWidth * 1.5f))
+        HALF_LEVEL -> half.label(focus).let { Frame(halfLeft + it.left, halfTop + it.top + it.height, half.cellWidth, half.cellHeight) }
+        else -> year.label(focus).let { Frame(yearLeft + it.left, yearTop + it.top + it.height, year.cellWidth, year.cellHeight) }
+    }
+
+    /** 배율이 고르게 변하도록 지수로 잇고, 배율이 변한 만큼 자리도 옮긴다. 그래야 한 점을 잡고 줌하는 것처럼 보인다. */
+    private fun between(a: Frame, b: Frame, t: Float): Frame {
+        fun size(from: Float, to: Float) = from * exp(ln(to / from) * t)
+        fun part(from: Float, to: Float, now: Float) = if (kotlin.math.abs(to / from - 1f) < 0.01f) t else (now - from) / (to - from)
+        val w = size(a.w, b.w)
+        val h = size(a.h, b.h)
+        return Frame(a.x + (b.x - a.x) * part(a.w, b.w, w), a.y + (b.y - a.y) * part(a.h, b.h, h), w, h)
+    }
+
+    /** [layout]([half]나 [year])의 [focus]월을 [zoom] 단계의 자리에 맞춘 자리. 두 장 모두 그달이 같은 곳에 놓인다. */
+    fun place(layout: YearLayout, focus: Int, day: Int, zoom: Float): ZoomPlace {
+        val z = zoom.coerceIn(MONTH_LEVEL.toFloat(), YEAR_LEVEL.toFloat())
+        val low = z.toInt().coerceAtMost(YEAR_LEVEL - 1)
+        val f = between(frame(focus, low), frame(focus, low + 1), z - low)
         val first = layout.label(focus)
-        val ax = first.left
-        val ay = first.top + first.height
-        val wide = monthCellWidth / layout.cellWidth
-        val tall = monthCellHeight(focus) / layout.cellHeight
-        val z = zoom.coerceIn(0f, 1f)
-        val sx = exp(ln(wide) * (1 - z))
-        val sy = exp(ln(tall) * (1 - z))
-        // 배율이 줄어든 만큼 자리도 옮겨야 한 점을 잡고 줌하는 것처럼 보인다.
-        fun part(s: Float, from: Float) = if (from in 0.99f..1.01f) z else (from - s) / (from - 1f)
-        val base = ZoomPlace(ax, ay,
-            month.left + (yearLeft + ax - month.left) * part(sx, wide),
-            month.top + (yearTop + ay - month.top) * part(sy, tall), sx, sy)
-        if (zoom > 1f) return base.zoomed(width / 2f, height / 2f, width / 2f, height / 2f, 1f - (zoom - 1f) * 0.4f)
+        val base = ZoomPlace(first.left, first.top + first.height, f.x, f.y, f.w / layout.cellWidth, f.h / layout.cellHeight)
+        if (zoom > YEAR_LEVEL) return base.zoomed(width / 2f, height / 2f, width / 2f, height / 2f, 1f - (zoom - YEAR_LEVEL) * 0.4f)
         if (zoom >= 0f) return base
         val cell = base.map(layout.cell(focus, day))
         val full = min(width * 0.9f / cell.width, height * 0.7f / cell.height).coerceAtLeast(1.01f)
@@ -57,20 +69,33 @@ internal class CalendarSpace(
         return base.zoomed(cell.centerX, cell.centerY, cell.centerX + (width / 2f - cell.centerX) * go, cell.centerY + (height / 2f - cell.centerY) * go, k)
     }
 
-    fun monthAt(x: Float, y: Float) = layout.monthAt(x - yearLeft, y - yearTop)
+    /** 반년이나 연에서 (x, y)에 있는 달. */
+    fun monthAt(level: Int, x: Float, y: Float) = if (level == HALF_LEVEL) half.monthAt(x - halfLeft, y - halfTop) else year.monthAt(x - yearLeft, y - yearTop)
+
+    /** 반년이나 연에서 (x, y)에 가까운, [dates]에 있는 날. */
+    fun nearest(level: Int, x: Float, y: Float, dates: Set<String>): String? =
+        if (level == HALF_LEVEL) half.nearest(x - halfLeft, y - halfTop, dates, half.cellWidth * 2f)
+        else year.nearest(x - yearLeft, y - yearTop, dates, year.cellWidth * 2f)
 
     /** 월 달력에서 (x, y)에 있는 날. 날짜가 없는 자리면 null. */
     fun dayAt(focus: Int, x: Float, y: Float): Int? {
-        val p = place(focus, 1, 0f)
+        val p = place(year, focus, 1, 0f)
         val lx = p.layoutX(x)
         val ly = p.layoutY(y)
-        return (1..layout.days(focus)).firstOrNull { d -> layout.cell(focus, d).let { lx >= it.left && lx < it.left + it.width && ly >= it.top && ly < it.top + it.height } }
+        return (1..year.days(focus)).firstOrNull { d -> year.cell(focus, d).let { lx >= it.left && lx < it.left + it.width && ly >= it.top && ly < it.top + it.height } }
     }
 }
 
-/** 손을 뗐을 때 머물 단계. 조금만 움직였으면 [from]으로 돌아오고, 빠르게 튕겼으면 조금만 움직여도 넘어간다. [speed]는 1초에 움직인 단계. */
-internal fun settleLevel(from: Int, zoom: Float, speed: Float): Int = when {
-    speed > 1.6f && zoom > from + 0.04f || zoom > from + 0.35f && speed > -1f -> from + 1
-    speed < -1.6f && zoom < from - 0.04f || zoom < from - 0.35f && speed < 1f -> from - 1
-    else -> from
-}.coerceIn(DAY_LEVEL, YEAR_LEVEL)
+/**
+ * 손을 뗐을 때 머물 단계. 조금만 움직였으면 가까운 단계로 돌아오고, 빠르게 튕겼으면 조금만 움직여도 넘어간다.
+ * 크게 오므리면 한 번에 두 단계도 간다. [speed]는 1초에 움직인 단계.
+ */
+internal fun settleLevel(from: Int, zoom: Float, speed: Float): Int {
+    val way = if (zoom >= from) 1 else -1
+    val moved = (zoom - from) * way
+    val passed = moved.toInt()
+    val rest = moved - passed
+    val fast = speed * way
+    val more = rest > 0.04f && fast > 1.6f || rest > 0.35f && fast > -1f
+    return (from + way * (passed + if (more) 1 else 0)).coerceIn(DAY_LEVEL, YEAR_LEVEL)
+}

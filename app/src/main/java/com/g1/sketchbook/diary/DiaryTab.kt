@@ -99,12 +99,13 @@ import kotlinx.coroutines.withContext
 /** 월 달력에 놓는, 배경을 뺀 그림. 다른 탭에 다녀와도 다시 읽지 않는다. 그림을 고치면 열쇠([DiaryRepository.stamp])가 바뀐다. */
 private val DayThumbs = LruCache<String, Bitmap>(70)
 
-/** 두 손가락 사이가 이 배수(자연로그)만큼 변하면 한 단계가 넘어간다. 월과 연의 실제 배율과 비슷해 그림이 손가락을 따라온다. */
-private val ZoomPerLevel = ln(2.8f)
+/** 두 손가락 사이가 이 배수(자연로그)만큼 변하면 한 단계가 넘어간다. 실제 배율과 비슷해 그림이 손가락을 따라온다. */
+private val DayZoom = ln(2.8f)
+private val OverviewZoom = ln(1.9f)
 
 /**
- * 일기 탭의 달력 한 장. 두 손가락을 오므리면 보던 달이 줄어들어 연력의 제자리로 들어가고, 벌리면 그 자리의 달이나 날이 커진다.
- * 월에서 날을 누르거나 벌리면 하루 보기가 열리고, 연에서 달을 누르면 그달이 커진다. 연에서 길게 누르면 손가락 아래의 그림이 크게 뜬다.
+ * 일기 탭의 달력 한 장. 두 손가락을 오므리면 보던 달이 줄어들어 반년(여섯 달), 연(열두 달)의 제자리로 들어가고, 벌리면 그 자리의 달이나 날이 커진다.
+ * 월에서 날을 누르거나 벌리면 하루 보기가 열리고, 반년이나 연에서 달을 누르면 그달이 커진다. 거기서 길게 누르면 손가락 아래의 그림이 크게 뜬다.
  */
 @Composable
 fun DiaryCalendarScreen(
@@ -150,9 +151,9 @@ fun DiaryCalendarScreen(
         motion[0] = scope.launch {
             // 살짝 되튀며 멎는다. 하루로 들어갈 때는 튕기지 않고 그대로 뚫고 들어간다.
             val spec = if (target == DAY_LEVEL) spring<Float>(1f, 420f, 0.01f) else spring(0.82f, 320f, 0.001f)
-            val fromYear = zoom > 0f
+            val fromAbove = zoom > 0f
             // 월에서 멎을 때 지나치면 하루 쪽 줌이 되므로 그쪽으로는 넘지 않는다.
-            animate(zoom, target.toFloat(), speed, spec) { v, _ -> zoom = if (target == MONTH_LEVEL && fromYear) v.coerceAtLeast(0f) else v }
+            animate(zoom, target.toFloat(), speed, spec) { v, _ -> zoom = if (target == MONTH_LEVEL && fromAbove) v.coerceAtLeast(0f) else v }
             if (target == DAY_LEVEL) openDay(dateOf(year, month, focusDay))
         }
     }
@@ -161,7 +162,7 @@ fun DiaryCalendarScreen(
         onReturned()
         motion[0] = scope.launch { animate(zoom, 0f, 0f, spring(1f, 300f, 0.002f)) { v, _ -> zoom = v } }
     }
-    BackHandler(level == YEAR_LEVEL) { goTo(MONTH_LEVEL) }
+    BackHandler(level > MONTH_LEVEL) { goTo(MONTH_LEVEL) }
 
     // 그림. 보는 달은 크게, 한 해 전체는 작게 읽어 둔다.
     var marked by remember(previewMarkedDates) { mutableStateOf(previewMarkedDates ?: emptySet()) }
@@ -221,35 +222,46 @@ fun DiaryCalendarScreen(
                 val side = 16.dp.toPx()
                 val top = (yearHeaderTop + YearHeaderHeight + 8.dp).toPx()
                 val room = screen.height - top - 12.dp.toPx()
-                val layout = YearLayout(year, screen.width - side * 2, room, if (screen.width > room) 6 else 3)
-                CalendarSpace(layout, Box4(monthBox.left, monthBox.top, monthBox.width, monthBox.height),
-                    (screen.width - layout.width) / 2f, top + (room - layout.height).coerceAtLeast(0f) / 2f, screen.width, screen.height)
+                val wide = screen.width > room
+                val whole = YearLayout(year, screen.width - side * 2, room, if (wide) 6 else 3)
+                val half = YearLayout(year, screen.width - side * 2, room, if (wide) 3 else 2, first = month / 6 * 6, count = 6)
+                fun down(l: YearLayout) = top + (room - l.height).coerceAtLeast(0f) / 2f
+                CalendarSpace(whole, side, down(whole), half, side, down(half),
+                    Box4(monthBox.left, monthBox.top, monthBox.width, monthBox.height), screen.width, screen.height)
             }
         }
     }
-    val inYear by remember { derivedStateOf { zoom > 0.5f } }
+    /** 여러 달을 모아 보는 중(반년이나 연). */
+    val overview by remember { derivedStateOf { zoom > 0.5f } }
+    val wholeYear by remember { derivedStateOf { zoom > 1.5f } }
     var peek by remember { mutableStateOf<String?>(null) }
     var peekLow by remember { mutableStateOf(false) }
 
     fun openDayAt(day: Int) { focusDay = day; goTo(DAY_LEVEL) }
     fun moveMonth(delta: Int) {
-        if (inYear || opening) return
+        if (overview || opening) return
         val to = year * 12 + month + delta
         year = to / 12; month = to % 12; focusDay = 1
         pickDay(dateOf(year, month, 1))
     }
-    fun moveYear(delta: Int) { if (inYear) { year += delta; pickDay(dateOf(year, month, 1)) } }
+    /** 반년에서는 여섯 달, 연에서는 한 해를 넘긴다. */
+    fun movePage(delta: Int) {
+        if (!overview) return
+        val to = year * 12 + month + delta * if (wholeYear) 12 else 6
+        year = to / 12; month = to % 12; focusDay = 1
+        pickDay(dateOf(year, month, 1))
+    }
     fun look(at: Offset) {
         val s = space ?: return
-        val date = s.layout.nearest(at.x - s.yearLeft, at.y - s.yearTop, marked, s.layout.cellWidth * 2f) ?: return
+        val date = s.nearest(level, at.x, at.y, marked) ?: return
         if (date != peek) { peek = date; haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
         peekLow = at.y < screen.height / 2f
     }
-    fun zoomToMonthAt(at: Offset) { space?.let { month = it.monthAt(at.x, at.y); focusDay = 1; pickDay(dateOf(year, month, 1)) } }
+    fun zoomToMonthAt(at: Offset) { space?.let { month = it.monthAt(level, at.x, at.y); focusDay = 1; pickDay(dateOf(year, month, 1)) } }
     fun tap(at: Offset) {
         val s = space ?: return
-        if (level == YEAR_LEVEL) {
-            if (zoom < 0.9f || at.y < s.yearTop - 4) return
+        if (level > MONTH_LEVEL) {
+            if (abs(zoom - level) > 0.1f || at.y < with(density) { (yearHeaderTop + YearHeaderHeight).toPx() }) return
             zoomToMonthAt(at)
             goTo(MONTH_LEVEL)
         } else if (zoom < 0.1f) s.dayAt(month, at.x, at.y)?.let(::openDayAt)
@@ -264,7 +276,7 @@ fun DiaryCalendarScreen(
             var last = down.uptimeMillis
             try {
                 while (true) {
-                    val event = if (level == YEAR_LEVEL && !moved && !held) {
+                    val event = if (level > MONTH_LEVEL && !moved && !held) {
                         withTimeoutOrNull((viewConfiguration.longPressTimeoutMillis - (last - down.uptimeMillis)).coerceAtLeast(1)) { awaitPointerEvent() }
                     } else awaitPointerEvent()
                     if (event == null) { held = true; look(down.position); continue }
@@ -275,7 +287,7 @@ fun DiaryCalendarScreen(
                         motion[0]?.cancel()
                         val from = level
                         val center = event.calculateCentroid(useCurrent = true)
-                        var aim = from == YEAR_LEVEL && zoom > 0.95f   // 연에서 벌리기 시작하면 그 자리의 달로 들어간다.
+                        var aim = from > MONTH_LEVEL && abs(zoom - from) < 0.05f   // 모아 보다가 벌리기 시작하면 그 자리의 달로 들어간다.
                         val day = if (from == MONTH_LEVEL) space?.dayAt(month, center.x, center.y) else null
                         if (day != null && abs(zoom) < 0.05f) focusDay = day
                         val least = if (from == MONTH_LEVEL && day != null) DAY_LEVEL.toFloat() else MONTH_LEVEL.toFloat()
@@ -287,9 +299,9 @@ fun DiaryCalendarScreen(
                             val fingers = e.changes.count { it.pressed }
                             if (fingers >= 2) {
                                 val time = e.changes.first().uptimeMillis
-                                val step = -ln(e.calculateZoom().coerceIn(0.5f, 2f)) / ZoomPerLevel
+                                val step = -ln(e.calculateZoom().coerceIn(0.5f, 2f)) / if (raw < 0f) DayZoom else OverviewZoom
                                 raw += step
-                                if (aim && raw < YEAR_LEVEL) { aim = false; zoomToMonthAt(center) }
+                                if (aim && raw < from) { aim = false; zoomToMonthAt(center) }
                                 if (time > last) speed = speed * 0.6f + step * 1000f / (time - last) * 0.4f
                                 last = time
                                 // 더 갈 곳이 없으면 고무줄처럼 조금만 따라온다.
@@ -329,13 +341,19 @@ fun DiaryCalendarScreen(
                 val out = zoom.coerceIn(0f, 1f)
                 val pad = 8.dp.toPx()
                 fun mix(a: Float, b: Float) = a + (b - a) * out
-                val top = mix(s.month.top - WeekdayHeight.toPx(), s.yearTop - pad)
+                val top = mix(s.month.top - WeekdayHeight.toPx(), (yearHeaderTop + YearHeaderHeight).toPx())
                 drawRoundRect(Color(YearPainter.GROUND), Offset(mix(s.month.left - pad, pad), top),
                     Size(mix(s.month.width + pad * 2, size.width - pad * 2), mix(s.month.top + s.month.height, size.height - pad / 2) - top),
                     CornerRadius(16.dp.toPx()), alpha = (1f + zoom).coerceIn(0f, 1f))
             }
             drawIntoCanvas {
-                painter.draw(it.nativeCanvas, s.layout, marked, picture, today, today, s.place(month, focusDay, zoom), zoom, month, focusDay,
+                // 월에서 반년까지는 반년 장을 줌한다. 반년과 연 사이에서는 보던 달이 그대로 이어지고 나머지 달이 서로 바뀐다.
+                val turn = (zoom - HALF_LEVEL).coerceIn(0f, 1f)
+                val main = if (turn > 0f) s.year else s.half
+                if (turn > 0f && turn < 1f) painter.draw(it.nativeCanvas, s.half, marked, picture, today, today, s.place(s.half, month, focusDay, zoom), zoom, month,
+                    others = (1f - 1.7f * turn).coerceIn(0f, 1f), withFocus = false)
+                painter.draw(it.nativeCanvas, main, marked, picture, today, today, s.place(main, month, focusDay, zoom), zoom, month, focusDay,
+                    others = (if (turn > 0f) 1.7f * turn - 0.7f else (zoom - 0.15f) * 3f).coerceIn(0f, 1f),
                     numberSize = Dimens.Calendar.daySp.toPx() / s.monthCellWidth, ringWidth = 2.5.dp.toPx(), ink = ink.toArgb())
             }
         }
@@ -347,10 +365,10 @@ fun DiaryCalendarScreen(
             },
             contentSidePadding = 20.dp,
             actions = {
-                IconButton(onClick = { if (!inYear && !opening) onOpenPoster(year, month) }) {
+                IconButton(onClick = { if (!overview && !opening) onOpenPoster(year, month) }) {
                     Icon(Icons.Filled.FileDownload, "이 달을 달력 포스터로 저장", modifier = Modifier.size(Dimens.Calendar.editIcon))
                 }
-                IconButton(onClick = { if (!inYear && !opening) onOpenDiary(today) }) {
+                IconButton(onClick = { if (!overview && !opening) onOpenDiary(today) }) {
                     Icon(
                         com.g1.sketchbook.brush.IconDrawLine, "오늘 일기 그리기",
                         tint = MaterialTheme.colorScheme.primary,
@@ -381,35 +399,36 @@ fun DiaryCalendarScreen(
             }
             // 달력은 뒤의 캔버스가 그린다. 여기는 자리를 재고, 화면 읽기 기능에 날짜를 알려 준다.
             Column(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { c -> root[0]?.takeIf { it.isAttached }?.let { monthBox = it.localBoundingBoxOf(c, clipBounds = false) } }) {
-                if (!inYear) monthCells(year, month).chunked(7).filter { w -> w.any { it > 0 } }.forEach { week ->
+                if (!overview) monthCells(year, month).chunked(7).filter { w -> w.any { it > 0 } }.forEach { week ->
                     Row(Modifier.weight(1f).fillMaxWidth()) {
                         week.forEach { d ->
                             Box(Modifier.weight(1f).fillMaxHeight().then(if (d == 0) Modifier else Modifier.semantics {
                                 contentDescription = "${month + 1}월 ${d}일" + if (dateOf(year, month, d) in marked) ", 그림 있음" else ""
                                 onClick("하루 보기") { openDayAt(d); true }
-                                customActions = listOf(CustomAccessibilityAction("연력 보기") { goTo(YEAR_LEVEL); true })
+                                customActions = listOf(CustomAccessibilityAction("반년 보기") { goTo(HALF_LEVEL); true }, CustomAccessibilityAction("연력 보기") { goTo(YEAR_LEVEL); true })
                             }))
                         }
                     }
                 }
             }
         }
-        if (inYear) {
+        if (overview) {
+            val shown = if (wholeYear) 0..11 else (month / 6 * 6).let { it..it + 5 }
             Box(
                 Modifier.fillMaxWidth().padding(top = yearHeaderTop, start = 12.dp, end = 12.dp).height(YearHeaderHeight)
                     .graphicsLayer { alpha = (zoom * 5f - 4f).coerceIn(0f, 1f); translationY = 24.dp.toPx() * (1f - zoom).coerceIn(0f, 1f) }
                     .semantics {
-                        contentDescription = "${year}년 연력, 그림 ${marked.size}일"
-                        customActions = (0..11).map { m -> CustomAccessibilityAction("${m + 1}월 열기") { month = m; focusDay = 1; goTo(MONTH_LEVEL); true } }
+                        contentDescription = (if (wholeYear) "${year}년 연력, 그림 ${marked.size}일" else "${year}년 ${shown.first + 1}월부터 ${shown.last + 1}월까지")
+                        customActions = shown.map { m -> CustomAccessibilityAction("${m + 1}월 열기") { month = m; focusDay = 1; goTo(MONTH_LEVEL); true } }
                     },
             ) {
                 Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
-                    MonthArrow(pointLeft = true, unit = "해") { moveYear(-1) }
-                    Text("$year", fontFamily = Cavorting, fontSize = Dimens.Calendar.yearMonthSp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
+                    MonthArrow(pointLeft = true, unit = if (wholeYear) "해" else "여섯 달") { movePage(-1) }
+                    Text(if (wholeYear) "$year" else "%d.%02d-%02d".format(java.util.Locale.US, year, shown.first + 1, shown.last + 1), fontFamily = Cavorting, fontSize = Dimens.Calendar.yearMonthSp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
                         modifier = Modifier.padding(horizontal = 18.dp))
-                    MonthArrow(pointLeft = false, unit = "해") { moveYear(1) }
+                    MonthArrow(pointLeft = false, unit = if (wholeYear) "해" else "여섯 달") { movePage(1) }
                 }
-                IconButton(
+                if (wholeYear) IconButton(
                     onClick = {
                         val y = year; val m = marked; val p = small.toMap()
                         exporter.save("daymory_${y}_year") { renderYearPoster(typeface, y, m, p, today) }
