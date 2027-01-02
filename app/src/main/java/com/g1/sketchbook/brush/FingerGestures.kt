@@ -103,5 +103,18 @@ internal class FingerGestures(private val slop: Float, private val reach: Float,
     }
 }
 
+/** S펜을 쓰는 동안 화면에 닿은 손으로 할 수 있는 일. */
+internal enum class HandUse { ALL, TAPS, NONE }
+
+/**
+ * [now]에 새로 닿은 손을 어디까지 받을지. [penSeen]은 펜이 마지막으로 닿거나 떠 있던 때, [penLift]는 화면에서 뗀 때, [penDown]은 닿아 있는지.
+ * 펜이 가까이 있으면 손바닥일 수 있어 그리기는 막되, 글씨를 쓰다 잠깐 뗀 사이가 아니면 여러 손가락 터치는 받는다.
+ */
+internal fun handNearPen(now: Long, penSeen: Long, penLift: Long, penDown: Boolean): HandUse = when {
+    now - penSeen >= (if (penDown) 2000 else 700) -> HandUse.ALL
+    !penDown && now - penLift >= 250 -> HandUse.TAPS
+    else -> HandUse.NONE
+}
+
 /** S펜을 누르는 힘(0~1)을 선 굵기 비율로 바꾼다. 보통 힘(0.5)이면 고른 굵기 그대로다. */
 internal fun pressWidth(pressure: Float) = (0.25f + 1.5f * pressure).coerceIn(0.25f, 1f)

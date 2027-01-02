@@ -233,6 +233,9 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
     private var penSeen = -10_000L
     private var penDown = false
     private var palmMuted = false
+    /** 막 쓴 S펜 때문에 무시하는 손이라도, 펜을 뗀 뒤 새로 닿았으면 여러 손가락 터치(되돌리기 등)는 받는다. */
+    private var tapsOnly = false
+    private var penLift = -10_000L
     /** 지금 선을 긋는 S펜의 힘. 손가락이면 -1. */
     private var penPress = -1f
     private var strokeAt = 0L
@@ -745,11 +748,17 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         val now = SystemClock.uptimeMillis()
         val pen = (0 until e.pointerCount).firstOrNull { isPen(e, it) }
         if (pen == null) {
-            if (e.actionMasked == MotionEvent.ACTION_DOWN)
-                palmMuted = now - penSeen < (if (penDown) 2000 else 700)
-            return if (palmMuted) true else handleTouch(e)
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                val hand = handNearPen(now, penSeen, penLift, penDown)
+                palmMuted = hand != HandUse.ALL
+                tapsOnly = hand == HandUse.TAPS
+            }
+            if (!palmMuted) return handleTouch(e)
+            if (tapsOnly) handleTaps(e)
+            return true
         }
         penSeen = now
+        tapsOnly = false
         palmMuted = true   // 펜과 함께 닿은 손은 모두 뗄 때까지 무시한다
         val action = when (e.actionMasked) {
             MotionEvent.ACTION_POINTER_DOWN -> if (e.actionIndex == pen) MotionEvent.ACTION_DOWN else return true
@@ -757,7 +766,7 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
             else -> e.actionMasked
         }
         if (action == MotionEvent.ACTION_DOWN) penDown = true
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) penDown = false
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) { penDown = false; penLift = now }
         if (e.pointerCount == 1) return handleTouch(e)
         val only = onlyPointer(e, pen, action)
         handleTouch(only)
@@ -782,6 +791,16 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         return out
     }
 
+    /** 그리기와 확대는 빼고 여러 손가락 터치만 알아본다. */
+    private fun handleTaps(e: MotionEvent) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> fingers.reset()
+            MotionEvent.ACTION_POINTER_DOWN -> { measure(e); fingers.down(e.pointerCount, midAllX, midAllY, spreadAll, e.eventTime) }
+            MotionEvent.ACTION_MOVE -> if (e.pointerCount >= 2) { measure(e); fingers.move(midAllX, midAllY, spreadAll, true) }
+            MotionEvent.ACTION_POINTER_UP -> fingers.up(e.pointerCount, e.eventTime)?.let { if (!eyedropArmed) fire(it) }
+        }
+    }
+
     private fun handleTouch(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
             if (strokeStarted) discardStroke()   // 손바닥이 긋던 선 위로 펜이 닿은 경우
@@ -801,11 +820,9 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
             stylusButtonDown = stylusButtonNow
             onStylusButtonChanged?.invoke(stylusButtonNow)
         }
-        // SystemClock.uptimeMillis()를 쓴다 — MotionEvent.getEventTime()/getHistoricalEventTime()이
-        // 이 시계 기준이라, 아래(스무딩 브러시) historical point 처리에서 실제 이벤트 시각과 맞아떨어지게
-        // 하려면 여기 lt/now도 반드시 같은 시계여야 한다(System.currentTimeMillis()와 섞으면 dt가
-        // 완전히 틀어짐).
-        val now = SystemClock.uptimeMillis()
+        // 처리하는 시각이 아니라 실제로 닿은 시각을 쓴다(SystemClock.uptimeMillis()와 같은 시계). 선을 그은 직후에는 저장용
+        // 사본을 뜨느라 터치가 밀려 처리되는데, 그러면 짧은 터치를 길게 누른 것으로 보고 첫 되돌리기를 놓쳤다.
+        val now = e.eventTime
         // Eyedropper: while armed (toolbar button) or already dragging, every touch is a colour pick,
         // never a stroke — handled entirely separately from drawing/gestures below.
         if (eyedropArmed || eyedropDragging) {

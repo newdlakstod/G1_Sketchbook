@@ -96,6 +96,16 @@ class FingerGesturesTest {
     }
 
     @Test
+    fun tapsWorkSoonAfterThePenLeaves() {
+        assertEquals("쓰다 잠깐 뗀 사이", HandUse.NONE, handNearPen(1100, 1000, 1000, false))
+        assertEquals("펜을 떼고 바로 되돌리기", HandUse.TAPS, handNearPen(1400, 1000, 1000, false))
+        assertEquals("펜이 떠 있는 동안", HandUse.TAPS, handNearPen(5000, 4990, 1000, false))
+        assertEquals("펜이 닿아 있는 동안", HandUse.NONE, handNearPen(5000, 4000, 1000, true))
+        assertEquals(HandUse.ALL, handNearPen(1700, 1000, 1000, false))
+        assertEquals(HandUse.ALL, handNearPen(9000, 1000, 0, true))
+    }
+
+    @Test
     fun pressureOnlyNarrowsTheLine() {
         assertEquals(1f, pressWidth(0.5f), 0f)
         assertEquals(1f, pressWidth(1f), 0f)
