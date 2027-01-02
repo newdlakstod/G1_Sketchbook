@@ -1,5 +1,7 @@
 package com.g1.sketchbook.diary.export
 
+import com.g1.sketchbook.diary.YearLayout
+
 /** 내보내기 이미지의 좌표 계산. 안드로이드에 기대지 않아 단위 테스트로 확인한다. */
 internal data class ExportRect(val left: Float, val top: Float, val width: Float, val height: Float) {
     val right get() = left + width
@@ -45,25 +47,25 @@ internal fun photoCanvas(width: Int, height: Int): Pair<Int, Int>? {
     }
 }
 
-/** 달력 포스터 좌표. 목업 크기(468×624) 기준이고 [SCALE]배로 저장한다. */
+/** 달력 포스터(3:4) 좌표. 달력은 연력과 같은 [YearLayout]에 한 달만 크게 놓은 것이다. */
 internal object PosterSpec {
-    const val WIDTH = 468f
-    const val HEIGHT = 624f
-    const val SCALE = 2048f / WIDTH
-    val grid = ExportRect(36f, 124f, 396f, 465f)
-    const val CELL_WIDTH = 396f / 7f
+    const val WIDTH = 2048f
+    const val HEIGHT = 2730f
+    const val SIDE = 130f
+    const val TITLE_BASELINE = 260f
+    const val TITLE_SIZE = 170f
+    private const val TOP = 350f
+    private const val BOTTOM = 130f
 
-    fun cell(row: Int, col: Int, weeks: Int): ExportRect {
-        val h = grid.height / weeks
-        return ExportRect(grid.left + col * CELL_WIDTH, grid.top + row * h, CELL_WIDTH, h)
-    }
+    /** [month]월만 놓은 달력. 달 숫자 자리에는 요일을 쓴다. */
+    fun layout(year: Int, month: Int) = YearLayout(year, WIDTH - SIDE * 2, HEIGHT - TOP - BOTTOM, 1, first = month, count = 1)
 
-    /** 칸에서 날짜 숫자 아래, 그림이 들어가는 자리. */
-    fun inkArea(cell: ExportRect) = ExportRect(cell.left + 3f, cell.top + 22f, cell.width - 6f, cell.height - 26f)
+    /** 주가 적은 달에 남는 자리의 절반. 제목과 달력을 함께 이만큼 내려 가운데에 놓는다. */
+    fun shift(layout: YearLayout) = (HEIGHT - TOP - BOTTOM - layout.height).coerceAtLeast(0f) / 2f
+
+    /** 달력의 위쪽 자리([shift]를 빼고). */
+    const val CALENDAR_TOP = TOP
 }
-
-/** 일요일부터 시작하는 달력의 주 수(4~6). [firstDow]는 1일의 요일(일요일 0). */
-internal fun monthWeeks(firstDow: Int, days: Int): Int = (firstDow + days + 6) / 7
 
 /** 투명한 그림에서 실제로 그려진 부분. 비어 있으면 null. */
 internal fun inkBounds(pixels: IntArray, width: Int, height: Int): ExportRect? {
@@ -83,15 +85,4 @@ internal fun inkBounds(pixels: IntArray, width: Int, height: Int): ExportRect? {
     return ExportRect(minX.toFloat(), minY.toFloat(), (maxX - minX + 1).toFloat(), (maxY - minY + 1).toFloat())
 }
 
-/** 그려진 부분 [ink]를 [area] 가운데에 맞춘 자리. 종이 전체를 맞출 때의 [MAX_INK_ZOOM]배까지만 키워서
- *  점 하나만 찍은 일기가 지나치게 커지지 않게 한다. */
-internal fun inkPlacement(paperWidth: Float, paperHeight: Float, ink: ExportRect, area: ExportRect): ExportRect {
-    val paperFit = minOf(area.width / paperWidth, area.height / paperHeight)
-    val scale = minOf(area.width / ink.width, area.height / ink.height, paperFit * MAX_INK_ZOOM)
-    val w = ink.width * scale
-    val h = ink.height * scale
-    return ExportRect(area.left + (area.width - w) / 2, area.top + (area.height - h) / 2, w, h)
-}
-
 private const val INK_ALPHA = 16
-private const val MAX_INK_ZOOM = 1.6f

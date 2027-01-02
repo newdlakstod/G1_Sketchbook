@@ -10,7 +10,6 @@ import com.g1.sketchbook.diary.export.FrameStrip
 import com.g1.sketchbook.diary.export.FrameStyle
 import com.g1.sketchbook.diary.export.MonthPosterScreen
 import com.g1.sketchbook.diary.export.PolaroidScreen
-import com.g1.sketchbook.diary.export.PosterDay
 import com.g1.sketchbook.ui.IconSaveCalendar
 import com.g1.sketchbook.ui.IconSaveFrame
 import com.g1.sketchbook.ui.IconSavePolaroid
@@ -35,8 +34,8 @@ private fun PolaroidPreview() = DaymoryTheme(mode = ThemeMode.LIGHT) {
 @Composable
 private fun MonthPosterPreview() = DaymoryTheme(mode = ThemeMode.LIGHT) {
     MonthPosterScreen(
-        2026, 11, onClose = {},
-        loadDay = { date -> if (date.takeLast(2).toInt() % 3 == 0) PosterDay(sampleDiarySketch(), inkOnly = false) else null },
+        2026, 11, today = "2026-12-24", onClose = {},
+        loadDay = { date -> if (date.takeLast(2).toInt() % 3 == 0) sampleDiarySketch(paper = false) else null },
     )
 }
 

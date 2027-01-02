@@ -1,5 +1,6 @@
 package com.g1.sketchbook.diary.export
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.g1.sketchbook.diary.MonthArrow
+import com.g1.sketchbook.diary.YearPainter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -37,7 +39,7 @@ import kotlinx.coroutines.withContext
 
 /** 달력 포스터 미리보기 화면. 큰 달력에서 보던 달로 시작하고, 여기서 달을 바꿔도 큰 달력은 그대로다. */
 @Composable
-internal fun MonthPosterScreen(year: Int, month: Int, loadDay: (String) -> PosterDay?, onClose: () -> Unit) {
+internal fun MonthPosterScreen(year: Int, month: Int, today: String, loadDay: (String) -> Bitmap?, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val typeface = remember(ctx) { handwriting(ctx) }
     var shown by remember { mutableIntStateOf(year * 12 + month) }
@@ -51,7 +53,7 @@ internal fun MonthPosterScreen(year: Int, month: Int, loadDay: (String) -> Poste
     LaunchedEffect(shown) {
         val made = withContext(Dispatchers.IO) {
             try {
-                renderMonthPoster(typeface, shownYear, shownMonth, loadDay) { ensureActive() }
+                renderMonthPoster(typeface, shownYear, shownMonth, today, loadDay) { ensureActive() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {   // 메모리 부족 포함
@@ -69,7 +71,7 @@ internal fun MonthPosterScreen(year: Int, month: Int, loadDay: (String) -> Poste
         ExportBody(
             preview = {
                 Box(
-                    Modifier.aspectRatio(PosterSpec.WIDTH / PosterSpec.HEIGHT).shadow(4.dp).background(Color.White),
+                    Modifier.aspectRatio(PosterSpec.WIDTH / PosterSpec.HEIGHT).shadow(4.dp).background(Color(YearPainter.GROUND)),
                     contentAlignment = Alignment.Center,
                 ) {
                     val p = poster
@@ -99,7 +101,7 @@ internal fun MonthPosterScreen(year: Int, month: Int, loadDay: (String) -> Poste
     }
 }
 
-/** 포스터는 늘 흰 바탕이라 글자색도 고정한다. */
+/** 포스터는 늘 밝은 바탕이라 글자색도 고정한다. */
 @Composable
 private fun Notice(text: String) {
     Text(text, fontSize = 14.sp, color = Color(0xFF5C6370),

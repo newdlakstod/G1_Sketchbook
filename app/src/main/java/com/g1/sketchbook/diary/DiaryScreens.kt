@@ -121,7 +121,6 @@ import com.g1.sketchbook.diary.export.FrameStrip
 import com.g1.sketchbook.diary.export.FrameStyle
 import com.g1.sketchbook.diary.export.MonthPosterScreen
 import com.g1.sketchbook.diary.export.PolaroidScreen
-import com.g1.sketchbook.diary.export.PosterDay
 import com.g1.sketchbook.diary.export.handwriting
 import com.g1.sketchbook.diary.export.loadFrameImage
 import com.g1.sketchbook.diary.export.rememberExporter
@@ -571,19 +570,13 @@ fun DiaryDayScreen(
 fun DiaryPosterScreen(year: Int, month: Int, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val repo = remember(ctx) { DiaryRepository(ctx) }
-    MonthPosterScreen(year, month, { posterDay(repo, it) }, onClose)
+    MonthPosterScreen(year, month, repo.today(), { repo.loadCutout(it, POSTER_DAY_PX) }, onClose)
 }
 
 private class PolaroidWriting(val date: String, val bitmap: Bitmap, val showDate: Boolean)
 
-/** 포스터 한 칸에 넣을 그림. 그림만 따로 저장된 날은 그것을, 예전 일기는 종이까지 합쳐진 그림을 쓴다. */
-private fun posterDay(repo: DiaryRepository?, date: String): PosterDay? {
-    if (repo == null || !repo.hasEntry(date)) return null
-    repo.loadContentSampled(date, POSTER_DAY_PX)?.let { return PosterDay(it, inkOnly = true) }
-    return repo.loadDisplay(date, POSTER_DAY_PX)?.let { PosterDay(it, inkOnly = false) }
-}
-
-private const val POSTER_DAY_PX = 1200
+/** 포스터 한 칸에 들어가는 그림의 긴 변. */
+private const val POSTER_DAY_PX = 384
 
 /** 저장용으로 일기를 줄이지 않고 읽는다. 메모리가 모자라면 null — 화면에 띄운 그림을 대신 쓴다. */
 private fun loadFullDiary(repo: DiaryRepository?, date: String): Bitmap? =

@@ -10,17 +10,14 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.annotation.DrawableRes
 import androidx.core.content.res.ResourcesCompat
 import com.g1.sketchbook.R
-import com.g1.sketchbook.diary.MonthNames
 import com.g1.sketchbook.diary.WeekHeaders
-import java.util.Calendar
-import java.util.GregorianCalendar
+import com.g1.sketchbook.diary.YearPainter
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -109,78 +106,35 @@ internal fun renderFrame(frame: Bitmap, style: FrameStyle, diary: Bitmap, date: 
 
 // ---------------- 달력 포스터 ----------------
 
-/** 포스터 한 칸에 넣을 그림. [inkOnly]면 종이 없이 그림만 있는 투명한 이미지다. */
-internal class PosterDay(val bitmap: Bitmap, val inkOnly: Boolean)
-
 /** [days]는 일기를 넣은 날의 수. */
 internal class MonthPoster(val bitmap: Bitmap, val days: Int)
 
-/** 한 달을 벽걸이 달력 한 장으로 그린다. 하루씩 읽어 그리고 바로 비운다. [month]는 0부터.
- *  [checkActive]는 달을 바꿔 이 작업이 필요 없어졌을 때 예외를 던져 멈추게 한다. */
+/** 한 달을 연력과 같은 모습으로 그린다. 선과 칸 없이 그림만 놓고, 그림이 없는 날은 숫자를 옅게 쓴다. [month]는 0부터.
+ *  [loadDay]는 배경을 뺀 그날의 그림, [now]는 오늘이다. [checkActive]는 달을 바꿔 이 작업이 필요 없어졌을 때 예외를 던져 멈추게 한다. */
 internal fun renderMonthPoster(
-    typeface: Typeface, year: Int, month: Int, loadDay: (String) -> PosterDay?, checkActive: () -> Unit = {},
+    typeface: Typeface, year: Int, month: Int, now: String, loadDay: (String) -> Bitmap?, checkActive: () -> Unit = {},
 ): MonthPoster {
-    val cal = GregorianCalendar(year, month, 1)
-    val offset = cal.get(Calendar.DAY_OF_WEEK) - 1
-    val days = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-    val weeks = monthWeeks(offset, days)
-    val out = Bitmap.createBitmap(
-        (PosterSpec.WIDTH * PosterSpec.SCALE).roundToInt(), (PosterSpec.HEIGHT * PosterSpec.SCALE).toInt(), Bitmap.Config.ARGB_8888,
-    )
+    val out = Bitmap.createBitmap(PosterSpec.WIDTH.toInt(), PosterSpec.HEIGHT.toInt(), Bitmap.Config.ARGB_8888)
     val c = Canvas(out)
-    c.drawColor(android.graphics.Color.WHITE)
-    c.scale(PosterSpec.SCALE, PosterSpec.SCALE)
+    c.drawColor(YearPainter.GROUND)
+    val layout = PosterSpec.layout(year, month)
+    c.translate(0f, PosterSpec.shift(layout))
+    val text = textPaint(typeface, PosterSpec.TITLE_SIZE, YearPainter.INK.toLong(), Paint.Align.CENTER)
+    c.drawText("%d.%02d".format(Locale.US, year, month + 1), PosterSpec.WIDTH / 2, PosterSpec.TITLE_BASELINE, text)
 
-    c.drawTextCentered(MonthNames[month], 36f, 62f, textPaint(typeface, 58f, NAVY))
-    c.drawTextCentered("$year", 432f, 70f, textPaint(typeface, 28f, POSTER_GREY, Paint.Align.RIGHT))
-    WeekHeaders.forEachIndexed { i, name ->
-        c.drawTextCentered(name, PosterSpec.grid.left + (i + 0.5f) * PosterSpec.CELL_WIDTH, 110f,
-            textPaint(typeface, 16f, if (i == 0) SUNDAY_RED else POSTER_GREY, Paint.Align.CENTER))
-    }
-
-    val cells = (1..days).map { d -> (d + offset - 1).let { PosterSpec.cell(it / 7, it % 7, weeks) } }
+    c.translate(PosterSpec.SIDE, PosterSpec.CALENDAR_TOP)
+    text.textSize = layout.cellWidth * 0.36f
+    text.alpha = 140
+    WeekHeaders.forEachIndexed { i, name -> c.drawText(name, (i + 0.5f) * layout.cellWidth, layout.label(month).height * 0.62f, text) }
     var drawn = 0
-    for (d in 1..days) {
+    val picture = { date: String ->
         checkActive()
-        // 읽을 수 없는 날은 그 칸만 비우고 계속한다.
-        runCatching {
-            val day = loadDay("%04d-%02d-%02d".format(Locale.US, year, month + 1, d)) ?: return@runCatching
-            drawn++
-            drawPosterDay(c, day, cells[d - 1])
-            day.bitmap.recycle()
-        }
+        // 읽을 수 없는 날은 그림이 없는 날처럼 두고 계속한다.
+        runCatching { loadDay(date) }.getOrNull()?.also { drawn++ }
     }
-
-    val grid = PosterSpec.grid
-    val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1f }
-    line.color = 0xFFECEDEF.toInt()
-    for (i in 1..6) (grid.left + i * PosterSpec.CELL_WIDTH).let { x -> c.drawLine(x, grid.top, x, grid.bottom, line) }
-    line.color = 0xFFD9DBDF.toInt()
-    for (i in 0..weeks) (grid.top + i * grid.height / weeks).let { y -> c.drawLine(grid.left, y, grid.right, y, line) }
-    cells.forEachIndexed { i, cell ->
-        c.drawTextCentered("${i + 1}", cell.left + 6f, cell.top + 13f,
-            textPaint(typeface, 16f, if ((i + offset) % 7 == 0) SUNDAY_RED else NAVY))
-    }
+    YearPainter(typeface).draw(c, layout, emptySet(), picture, now, null, zoom = 0f, focus = month, numberSize = 0.34f)
     return MonthPoster(out, drawn)
 }
-
-private fun drawPosterDay(c: Canvas, day: PosterDay, cell: ExportRect) {
-    val bmp = day.bitmap
-    if (!day.inkOnly) {   // 그림만 따로 없는 예전 일기: 종이까지 칸에 가득 채운다.
-        c.drawRect(cell.toRectF(), coverPaint(bmp, cell))
-        return
-    }
-    val pixels = IntArray(bmp.width * bmp.height)
-    bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-    val ink = inkBounds(pixels, bmp.width, bmp.height) ?: return
-    val dst = inkPlacement(bmp.width.toFloat(), bmp.height.toFloat(), ink, PosterSpec.inkArea(cell))
-    val src = Rect(ink.left.toInt(), ink.top.toInt(), ink.right.toInt(), ink.bottom.toInt())
-    c.drawBitmap(bmp, src, dst.toRectF(), Paint(Paint.FILTER_BITMAP_FLAG))
-}
-
-private const val NAVY = 0xFF1E2D4C
-private const val SUNDAY_RED = 0xFFD9605A
-private const val POSTER_GREY = 0xFF8A8F98
 
 // ---------------- 폴라로이드 ----------------
 

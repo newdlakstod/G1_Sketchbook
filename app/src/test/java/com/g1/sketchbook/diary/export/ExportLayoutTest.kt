@@ -1,23 +1,22 @@
 package com.g1.sketchbook.diary.export
 
-import java.util.Calendar
-import java.util.GregorianCalendar
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ExportLayoutTest {
-    private fun weeks(year: Int, month: Int): Int {
-        val cal = GregorianCalendar(year, month - 1, 1)
-        return monthWeeks(cal.get(Calendar.DAY_OF_WEEK) - 1, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
-    }
-
     @Test
-    fun weekRowsFollowTheMonth() {
-        assertEquals(4, weeks(2026, 2))
-        assertEquals(5, weeks(2026, 12))
-        assertEquals(6, weeks(2026, 8))
+    fun posterMonthFitsInsideTheImage() {
+        for ((month, weeks) in listOf(1 to 4, 11 to 5, 7 to 6)) {   // 2026년 2월, 12월, 8월
+            val layout = PosterSpec.layout(2026, month)
+            assertEquals(weeks, layout.weeks(month))
+            val top = PosterSpec.CALENDAR_TOP + PosterSpec.shift(layout)
+            val last = layout.cell(month, layout.days(month))
+            assertTrue(top + last.top + last.height <= PosterSpec.HEIGHT - 100f)
+            assertEquals(PosterSpec.WIDTH - PosterSpec.SIDE * 2, layout.cellWidth * 7, 0.1f)
+            assertTrue(layout.cellHeight > layout.cellWidth)
+        }
     }
 
     @Test
@@ -49,19 +48,5 @@ class ExportLayoutTest {
         pixels[5 * 10 + 6] = black
         assertEquals(ExportRect(3f, 2f, 4f, 4f), inkBounds(pixels, 10, 8))
         assertEquals(ExportRect(0f, 0f, 10f, 8f), inkBounds(IntArray(80) { black }, 10, 8))
-    }
-
-    @Test
-    fun smallInkIsEnlargedOnlyUpToTheLimit() {
-        val area = ExportRect(100f, 200f, 100f, 100f)
-        // 종이 100×200을 칸에 맞추면 0.5배 → 점 하나는 0.8배까지만 커지고 칸 가운데에 온다.
-        val dot = inkPlacement(100f, 200f, ExportRect(10f, 10f, 10f, 10f), area)
-        assertEquals(8f, dot.width, 0.01f)
-        assertEquals(150f, dot.left + dot.width / 2, 0.01f)
-        assertEquals(250f, dot.top + dot.height / 2, 0.01f)
-        // 종이를 꽉 채운 그림은 칸을 넘지 않는다.
-        val full = inkPlacement(100f, 200f, ExportRect(0f, 0f, 100f, 200f), area)
-        assertEquals(100f, full.height, 0.01f)
-        assertEquals(50f, full.width, 0.01f)
     }
 }
