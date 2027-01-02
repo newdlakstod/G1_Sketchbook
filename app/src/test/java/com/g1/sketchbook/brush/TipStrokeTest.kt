@@ -82,8 +82,8 @@ class TipStrokeTest {
     fun crayonCoversThePaperInTheChosenColorWithATexture() {
         val b = Board(400, 120).apply { draw(TipLook.Crayon, 60f, line(40, 360, 60f), 0xFF66834F.toInt()) }
         val inside = (60..340).flatMap { x -> (50..70).map { b.px[it * 400 + x] } }
-        assertTrue(inside.count { it ushr 24 > 200 } / inside.size.toFloat() in 0.85f..0.995f)   // 흰 틈이 조금 남는다
-        fun mean(shift: Int) = inside.filter { it ushr 24 > 200 }.map { it shr shift and 255 }.average()
+        assertTrue(inside.count { it ushr 24 > 200 } > inside.size * 0.97f)
+        fun mean(shift: Int) = inside.map { it shr shift and 255 }.average()
         assertEquals(0x66.toDouble(), mean(16), 6.0); assertEquals(0x83.toDouble(), mean(8), 6.0); assertEquals(0x4F.toDouble(), mean(0), 6.0)
         assertTrue(inside.map { it shr 8 and 255 }.toSet().size > 30)
     }
