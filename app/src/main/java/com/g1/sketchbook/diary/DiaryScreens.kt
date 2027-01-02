@@ -581,10 +581,10 @@ private fun loadFullDiary(repo: DiaryRepository?, date: String): Bitmap? =
     runCatching { repo?.loadDisplay(date, maxSide = 4096) }.getOrNull()?.let(::wholePage)
 
 @Composable
-internal fun MonthArrow(pointLeft: Boolean, onClick: () -> Unit) {
+internal fun MonthArrow(pointLeft: Boolean, unit: String = "달", onClick: () -> Unit) {
     Box(
         Modifier.size(44.dp).bounceClick(onClick = onClick)
-            .semantics { contentDescription = if (pointLeft) "이전 달" else "다음 달" },
+            .semantics { contentDescription = if (pointLeft) "이전 $unit" else "다음 $unit" },
         contentAlignment = Alignment.Center,
     ) { ChevronArrow(pointLeft, Modifier.width(Dimens.Calendar.arrowIconW).height(Dimens.Calendar.arrowIconH)) }
 }

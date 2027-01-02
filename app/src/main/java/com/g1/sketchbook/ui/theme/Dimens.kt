@@ -80,8 +80,7 @@ object Dimens {
         val editIcon = 24.dp        // 오늘 일기 편집(연필) 아이콘 크기 — 액션영역 아이콘 통일 기준(리스트 탭과 동일)
         val todayDisc = 30.dp       // 오늘 핑크 원 지름
         val summarySp = 16.sp       // 연월 타이틀 아래 "이번 달 N일 기록" 요약 글자 크기
-        val monthSp = 27.sp         // 그림 달력의 "7월" 글자 크기
-        val yearSp = 14.sp          // 그 옆 연도
+        val monthSp = 27.sp         // 그림 달력의 연월과 연력의 연도 글자 크기
     }
 
     /** 캔버스/드로잉 (BrushView, 캔버스 화면들) */

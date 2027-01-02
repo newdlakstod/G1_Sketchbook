@@ -24,6 +24,9 @@ private const val PAST_DAYS_OPEN = true
 /** 날짜는 "yyyy-MM-dd". 앞날은 그릴 수 없다. */
 internal fun canDrawDiary(date: String, today: String): Boolean = date == today || (PAST_DAYS_OPEN && date < today)
 
+/** 연력에 놓는 작은 그림의 긴 변(px). */
+private const val CUTOUT_SIDE = 128
+
 internal fun diaryContentFileName(date: String) = "${date}_content.png"
 
 internal fun diaryDateFromCompositeFile(name: String): String? =
@@ -186,6 +189,40 @@ class DiaryRepository(context: Context, uid: String? = null) {
         val thumb = Bitmap.createScaledBitmap(full, full.width / sample, full.height / sample, true)
         full.recycle()
         return thumb
+    }
+
+    private val cutouts by lazy { File(appContext.cacheDir, "cutouts/${dir.path.hashCode()}").apply { mkdirs() } }
+
+    /** 종이 없이 그림만 남기고 둘레를 잘라 긴 변 [side] 이하로 줄인 것. 연력이 쓴다. 기본 크기는 한 번 만들면 캐시에 둔다. 그린 것이 없으면 null. */
+    fun loadCutout(date: String, side: Int = CUTOUT_SIDE): Bitmap? {
+        val source = contentFile(date).takeIf { it.exists() } ?: file(date).takeIf { it.exists() } ?: return null
+        val kept = File(cutouts, "${date}_${source.lastModified()}_${source.length()}.png").takeIf { side == CUTOUT_SIDE }
+        if (kept?.exists() == true) BitmapFactory.decodeFile(kept.path)?.let { return it }
+        val whole = (if (hasContent(date)) loadContentSampled(date, side * 4) else loadWithoutPaper(date, side * 4)) ?: return null
+        val px = IntArray(whole.width * whole.height).also { whole.getPixels(it, 0, whole.width, 0, 0, whole.width, whole.height) }
+        val (l, t, r, b) = cutoutBounds(px, whole.width, whole.height) ?: return null
+        val scale = minOf(1f, side.toFloat() / maxOf(r - l, b - t))
+        val cut = Bitmap.createBitmap(whole, l, t, r - l, b - t)
+        // 절반씩 줄여야 가는 선이 끊기지 않는다.
+        var small = cut
+        while (small.width * 0.5f > cut.width * scale) small = Bitmap.createScaledBitmap(small, maxOf(1, small.width / 2), maxOf(1, small.height / 2), true)
+        small = Bitmap.createScaledBitmap(small, maxOf(1, (cut.width * scale).toInt()), maxOf(1, (cut.height * scale).toInt()), true)
+        if (kept != null) runCatching {
+            cutouts.listFiles { f -> f.name.startsWith("${date}_") }?.forEach { it.delete() }
+            val tmp = File(cutouts, "${kept.name}.tmp")
+            if (FileOutputStream(tmp).use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }) tmp.renameTo(kept) else tmp.delete()
+        }
+        return small
+    }
+
+    private fun loadWithoutPaper(date: String, maxSide: Int): Bitmap? {
+        val stored = loadStored(date, maxSide) ?: return null
+        val w = stored.width
+        val h = stored.height
+        val picture = IntArray(w * h).also { stored.getPixels(it, 0, w, 0, 0, w, h) }
+        val paper = IntArray(w * h).also { renderPaper(w, h).getPixels(it, 0, w, 0, 0, w, h) }
+        clearPaper(picture, paper)
+        return Bitmap.createBitmap(picture, w, h, Bitmap.Config.ARGB_8888).upright(turn(date))
     }
 
     /** 저장했으면 true. */

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -58,20 +57,18 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.g1.sketchbook.brush.IconDrawLine
 import com.g1.sketchbook.ui.bounceClick
+import com.g1.sketchbook.ui.theme.Cavorting
 import com.g1.sketchbook.ui.theme.DaymoryTeal
 import com.g1.sketchbook.ui.theme.Dimens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-private val Weekdays = listOf("일", "월", "화", "수", "목", "금", "토")
 private val CellShape = RoundedCornerShape(6.dp)
 
 /** 달력에 그린 작은 그림. 다른 탭에 다녀와도 다시 읽지 않는다. 그림을 고치면 열쇠([DiaryRepository.stamp])가 바뀐다. */
@@ -99,6 +96,8 @@ fun DiaryMonthScreen(
     onOpenDiary: (String) -> Unit,
     /** 그달의 달력 포스터를 연다(월은 0부터). */
     onOpenPoster: (Int, Int) -> Unit,
+    /** 그해의 연력([DiaryYearScreen])을 연다. */
+    onOpenYear: (Int) -> Unit = {},
     previewMarkedDates: Set<String>? = null,
     previewPicture: Bitmap? = null,
     /** 계정 동기화가 끝날 때마다 바뀐다. 받아 온 일기가 달력에 바로 보이게 다시 읽는다. */
@@ -126,12 +125,11 @@ fun DiaryMonthScreen(
     val header: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "뒤로", modifier = Modifier.size(Dimens.Calendar.editIcon)) }
-            Text("${month + 1}월", fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = Dimens.Calendar.monthSp,
-                color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
-            Spacer(Modifier.width(8.dp))
-            Text("$year", fontSize = Dimens.Calendar.yearSp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                modifier = Modifier.padding(top = 8.dp))
-            Spacer(Modifier.weight(1f))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                Text("%d.%02d".format(java.util.Locale.US, year, month + 1), fontFamily = Cavorting, fontSize = Dimens.Calendar.monthSp,
+                    color = MaterialTheme.colorScheme.onBackground, maxLines = 1, softWrap = false,
+                    modifier = Modifier.bounceClick { onOpenYear(year) }.padding(vertical = 8.dp).semantics { contentDescription = "${year}년 ${month + 1}월, 누르면 연력 보기" })
+            }
             MonthArrow(pointLeft = true) { moveMonth(-1) }
             MonthArrow(pointLeft = false) { moveMonth(1) }
             IconButton(onClick = { onOpenPoster(year, month) }) {
@@ -203,9 +201,9 @@ private fun MonthGrid(
         val sample = remember(previewPicture) { previewPicture?.asImageBitmap() }
         Column(verticalArrangement = Arrangement.spacedBy(CellGap)) {
             Row(Modifier.fillMaxWidth().height(WeekdayHeight), horizontalArrangement = Arrangement.spacedBy(CellGap), verticalAlignment = Alignment.CenterVertically) {
-                Weekdays.forEach {
+                WeekHeaders.forEach {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(it, fontFamily = Cavorting, fontSize = 15.sp, maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -247,8 +245,7 @@ private fun DayCell(
         if (thumb != null) Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         // 그림이 있는 날은 그림만 보인다.
         if (!hasPicture) Text(
-            "$day", fontSize = if (large) 15.sp else 12.sp, lineHeight = if (large) 18.sp else 14.sp,
-            fontWeight = if (today) FontWeight.Bold else FontWeight.Normal,
+            "$day", fontFamily = Cavorting, fontSize = if (large) 19.sp else 15.sp, lineHeight = if (large) 22.sp else 17.sp,
             color = when {
                 today -> MaterialTheme.colorScheme.primary
                 else -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (future) 0.38f else 1f)
