@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /** 제스처에 연결할 수 있는 기능. 이름은 설정과 백업에 저장되므로 바꾸지 않는다. */
-enum class GestureAction { NONE, UNDO, REDO, EYEDROP, TOGGLE_TOOLBARS, SIZE, OPACITY, PAGE_NEXT, PAGE_PREV, BRUSHES, ERASER, SATURATION, BRIGHTNESS }
+enum class GestureAction { NONE, UNDO, REDO, EYEDROP, TOGGLE_TOOLBARS, SIZE, OPACITY, PAGE_NEXT, PAGE_PREV, BRUSHES, ERASER, SATURATION, BRIGHTNESS, HUE }
 
 /** 여러 손가락으로 하는 동작. 이름은 설정과 백업에 저장되므로 바꾸지 않는다. */
 enum class GestureMotion { TAP, HOLD, UP, DOWN, LEFT, RIGHT }
@@ -20,9 +20,13 @@ fun defaultGesture(fingers: Int, motion: GestureMotion): GestureAction = when {
     else -> GestureAction.NONE
 }
 
+/** 쓰는 색을 바꾸는 기능. */
+val GestureAction.tints: Boolean
+    get() = this == GestureAction.HUE || this == GestureAction.SATURATION || this == GestureAction.BRIGHTNESS
+
 /** 손을 떼지 않고 움직인 만큼 값이 바뀌는 기능. */
 val GestureAction.adjusts: Boolean
-    get() = this == GestureAction.SIZE || this == GestureAction.OPACITY || this == GestureAction.SATURATION || this == GestureAction.BRIGHTNESS
+    get() = this == GestureAction.SIZE || this == GestureAction.OPACITY || tints
 
 /** 손가락이 [dx], [dy](아래가 +)만큼 움직였을 때 값이 커지는 정도. 위쪽과 오른쪽이 +이고, 명도만 왼쪽이 밝은 쪽이다. */
 fun GestureAction.pull(dx: Float, dy: Float): Float = (if (this == GestureAction.BRIGHTNESS) -dx else dx) - dy

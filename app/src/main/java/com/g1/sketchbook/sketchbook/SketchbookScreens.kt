@@ -898,7 +898,7 @@ fun SketchbookCanvasScreen(
             }
             .offset { IntOffset(dragPx.x.roundToInt(), dragPx.y.roundToInt()) }
         com.g1.sketchbook.brush.GestureOverlay(hud, brush, androidx.compose.ui.graphics.Color(color), erasing, sizeDp, opacity, { s -> view?.onScreen(s) ?: s },
-            top = com.g1.sketchbook.share.belowBar(toolbarDock, fullscreen), onEraser = { erasing = true; lassoActive = false; fillActive = false }) {
+            top = com.g1.sketchbook.share.belowBar(toolbarDock, fullscreen), leftBar = toolbarDock == com.g1.sketchbook.brush.ToolbarDock.LEFT, onEraser = { erasing = true; lassoActive = false; fillActive = false }) {
             brush = it; erasing = false; lassoActive = false; fillActive = false
         }
         BrushControls(

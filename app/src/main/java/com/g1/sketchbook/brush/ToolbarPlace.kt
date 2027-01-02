@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import com.g1.sketchbook.data.SessionStore
 import kotlin.math.max
 import kotlin.math.min
@@ -19,6 +20,7 @@ import kotlin.reflect.KProperty
 
 /** 옆으로 세운 버튼바가 종이를 가리지 않는 데 드는 폭(dp): 바깥 여백 8 + 막대 46 + 틈 2. */
 private const val SIDE_BAR_ROOM = 56f
+internal val SideBarRoom = SIDE_BAR_ROOM.dp
 
 /** 버튼바를 처음 둘 자리. 종이 옆에 버튼바가 들어갈 빈 곳이 있으면 왼쪽, 없으면 위. 크기는 dp이고 [pageRatio]는 종이의 가로/세로. */
 internal fun startDock(width: Float, height: Float, pageRatio: Float): ToolbarDock {

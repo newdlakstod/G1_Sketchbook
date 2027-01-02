@@ -76,7 +76,7 @@ internal class GestureHud {
     var adjusting by mutableStateOf<GestureAction?>(null)
     var brushesOpen by mutableStateOf(false)
     var from = 0f
-    /** 채도·명도를 조절하는 색. 회색이나 검정까지 내려도 원래 색상을 잊지 않게 [Hsv]로 들고 있는다. */
+    /** 색조·채도·명도를 조절하는 색. 회색이나 검정까지 내려도 원래 색상을 잊지 않게 [Hsv]로 들고 있는다. */
     var tint by mutableStateOf(Hsv(null, 0f, 0f))
 
     /** 화면의 색이 마지막에 조절해 만든 색 그대로면 기억한 색상을 이어 쓴다. */
@@ -87,10 +87,11 @@ internal class GestureHud {
 internal data class Hsv(val hue: Float?, val sat: Float, val value: Float) {
     fun toColor(): Long = Color.hsv(hue ?: 0f, sat, value).toArgb().toLong() and 0xFFFFFFFFL
 
-    /** 채도나 명도를 [f]로 바꾼다. 회색에는 진하게 할 색상이 없으므로 채도를 그대로 둔다. */
+    /** 색조, 채도, 명도 가운데 하나를 [f]로 바꾼다. 색조는 한 바퀴 돌아 이어진다. 회색에는 바꿀 색상이 없으므로 색조와 채도를 그대로 둔다. */
     fun with(action: GestureAction, f: Float): Hsv = when {
         action == GestureAction.BRIGHTNESS -> copy(value = f.coerceIn(0f, 1f))
         gray -> this
+        action == GestureAction.HUE -> copy(hue = f.mod(1f) * 360f)
         else -> copy(sat = f.coerceIn(0f, 1f))
     }
 
@@ -117,7 +118,7 @@ internal fun fractionToSize(f: Float, range: ClosedFloatingPointRange<Float>) =
     f.coerceIn(0f, 1f).let { range.start + (range.endInclusive - range.start) * it * it }
 
 /** 캔버스의 제스처를 화면의 도구 상태에 잇는다. 굵기와 불투명도는 지우개를 쓰는 중이면 지우개 것이 바뀐다.
- *  채도와 명도는 색을 고를 때처럼 쓰던 붓으로 돌아온다. */
+ *  색조, 채도, 명도는 색을 고를 때처럼 쓰던 붓으로 돌아온다. */
 internal fun BrushView.connectGestures(
     hud: GestureHud, gesture: (Int, GestureMotion) -> GestureAction, brush: BrushType, erasing: Boolean, color: Long, size: Float, opacity: Float,
     onSize: (Float) -> Unit, onOpacity: (Float) -> Unit, onColor: (Long) -> Unit, onAction: (GestureAction) -> Unit,
@@ -130,15 +131,16 @@ internal fun BrushView.connectGestures(
             hud.take(color)
             hud.from = when (action) {
                 GestureAction.SIZE -> sizeToFraction(size, range)
+                GestureAction.HUE -> (hud.tint.hue ?: 0f) / 360f
                 GestureAction.SATURATION -> hud.tint.sat
                 GestureAction.BRIGHTNESS -> hud.tint.value
                 else -> opacity / 100f
             }
             hud.adjusting = action
         }
-        when (action) {
-            GestureAction.SIZE -> onSize(fractionToSize(hud.from + moved, range))
-            GestureAction.SATURATION, GestureAction.BRIGHTNESS -> { hud.tint = hud.tint.with(action, hud.from + moved); onColor(hud.tint.toColor()) }
+        when {
+            action == GestureAction.SIZE -> onSize(fractionToSize(hud.from + moved, range))
+            action.tints -> { hud.tint = hud.tint.with(action, hud.from + moved); onColor(hud.tint.toColor()) }
             else -> onOpacity(((hud.from + moved) * 100f).coerceIn(1f, 100f))
         }
     }
@@ -155,17 +157,18 @@ internal fun Modifier.watchPen(view: () -> BrushView?) = pointerInput(Unit) {
     }
 }
 
-/** 제스처를 쓰는 동안만 잠깐 나타나는 굵기·투명도·채도·명도 표시와 붓 캐러셀. [top]은 버튼바를 피한 캐러셀의 위쪽 자리. */
+/** 제스처를 쓰는 동안만 잠깐 나타나는 굵기·투명도·색조·채도·명도 표시와 붓 캐러셀. 표시는 손에 가리지 않게 왼쪽 위에 뜬다.
+ *  [top]은 버튼바를 피한 위쪽 자리. 버튼바가 왼쪽에 있으면([leftBar]) 표시를 그 옆에 둔다. */
 @Composable
 internal fun GestureOverlay(
-    hud: GestureHud, brush: BrushType, ink: Color, erasing: Boolean, size: Float, opacity: Float, dotPx: (Float) -> Float, top: Dp,
+    hud: GestureHud, brush: BrushType, ink: Color, erasing: Boolean, size: Float, opacity: Float, dotPx: (Float) -> Float, top: Dp, leftBar: Boolean,
     onEraser: () -> Unit, onBrush: (BrushType) -> Unit,
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         var shown by remember { mutableStateOf(GestureAction.SIZE) }
         hud.adjusting?.let { shown = it }
-        AnimatedVisibility(hud.adjusting != null, enter = fadeIn(), exit = fadeOut()) {
-            if (shown == GestureAction.SATURATION || shown == GestureAction.BRIGHTNESS) TintBubble(shown, hud.tint)
+        AnimatedVisibility(hud.adjusting != null, Modifier.align(Alignment.TopStart).padding(start = if (leftBar) SideBarRoom + 12.dp else 16.dp, top = top), enter = fadeIn(), exit = fadeOut()) {
+            if (shown.tints) TintBubble(shown, hud.tint)
             else AdjustBubble(shown, if (erasing) Color.White else ink, size, if (erasing) EraserSizeRange else brushSizeRange(brush), opacity, dotPx)
         }
         AnimatedVisibility(hud.brushesOpen, enter = fadeIn() + slideInVertically { -it / 8 }, exit = fadeOut() + slideOutVertically { -it / 8 }) {
@@ -196,11 +199,13 @@ private fun AdjustBubble(action: GestureAction, ink: Color, size: Float, range: 
     }
 }
 
+private val Rainbow = (0..6).map { Color.hsv(it * 60f, 0.8f, 0.95f) }
+
 /** 가운데 점이 지금 색을, 아래 막대가 그 색이 바뀌는 범위와 지금 자리를 보여 준다. 손을 미는 방향과 같게 명도는 왼쪽이 밝다. */
 @Composable
 private fun TintBubble(action: GestureAction, tint: Hsv) {
-    val saturation = action == GestureAction.SATURATION
-    val fraction = if (saturation) tint.sat else tint.value
+    val bright = action == GestureAction.BRIGHTNESS
+    val fraction = when (action) { GestureAction.HUE -> (tint.hue ?: 0f) / 360f; GestureAction.SATURATION -> tint.sat; else -> tint.value }
     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), shadowElevation = 6.dp) {
         Column(Modifier.width(168.dp).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Canvas(Modifier.size(96.dp)) {
@@ -209,17 +214,22 @@ private fun TintBubble(action: GestureAction, tint: Hsv) {
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                if (saturation && tint.gray) "무채색이에요" else "${if (saturation) "채도" else "명도"} ${(fraction * 100).roundToInt()}%",
+                when {
+                    bright -> "명도 ${(fraction * 100).roundToInt()}%"
+                    tint.gray -> "무채색이에요"
+                    action == GestureAction.HUE -> "색조 ${(fraction * 360).roundToInt()}°"
+                    else -> "채도 ${(fraction * 100).roundToInt()}%"
+                },
                 fontSize = 15.sp, fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.height(8.dp))
             Canvas(Modifier.fillMaxWidth().height(16.dp)) {
                 val bar = 8.dp.toPx()
                 val r = this.size.height / 2f
-                val ends = listOf(Color(tint.with(action, 0f).toColor()), Color(tint.with(action, 1f).toColor()))
-                    .let { if (saturation) it else it.reversed() }
-                drawRoundRect(Brush.horizontalGradient(ends), Offset(0f, r - bar / 2f), Size(this.size.width, bar), CornerRadius(bar / 2f))
-                val at = Offset(r + (this.size.width - 2 * r) * (if (saturation) fraction else 1f - fraction), r)
+                val range = if (action == GestureAction.HUE) Rainbow
+                    else listOf(Color(tint.with(action, 0f).toColor()), Color(tint.with(action, 1f).toColor())).let { if (bright) it.reversed() else it }
+                drawRoundRect(Brush.horizontalGradient(range), Offset(0f, r - bar / 2f), Size(this.size.width, bar), CornerRadius(bar / 2f))
+                val at = Offset(r + (this.size.width - 2 * r) * (if (bright) 1f - fraction else fraction), r)
                 drawCircle(Color.White, r, at)
                 drawCircle(Color(tint.toColor()), r - 2.dp.toPx(), at)
                 drawCircle(Color.Black.copy(alpha = 0.25f), r - 0.5.dp.toPx(), at, style = Stroke(1.dp.toPx()))

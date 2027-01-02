@@ -166,7 +166,7 @@ private fun BrushCanvasPreview() {
                 }
                 .offset { IntOffset(barDragPx.x.roundToInt(), barDragPx.y.roundToInt()) }
             GestureOverlay(hud, brush, Color(color), erasing, sizeDp, effectiveOpacity, { s -> view?.onScreen(s) ?: s },
-                top = com.g1.sketchbook.share.belowBar(dock, fullscreen), onEraser = { erasing = true; lassoActive = false; fillActive = false }) {
+                top = com.g1.sketchbook.share.belowBar(dock, fullscreen), leftBar = dock == ToolbarDock.LEFT, onEraser = { erasing = true; lassoActive = false; fillActive = false }) {
                 brush = it; erasing = false; lassoActive = false; fillActive = false
             }
             BrushControls(

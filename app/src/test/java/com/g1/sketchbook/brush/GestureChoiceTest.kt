@@ -51,6 +51,22 @@ class GestureChoiceTest {
     }
 
     @Test
+    fun hueGoesAroundAndLeavesGrayAlone() {
+        assertFalse(GestureAction.HUE.fits(GestureMotion.TAP))
+        val red = hsvOf(0xFFFF0000L)
+        assertEquals(0xFF00FF00L, red.with(GestureAction.HUE, 1f / 3f).toColor())
+        assertEquals(0xFF0000FFL, red.with(GestureAction.HUE, -1f / 3f).toColor())   // 빨강에서 왼쪽으로 밀면 파랑 쪽
+        assertEquals(red.toColor(), red.with(GestureAction.HUE, 2f).toColor())
+        assertEquals(0xFF808080L, hsvOf(0xFF808080L).with(GestureAction.HUE, 0.4f).toColor())
+    }
+
+    @Test
+    fun draggedLayerLandsOnTheNearestRowAndStaysInTheList() {
+        assertEquals(0, layerSteps(-29f, 66f, 0, 3)); assertEquals(1, layerSteps(-40f, 66f, 0, 3)); assertEquals(2, layerSteps(-400f, 66f, 0, 3))
+        assertEquals(0, layerSteps(400f, 66f, 0, 3)); assertEquals(-1, layerSteps(66f, 66f, 1, 3)); assertEquals(0, layerSteps(50f, 0f, 1, 3))
+    }
+
+    @Test
     fun sizeSurvivesTheRoundTripAndStaysInRange() {
         for (type in BrushType.entries) {
             val range = brushSizeRange(type)

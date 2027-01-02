@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.InvertColors
 import androidx.compose.material.icons.filled.LineWeight
 import androidx.compose.material.icons.filled.Opacity
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -90,6 +91,7 @@ private val GestureAction.text: ActionText
         GestureAction.REDO -> ActionText("다시 실행", "되돌린 선을 다시 살립니다", Icons.AutoMirrored.Filled.Redo)
         GestureAction.SIZE -> ActionText("브러시 굵기 조절", "손을 떼지 않고 위·오른쪽은 굵게, 아래·왼쪽은 가늘게", Icons.Filled.LineWeight)
         GestureAction.OPACITY -> ActionText("브러시 투명도 조절", "손을 떼지 않고 위·오른쪽은 진하게, 아래·왼쪽은 투명하게", Icons.Filled.Opacity)
+        GestureAction.HUE -> ActionText("색조 조절", "손을 떼지 않고 밀면 빨강, 노랑, 초록, 파랑 순서로 색이 돌아갑니다", Icons.Filled.Palette)
         GestureAction.SATURATION -> ActionText("채도 조절", "손을 떼지 않고 위·오른쪽은 선명하게, 아래·왼쪽은 흐리게", Icons.Filled.InvertColors)
         GestureAction.BRIGHTNESS -> ActionText("명도 조절", "손을 떼지 않고 위·왼쪽은 밝게, 아래·오른쪽은 어둡게", Icons.Filled.BrightnessMedium)
         GestureAction.BRUSHES -> ActionText("브러시 고르기", "옆으로 넘기며 붓과 지우개를 고르는 목록을 엽니다", Icons.Filled.Brush)
@@ -103,7 +105,7 @@ private val GestureAction.text: ActionText
 
 private val ActionOrder = listOf(
     GestureAction.UNDO, GestureAction.REDO, GestureAction.SIZE, GestureAction.OPACITY,
-    GestureAction.SATURATION, GestureAction.BRIGHTNESS, GestureAction.BRUSHES, GestureAction.ERASER,
+    GestureAction.HUE, GestureAction.SATURATION, GestureAction.BRIGHTNESS, GestureAction.BRUSHES, GestureAction.ERASER,
     GestureAction.PAGE_NEXT, GestureAction.PAGE_PREV, GestureAction.EYEDROP, GestureAction.TOGGLE_TOOLBARS, GestureAction.NONE,
 )
 
