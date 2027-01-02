@@ -14,10 +14,9 @@ object Dimens {
     /** 탭 화면 공통 — 홈/스케치북 리스트/설정 세 탭이 이 값을 그대로 공유해서 타이틀 위치·크기가 항상 동일함.
      *  (일기달력 탭은 타이틀 자리에 동적인 연도/월이 들어가서 자체 Calendar 그룹 값을 쓰지만, 상하 여백은 같은 값.) */
     object Screen {
-        val topMargin = 60.dp       // 탭 타이틀 위 상단 여백 (00_탭화면 레이아웃 시안)
+        val topMargin = 32.dp       // 탭 타이틀 영역 위 여백. 타이틀이 예전 "Daymory" 글자가 있던 높이에 온다
         val bottomMargin = 45.dp    // 하단 네비게이션 바 위 여백
         val titleSp = 61.sp         // 탭 타이틀 글자 크기 (Cavorting, 가운데 정렬)
-        val titleGap = 65.dp        // 상단 여백 ~ 타이틀 영역 사이 여백(브랜드 글자를 뺀 자리 25dp 포함)
         val titleAreaHeight = 80.dp // 모든 탭의 타이틀이 같은 좌표를 쓰는 고정 영역
         val actionAreaHeight = 60.dp // 타이틀 아래 우측 버튼 영역(시안의 빨간 점 위치)
         val actionButtonSize = 32.dp // 액션영역 IconButton 터치 영역 크기(기본 48dp 대신 통일 적용)

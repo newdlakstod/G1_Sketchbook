@@ -294,6 +294,10 @@ private fun HomeTab(
 internal fun tabletCoverHeight(areaWidth: Float, areaHeight: Float): Float =
     minOf(areaWidth * 0.5f / Dimens.Home.coverRatio, areaHeight - 72f).coerceAtLeast(Dimens.Home.carouselCenterH.value)
 
+/** 휴대폰 홈에서 가운데 노트의 높이(dp). 너비는 화면의 60%까지, 높이는 그림자가 잘리지 않을 만큼 남긴다. 작은 화면에서도 예전 크기보다 작아지지는 않는다. */
+internal fun phoneCoverHeight(areaWidth: Float, areaHeight: Float): Float =
+    minOf(areaWidth * 0.6f / Dimens.Home.coverRatio, areaHeight - 40f).coerceAtLeast(Dimens.Home.carouselCenterH.value)
+
 /** 표지를 옆으로 넘기는 입체 책장 — 가운데 책은 정면을 보고, 옆 책은 비스듬히 돌아 뒤로 물러난다.
  *  가운데 표지를 누르면 [onOpen](책, 표지 자리, 표지색, 표지 사진)으로 열고, 옆 표지를 누르면 가운데로 온다.
  *  길게 누르면 수정 창. 아래 제목은 항상 가운데 책 하나만 설명한다. */
@@ -322,8 +326,8 @@ private fun HomeCarousel(
 
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize()) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            // 태블릿에서는 남는 자리에 맞춰 노트를 키운다. 휴대폰은 늘 같은 크기.
-            val h = if (tablet) tabletCoverHeight(maxWidth.value, maxHeight.value).dp else Dimens.Home.carouselCenterH
+            // 남는 자리에 맞춰 노트를 키운다.
+            val h = (if (tablet) tabletCoverHeight(maxWidth.value, maxHeight.value) else phoneCoverHeight(maxWidth.value, maxHeight.value)).dp
             val w = h * Dimens.Home.coverRatio
             // 책 한 권의 자리 = 표지 너비의 86%. 옆 책은 돌아가고 작아져 좁아 보이므로 가운데 책과 겹치지 않고 거의 맞닿는다.
             val slot = w * 0.86f

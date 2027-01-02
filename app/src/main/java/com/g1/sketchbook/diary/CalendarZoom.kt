@@ -11,6 +11,9 @@ internal const val MONTH_LEVEL = 0
 internal const val HALF_LEVEL = 1
 internal const val YEAR_LEVEL = 2
 
+/** 월 달력 한 칸의 세로는 가로의 이 배까지만 길어진다. */
+private const val MONTH_CELL_RATIO = 1.65f
+
 internal class Box4(val left: Float, val top: Float, val width: Float, val height: Float)
 
 /** 연력의 좌표를 화면의 좌표로 옮기는 자리. 가로와 세로 배율이 따로다(월의 칸과 연의 칸은 비율이 다르다). */
@@ -40,7 +43,7 @@ internal class CalendarSpace(
     val monthCellWidth = month.width / 7f
 
     private fun frame(focus: Int, level: Int): Frame = when (level) {
-        MONTH_LEVEL -> Frame(month.left, month.top, monthCellWidth, min(month.height / year.weeks(focus), monthCellWidth * 1.5f))
+        MONTH_LEVEL -> Frame(month.left, month.top, monthCellWidth, min(month.height / year.weeks(focus), monthCellWidth * MONTH_CELL_RATIO))
         HALF_LEVEL -> half.label(focus).let { Frame(halfLeft + it.left, halfTop + it.top + it.height, half.cellWidth, half.cellHeight) }
         else -> year.label(focus).let { Frame(yearLeft + it.left, yearTop + it.top + it.height, year.cellWidth, year.cellHeight) }
     }

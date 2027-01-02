@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -134,7 +133,6 @@ private fun MainTabPageBody(
             .padding(top = Dimens.Screen.topMargin, bottom = Dimens.Screen.bottomMargin),
     ) {
         Column(Modifier.padding(horizontal = Dimens.Screen.sideMargin)) {
-            Spacer(Modifier.height(Dimens.Screen.titleGap))
             Box(
                 Modifier.fillMaxWidth().height(Dimens.Screen.titleAreaHeight),
                 contentAlignment = Alignment.Center,
