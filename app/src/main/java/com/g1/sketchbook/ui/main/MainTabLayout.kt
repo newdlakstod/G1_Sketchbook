@@ -35,14 +35,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.g1.sketchbook.ui.theme.BodoniMTBlack
 import com.g1.sketchbook.ui.theme.Cavorting
 import com.g1.sketchbook.ui.theme.DaymoryTeal
 import com.g1.sketchbook.ui.theme.Dimens
@@ -137,8 +134,6 @@ private fun MainTabPageBody(
             .padding(top = Dimens.Screen.topMargin, bottom = Dimens.Screen.bottomMargin),
     ) {
         Column(Modifier.padding(horizontal = Dimens.Screen.sideMargin)) {
-            // 시안의 25dp 브랜드 영역을 고정해 오른쪽 버튼 유무가 타이틀을 밀지 않게 한다.
-            MainTabHeader(Modifier.height(Dimens.Screen.headerHeight))
             Spacer(Modifier.height(Dimens.Screen.titleGap))
             Box(
                 Modifier.fillMaxWidth().height(Dimens.Screen.titleAreaHeight),
@@ -173,20 +168,5 @@ private fun MainTabPageBody(
         } else {
             Column(bodyModifier, content = content)
         }
-    }
-}
-
-@Composable
-private fun MainTabHeader(
-    modifier: Modifier = Modifier,
-) {
-    Box(modifier.fillMaxWidth()) {
-        Text(
-            "Daymory",
-            fontFamily = BodoniMTBlack,
-            fontSize = 20.sp,
-            color = Color.Black,
-            modifier = Modifier.align(Alignment.Center),
-        )
     }
 }

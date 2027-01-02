@@ -140,7 +140,6 @@ import com.g1.sketchbook.ui.excludeSystemGestureEdges
 import com.g1.sketchbook.ui.onCheckerboard
 import com.g1.sketchbook.ui.previewSized
 import com.g1.sketchbook.ui.saveAndAnnounce
-import com.g1.sketchbook.ui.theme.BodoniMTBlack
 import com.g1.sketchbook.ui.theme.Cavorting
 import com.g1.sketchbook.data.upright
 import com.g1.sketchbook.diary.export.wholePage
@@ -897,12 +896,10 @@ internal data class OverlayPlacement(
 private enum class OverlayFont(val label: String, val family: FontFamily, val fontRes: Int) {
     HANDWRITTEN("손글씨", Cavorting, R.font.cavorting),
     CLEAN("고딕", Pretendard, R.font.pretendard_medium),
-    SERIF("세리프", BodoniMTBlack, R.font.bodoni_mt_black),
 }
 
 private fun fontFamilyFor(fontRes: Int): FontFamily = when (fontRes) {
     R.font.pretendard_medium -> Pretendard
-    R.font.bodoni_mt_black -> BodoniMTBlack
     else -> Cavorting
 }
 
