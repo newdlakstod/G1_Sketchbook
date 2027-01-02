@@ -51,9 +51,9 @@ internal class TipLook(
 ) {
     companion object {
         val Pen = TipLook(body = 1f)
-        /** 크레파스: 색이 도톰하게 덮이고 종이 결이 오톨도톨 비친다. 가끔 남는 흰 틈은 덧칠하면 채워진다. */
-        val Crayon = TipLook(body = 1f, opaque = true, band = 0.15f, feather = true, press = 0.97f, lift = 0.24f, soft = 0.26f, wobble = 0.06f, ragged = 4f,
-            streak = 0.85f, tooth = 1.3f, mottle = 0.05f, speckle = 0.06f, relief = 0.40f, warmth = 8f)
+        /** 크레파스: 광택 없이 보송하게 덮이고 작은 종이 틈이 조금 비친다. 틈은 덧칠하면 채워진다. [relief]를 키우면 기름져 보인다. */
+        val Crayon = TipLook(body = 1f, opaque = true, band = 0.15f, feather = true, press = 0.88f, lift = 0.26f, soft = 0.34f, wobble = 0.06f, ragged = 4f,
+            streak = 0.35f, tooth = 1.3f, mottle = 0.05f, speckle = 0.11f, relief = 0.08f, warmth = 5f)
         /** 물이 많은 수채화: 옅고, 가장자리가 종이로 번지고, 군데군데 물감이 고인다. */
         val Wet = TipLook(body = 0.40f, band = 0.34f, rim = 0.10f, feather = true, mottle = 0.48f, wobble = 0.42f, ragged = 1.6f, bleed = 0.85f, speckle = 0.06f)
         /** 물이 적은 수채화: 진하고, 가장자리가 종이 결을 따라 또렷하게 끊기고, 결 사이에 물감이 앉는다. */

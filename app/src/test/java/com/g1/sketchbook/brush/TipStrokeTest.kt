@@ -82,7 +82,12 @@ class TipStrokeTest {
     fun crayonCoversThePaperInTheChosenColorWithATexture() {
         val b = Board(400, 120).apply { draw(TipLook.Crayon, 60f, line(40, 360, 60f), 0xFF66834F.toInt()) }
         val inside = (60..340).flatMap { x -> (50..70).map { b.px[it * 400 + x] } }
-        assertTrue(inside.count { it ushr 24 > 200 } > inside.size * 0.97f)
+        fun covered(px: List<Int>) = px.count { it ushr 24 > 200 } / px.size.toFloat()
+        // 작은 종이 틈이 조금 남고, 같은 자리를 덧칠하면 채워진다.
+        assertTrue(covered(inside) in 0.90f..0.97f, "covered ${covered(inside)}")
+        val again = Board(400, 120).apply { draw(TipLook.Crayon, 60f, line(40, 360, 60f) + line(40, 360, 60f).reversed()) }
+        val over = covered((60..300).flatMap { x -> (50..70).map { again.px[it * 400 + x] } })
+        assertTrue(over > 0.98f, "covered twice $over")
         fun mean(shift: Int) = inside.map { it shr shift and 255 }.average()
         assertEquals(0x66.toDouble(), mean(16), 6.0); assertEquals(0x83.toDouble(), mean(8), 6.0); assertEquals(0x4F.toDouble(), mean(0), 6.0)
         assertTrue(inside.map { it shr 8 and 255 }.toSet().size > 30)
