@@ -64,6 +64,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.composed
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -550,8 +556,11 @@ fun DiaryDayScreen(
     val today = remember(repo) { repo?.today() ?: "2026-08-17" }
     BackHandler { onBack() }
     var polaroid by remember { mutableStateOf<PolaroidWriting?>(null) }
+    // 달력에서 줌해 들어온 그림에 이어 부드럽게 나타난다.
+    val enter = remember { androidx.compose.animation.core.Animatable(if (previewMode) 1f else 0f) }
+    LaunchedEffect(Unit) { enter.animateTo(1f, androidx.compose.animation.core.tween(220)) }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        CleanDetailBody(repo, date, Modifier.fillMaxSize(), today = today, onOpenDiary = onOpenDiary, previewBitmap = previewBitmap,
+        CleanDetailBody(repo, date, Modifier.fillMaxSize().graphicsLayer { alpha = enter.value; val s = 0.94f + 0.06f * enter.value; scaleX = s; scaleY = s }, today = today, onOpenDiary = onOpenDiary, previewBitmap = previewBitmap,
             onBack = onBack, onWritePolaroid = { polaroid = it }, onNavigate = onNavigate)
         polaroid?.let { PolaroidScreen(it.date, it.bitmap, { loadFullDiary(repo, it.date) }, { polaroid = null }, previewMode, it.showDate) }
     }
@@ -606,6 +615,27 @@ internal fun CalendarBackButton(onClick: () -> Unit, modifier: Modifier = Modifi
     }
 }
 
+/** 원래 크기에서 두 손가락을 오므리면 닫는다. 달력에서 벌려 들어온 하루 보기를 반대로 나가는 길이다. 확대한 그림을 줄이는 손짓과는 섞이지 않는다. */
+private fun Modifier.pinchToClose(atRest: () -> Boolean, onClose: () -> Unit) = composed {
+    val close by rememberUpdatedState(onClose)
+    val rest by rememberUpdatedState(atRest)
+    pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            val ready = rest()
+            var pinch = 1f
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val fingers = event.changes.count { it.pressed }
+                if (fingers == 0) break
+                if (!ready || fingers < 2) continue
+                pinch *= event.calculateZoom()
+                if (pinch < 0.78f) { event.changes.forEach { it.consume() }; close(); break }
+            }
+        }
+    }
+}
+
 @Composable
 private fun CleanDetailBody(
     repo: DiaryRepository?, date: String, modifier: Modifier,
@@ -654,6 +684,7 @@ private fun CleanDetailBody(
                     // 세워 그린 그림을 세운 화면에서 볼 때만 화면을 꽉 채운다. 나머지는 그림이 크게 잘리므로 통째로 보여 준다.
                     contentScale = if (landscape || displayBitmap.width > displayBitmap.height) ContentScale.Fit else ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
+                        .pinchToClose({ scale <= 1.01f }) { onBack?.invoke() }
                         .pointerInput(date) {
                             detectTransformGestures { _, pan, zoom, _ ->
                                 scale = (scale * zoom).coerceIn(1f, 5f)
@@ -742,7 +773,7 @@ private fun CleanDetailBody(
                 }
             } else if (ready) {
                 Box(
-                    Modifier.fillMaxSize().pointerInput(date) {
+                    Modifier.fillMaxSize().pinchToClose({ true }) { onBack?.invoke() }.pointerInput(date) {
                         detectHorizontalDragGestures(onDragCancel = { swipeAccum = 0f }) { change, dragAmount ->
                             swipeAccum += dragAmount
                             if (swipeAccum > swipeThresholdPx) { onNavigate(shiftDate(date, -1)); swipeAccum = 0f }

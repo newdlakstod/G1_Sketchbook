@@ -40,9 +40,8 @@ data class RootState(
     val openDiaryDate: String? = null, // when set, the diary editor for this date is full-screen
     val posterMonth: Pair<Int, Int>? = null, // (year, month) → 달력 포스터 저장 화면
     val openDay: String? = null, // 하루 보기에 펼친 날(yyyy-MM-dd)
-    val monthOpen: Boolean = false, // 그림 달력이 열려 있는지
-    val yearOpen: Int? = null, // 연력이 열려 있으면 그 해
-    val pickedDay: String? = null, // 그림 달력에서 마지막으로 고른 날 — 다른 화면에 다녀와도 그대로 둔다
+    val pickedDay: String? = null, // 달력에서 마지막으로 보던 날 — 다른 화면에 다녀와도 그달을 보여 준다
+    val returnedFrom: String? = null, // 하루 보기에서 막 돌아왔으면 그날 — 달력이 그 칸으로 줄어들며 나타난다
     val uid: String? = null,        // Firebase uid, needed for shared sketchbooks
     /** Bumped after every successful background sync — HomeTab/SketchbookTab watch this to
      *  know when to re-read from disk (reconcileBackup writes files directly, bypassing
@@ -169,15 +168,11 @@ class RootViewModel(app: Application) : AndroidViewModel(app) {
     fun closeDiary() { _state.value = _state.value.copy(openDiaryDate = null) }
     fun openPoster(year: Int, month: Int) { _state.value = _state.value.copy(posterMonth = year to month) }
     fun closePoster() { _state.value = _state.value.copy(posterMonth = null) }
-    /** 그림 달력을 [date]가 골라진 채로 연다. */
-    fun openMonth(date: String) { _state.value = _state.value.copy(monthOpen = true, yearOpen = null, pickedDay = date) }
-    fun closeMonth() { _state.value = _state.value.copy(monthOpen = false) }
-    fun openYear(year: Int) { _state.value = _state.value.copy(yearOpen = year) }
-    fun closeYear() { _state.value = _state.value.copy(yearOpen = null) }
     fun pickDay(date: String) { _state.value = _state.value.copy(pickedDay = date) }
     /** 하루 보기를 열거나 다른 날로 넘긴다. 달력에서도 그날이 골라져 있게 한다. */
     fun openDay(date: String) { _state.value = _state.value.copy(openDay = date, pickedDay = date) }
-    fun closeDay() { _state.value = _state.value.copy(openDay = null) }
+    fun closeDay() { _state.value = _state.value.copy(openDay = null, returnedFrom = _state.value.openDay) }
+    fun dayReturned() { _state.value = _state.value.copy(returnedFrom = null) }
 
     fun setTheme(mode: ThemeMode) {
         graph.sessionStore.themeMode = mode.name.lowercase()

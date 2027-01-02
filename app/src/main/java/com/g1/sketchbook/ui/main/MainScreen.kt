@@ -121,9 +121,13 @@ fun MainScreen(
     /** 표지 수정 창의 "읽기" — 읽기모드로 바로 연다. */
     onReadBook: (String) -> Unit = {},
     onOpenDiary: (String) -> Unit,
-    /** 그림 달력에서 마지막으로 고른 날과, 그림 달력 열기. */
+    /** 일기 달력([com.g1.sketchbook.diary.DiaryCalendarScreen])에 그대로 넘긴다. */
     pickedDay: String? = null,
-    onOpenMonth: (String) -> Unit,
+    onPickDay: (String) -> Unit = {},
+    onOpenDay: (String) -> Unit = {},
+    onOpenPoster: (Int, Int) -> Unit = { _, _ -> },
+    returnedFrom: String? = null,
+    onReturned: () -> Unit = {},
     previewBooks: List<Sketchbook>? = null,
     previewDiaryDates: Set<String>? = null,
 ) {
@@ -150,8 +154,12 @@ fun MainScreen(
             )
             3 -> com.g1.sketchbook.diary.DiaryCalendarScreen(
                 onOpenDiary = onOpenDiary,
-                onOpenMonth = onOpenMonth,
+                onOpenDay = onOpenDay,
+                onOpenPoster = onOpenPoster,
                 pickedDay = pickedDay,
+                onPickDay = onPickDay,
+                returnedFrom = returnedFrom,
+                onReturned = onReturned,
                 previewMarkedDates = previewDiaryDates,
                 syncGeneration = syncGeneration,
             )

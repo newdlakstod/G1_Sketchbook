@@ -69,7 +69,7 @@ object Dimens {
         val cardRadius = 28.dp      // 카드 모서리 둥글기
     }
 
-    /** 일기 탭의 달력(DiaryCalendarScreen)과 그 안의 그림 달력(DiaryMonthScreen) */
+    /** 일기 탭의 달력(DiaryCalendarScreen) */
     object Calendar {
         val titleGap = 24.dp        // 연월 타이틀과 달력 그리드 사이 간격
         val yearMonthSp = 35.sp     // "2026.01" 형식 연월 표기 글자 크기(연도/월 이름 분리 표기 대신 한 줄로 통합)
@@ -78,9 +78,7 @@ object Dimens {
         val arrowIconW = 10.dp      // 이전/다음 달 화살표 너비 — Icon 크기가 아니라 직접 그리는 화살표(Canvas)의 크기
         val arrowIconH = 20.dp      // 이전/다음 달 화살표 높이
         val editIcon = 24.dp        // 오늘 일기 편집(연필) 아이콘 크기 — 액션영역 아이콘 통일 기준(리스트 탭과 동일)
-        val todayDisc = 30.dp       // 오늘 핑크 원 지름
         val summarySp = 16.sp       // 연월 타이틀 아래 "이번 달 N일 기록" 요약 글자 크기
-        val monthSp = 27.sp         // 그림 달력의 연월과 연력의 연도 글자 크기
     }
 
     /** 캔버스/드로잉 (BrushView, 캔버스 화면들) */

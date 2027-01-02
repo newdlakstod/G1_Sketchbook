@@ -10,6 +10,8 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
+internal fun dateOf(year: Int, month: Int, day: Int) = "%04d-%02d-%02d".format(java.util.Locale.US, year, month + 1, day)
+
 /** 연력 한 장의 자리. 작은 달 열두 개를 [columns]칸씩 놓는다. 좌표는 모두 왼쪽 위가 0인 px. */
 internal class YearLayout(val year: Int, val width: Float, maxHeight: Float, val columns: Int) {
     class Cell(val left: Float, val top: Float, val width: Float, val height: Float) {
@@ -44,6 +46,8 @@ internal class YearLayout(val year: Int, val width: Float, maxHeight: Float, val
     }
 
     fun days(month: Int) = days[month]
+    /** [month]가 걸치는 주의 수(4~6). */
+    fun weeks(month: Int) = (firstDay[month] + days[month] + 6) / 7
     private fun left(month: Int) = (month % columns) * cellWidth * (7 + MONTH_GAP)
     private fun top(month: Int) = tops[month / columns]
 
@@ -82,39 +86,69 @@ internal class YearPainter(typeface: Typeface) {
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.typeface = typeface }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = TEAL }
-    private val picture = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val picturePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val box = RectF()
 
-    /** [pictures]는 배경을 뺀 작은 그림. 아직 읽는 중인 날은 비워 둔다. [today]가 null이면 오늘을 표시하지 않는다. */
-    fun draw(canvas: Canvas, layout: YearLayout, marked: Set<String>, pictures: Map<String, Bitmap>, now: String, today: String?) {
-        val w = layout.cellWidth
-        label.textSize = w * 0.95f
-        ring.strokeWidth = w * 0.08f
+    /**
+     * [picture]는 배경을 뺀 작은 그림. 아직 읽는 중인 날은 비워 둔다. [today]가 null이면 오늘을 표시하지 않는다.
+     * [zoom]이 1이면 연력, 0이면 [focus]월만 남은 월 달력(그림 없는 날은 점 대신 숫자), -1이면 [day]일만 남는다. [place]는 그때의 자리다.
+     */
+    fun draw(
+        canvas: Canvas, layout: YearLayout, marked: Set<String>, picture: (String) -> Bitmap?, now: String, today: String?,
+        place: ZoomPlace = ZoomPlace(0f, 0f, 0f, 0f, 1f, 1f), zoom: Float = 1f, focus: Int = 0, day: Int = 1,
+        /** 숫자 크기. 칸 너비에 대한 비율. */ numberSize: Float = 0f, ringWidth: Float = Float.MAX_VALUE, ink: Int = INK,
+    ) {
+        val others = part((zoom - 0.15f) * 3f)
+        val numbers = part(1f - kotlin.math.abs(zoom) * 2.2f)
         for (m in 0..11) {
-            val name = layout.label(m)
-            label.color = if (today != null && today.startsWith(dateOf(layout.year, m, 1).take(7))) TEAL else MONTH
-            canvas.drawText("${m + 1}", name.left + w * 0.2f, name.top + name.height * 0.82f, label)
+            val here = m == focus
+            if (!here && others == 0f) continue
+            val name = place.map(layout.label(m))
+            val w = name.width / 7f
+            paint(label, if (today != null && today.startsWith(dateOf(layout.year, m, 1).take(7))) TEAL else MONTH, if (here) part(zoom * 2f - 1f) else others)
+            label.textSize = w * 0.95f
+            label.textAlign = Paint.Align.LEFT
+            if (label.alpha > 0) canvas.drawText("${m + 1}", name.left + w * 0.2f, name.top + name.height * 0.82f, label)
             for (d in 1..layout.days(m)) {
+                val c = place.map(layout.cell(m, d))
+                if (c.left > canvas.width || c.top > canvas.height || c.left + c.width < 0 || c.top + c.height < 0) continue
                 val date = dateOf(layout.year, m, d)
-                val c = layout.cell(m, d)
-                val image = pictures[date]
+                val shown = when {
+                    !here -> others
+                    zoom >= 0f -> 1f
+                    d == day -> part((1f + zoom) * 4f)   // 들어갈 그림은 거의 다 커질 때까지 남는다.
+                    else -> part(1f + zoom * 1.7f)
+                }
+                val image = picture(date)
                 if (image != null) {
-                    val fit = min(c.width * 0.96f / image.width, c.height * 0.96f / image.height)
+                    val fit = min(c.width * 0.95f / image.width, c.height * 0.95f / image.height)
                     val hw = image.width * fit / 2f
                     val hh = image.height * fit / 2f
                     box.set(c.centerX - hw, c.centerY - hh, c.centerX + hw, c.centerY + hh)
-                    canvas.drawBitmap(image, null, box, picture)
+                    picturePaint.alpha = (shown * 255).toInt()
+                    canvas.drawBitmap(image, null, box, picturePaint)
                 } else if (date !in marked) {
-                    dot.color = when { date == today -> TEAL; date > now -> LATER; else -> EMPTY }
-                    canvas.drawCircle(c.centerX, c.centerY, w * (if (date == today) 0.13f else 0.07f), dot)
+                    paint(dot, when { date == today -> TEAL; date > now -> LATER; else -> EMPTY }, if (here) part(zoom * 2.5f - 1f) else others)
+                    if (dot.alpha > 0) canvas.drawCircle(c.centerX, c.centerY, min(c.width, c.height) * (if (date == today) 0.13f else 0.07f), dot)
+                    if (here && numbers > 0f) {
+                        paint(label, if (date == today) TEAL else ink, numbers * (if (date == today) 1f else if (date > now) 0.3f else 0.65f))
+                        label.textSize = c.width * numberSize
+                        label.textAlign = Paint.Align.CENTER
+                        canvas.drawText("$d", c.centerX, c.centerY + label.textSize * 0.34f, label)
+                    }
                 }
                 if (date == today && date in marked) {
                     box.set(c.left, c.top, c.left + c.width, c.top + c.height)
-                    canvas.drawRoundRect(box, w * 0.2f, w * 0.2f, ring)
+                    paint(ring, TEAL, shown * part(1f + zoom * 2f))
+                    ring.strokeWidth = min(c.width * 0.08f, ringWidth)
+                    canvas.drawRoundRect(box, c.width * 0.18f, c.width * 0.18f, ring)
                 }
             }
         }
     }
+
+    private fun part(v: Float) = v.coerceIn(0f, 1f)
+    private fun paint(p: Paint, color: Int, alpha: Float) { p.color = color; p.alpha = (alpha * 255).toInt() }
 
     companion object {
         /** 투명한 그림의 어두운 선이 묻히지 않게 연력은 늘 밝은 바탕에 그린다. */
@@ -139,7 +173,7 @@ internal fun renderYearPoster(typeface: Typeface, year: Int, marked: Set<String>
     val title = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.typeface = typeface; textSize = 170f; color = YearPainter.INK; textAlign = Paint.Align.CENTER }
     canvas.drawText("$year", width / 2f, 230f, title)
     canvas.translate(side, head)
-    YearPainter(typeface).draw(canvas, layout, marked, pictures, now, null)
+    YearPainter(typeface).draw(canvas, layout, marked, pictures::get, now, null)
     return out
 }
 

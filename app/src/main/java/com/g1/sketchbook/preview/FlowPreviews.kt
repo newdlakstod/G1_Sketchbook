@@ -4,8 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.tooling.preview.Preview
 import com.g1.sketchbook.diary.DiaryDayScreen
-import com.g1.sketchbook.diary.DiaryMonthScreen
-import com.g1.sketchbook.diary.DiaryYearScreen
+import com.g1.sketchbook.diary.DiaryCalendarScreen
 import com.g1.sketchbook.sketchbook.SketchbookTab
 import com.g1.sketchbook.sketchbook.WType
 import com.g1.sketchbook.ui.main.MainTabLayout
@@ -36,10 +35,10 @@ private fun PictureCalendarPreview() = PreviewTheme { PictureCalendarSample() }
 private fun PictureCalendarLandscapePreview() = PreviewTheme { PictureCalendarSample() }
 
 @Composable
-private fun PictureCalendarSample() = DiaryMonthScreen(
-    onBack = {}, day = "2026-08-12", onOpenDiary = {}, onOpenPoster = { _, _ -> },
-    previewMarkedDates = PreviewDiaryDates, previewPicture = remember { sampleDiarySketch(paper = false) },
-)
+private fun PictureCalendarSample(year: Boolean = false) = MainTabLayout(tab = 3, onTab = {}) {
+    DiaryCalendarScreen(onOpenDiary = {}, onOpenDay = {}, previewMarkedDates = PreviewDiaryDates,
+        previewPicture = remember { sampleDiarySketch(paper = false) }, previewYear = year)
+}
 
 @Preview(name = "15Y Year calendar", showBackground = true, widthDp = PREVIEW_WIDTH, heightDp = PREVIEW_HEIGHT)
 @Composable
@@ -50,10 +49,7 @@ private fun YearCalendarPreview() = PreviewTheme { YearCalendarSample() }
 private fun YearCalendarLandscapePreview() = PreviewTheme { YearCalendarSample() }
 
 @Composable
-private fun YearCalendarSample() {
-    val sketch = remember { sampleDiarySketch(paper = false) }
-    DiaryYearScreen(year = 2026, onBack = {}, onYear = {}, onOpenDay = {}, onOpenMonth = {}, previewPictures = PreviewDiaryDates.associateWith { sketch })
-}
+private fun YearCalendarSample() = PictureCalendarSample(year = true)
 
 @Preview(name = "16 Diary day - empty", showBackground = true, widthDp = PREVIEW_WIDTH, heightDp = PREVIEW_HEIGHT)
 @Composable

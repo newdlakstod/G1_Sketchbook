@@ -71,7 +71,6 @@ private fun MainTabPreview(tab: Int) {
             onSetAvatarImage = {},
             onOpenBook = {},
             onOpenDiary = {},
-            onOpenMonth = {},
             previewBooks = PreviewBooks,
             previewDiaryDates = PreviewDiaryDates,
         )
