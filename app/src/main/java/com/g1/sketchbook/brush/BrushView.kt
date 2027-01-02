@@ -517,10 +517,10 @@ class BrushView(context: Context, attrs: AttributeSet? = null) : View(context, a
         l.info = l.info.copy(visible = !l.info.visible)
     }
 
-    /** 한 칸 위(+1)나 아래(-1)로 옮긴다. */
+    /** [step]칸 위(+)나 아래(-)로 옮긴다. */
     fun moveLayer(id: Int, step: Int) = editLayer(id) { at ->
         val to = at + step
-        if (to !in layers.indices) return@editLayer
+        if (step == 0 || to !in layers.indices) return
         val now = active
         layers.add(to, layers.removeAt(at))
         activeAt = layers.indexOf(now)

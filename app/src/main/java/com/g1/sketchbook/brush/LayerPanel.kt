@@ -4,10 +4,15 @@ import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,8 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.InvertColors
 import androidx.compose.material.icons.filled.VerticalAlignBottom
@@ -42,21 +46,33 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -65,11 +81,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.zIndex
 import com.g1.sketchbook.data.LayerInfo
 import com.g1.sketchbook.data.MAX_LAYERS
 import com.g1.sketchbook.ui.bounceClick
 import com.g1.sketchbook.ui.theme.DaymoryTeal
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/** 끌고 있는 레이어 줄. [y]는 제자리에서 벗어난 거리(px, 아래가 +), [steps]는 위로 몇 칸 옮겨 놓일지. */
+private class LiftedLayer {
+    var id by mutableIntStateOf(0)
+    var y by mutableFloatStateOf(0f)
+    var steps by mutableIntStateOf(0)
+    /** 손을 뗀 뒤 새 자리로 돌아가는 중. */
+    var landing by mutableStateOf(false)
+    var job: Job? = null
+}
+
+/** 아래에서 위 순서로 [at]번째인 줄을 [y]만큼(아래가 +) 끌었을 때 위로 몇 칸 옮길지. 이웃 줄의 절반을 넘으면 자리를 바꾼다. */
+internal fun layerSteps(y: Float, row: Float, at: Int, count: Int): Int =
+    if (row <= 0f) 0 else (-y / row).roundToInt().coerceIn(-at, count - 1 - at)
 
 /** 버튼바의 레이어 버튼과 그 창. [layers]는 [BrushView.onLayersChanged]가 알려 준 아래에서 위 순서. 레이어가 둘 이상이면 청록색이 된다. */
 @Composable
@@ -96,6 +130,22 @@ private fun LayerPanel(layers: List<LayerInfo>, active: Int, page: Int, view: ()
     val context = LocalContext.current
     var deleting by remember { mutableIntStateOf(0) }
     val colors = MaterialTheme.colorScheme
+    val lifted = remember { LiftedLayer() }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val between = with(LocalDensity.current) { 6.dp.toPx() }
+    var rowHeight by remember { mutableIntStateOf(0) }
+    val latest by rememberUpdatedState(layers)
+    fun drop() {
+        val id = lifted.id
+        view()?.moveLayer(id, lifted.steps)
+        lifted.y += lifted.steps * (rowHeight + between)
+        lifted.steps = 0; lifted.landing = true
+        lifted.job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            animate(lifted.y, 0f, animationSpec = spring(0.8f, Spring.StiffnessMediumLow)) { v, _ -> lifted.y = v }
+            lifted.id = 0; lifted.landing = false
+        }
+    }
     Surface(shape = MaterialTheme.shapes.large, color = colors.surface, shadowElevation = 10.dp, tonalElevation = 3.dp) {
         Column(
             Modifier.width(264.dp).verticalScroll(rememberScrollState()).padding(12.dp).animateContentSize(),
@@ -103,7 +153,8 @@ private fun LayerPanel(layers: List<LayerInfo>, active: Int, page: Int, view: ()
         ) {
             Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("레이어", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Text("  ${layers.size}/$MAX_LAYERS", fontSize = 13.sp, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Text("  ${layers.size}/$MAX_LAYERS", fontSize = 13.sp, color = colors.onSurfaceVariant)
+                Text(if (layers.size > 1) "길게 눌러 옮기기" else "", fontSize = 11.sp, color = colors.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.weight(1f).padding(horizontal = 6.dp))
                 if (layers.size < MAX_LAYERS) IconBtn(Icons.Filled.Add, "레이어 추가") {
                     if (view()?.addLayer() == false) Toast.makeText(context, "메모리가 모자라 레이어를 더 놓을 수 없어요", Toast.LENGTH_SHORT).show()
                 }
@@ -113,10 +164,57 @@ private fun LayerPanel(layers: List<LayerInfo>, active: Int, page: Int, view: ()
                 // 창이 열려 있는 동안에는 그림이 바뀌지 않으므로, 합치거나 지워서 목록이 달라질 때만 다시 만든다.
                 val thumb = remember(page, layers.map { it.id }.toSet()) { view()?.layerThumb(l.id, 132)?.asImageBitmap() }
                 val back by animateColorAsState(if (on) DaymoryTeal.copy(alpha = 0.14f) else Color.Transparent, label = "고른 레이어")
+                val at = layers.indexOf(l)
+                val up = lifted.id == l.id && !lifted.landing
+                val raised by animateFloatAsState(if (up) 1f else 0f, spring(0.7f, Spring.StiffnessMedium), label = "집어 들기")
+                // 끄는 줄이 지나간 자리만큼 비켜 준다.
+                val from = layers.indexOfFirst { it.id == lifted.id }
+                val makeWay = when {
+                    from < 0 || lifted.landing || at == from -> 0
+                    at > from && at <= from + lifted.steps -> 1
+                    at < from && at >= from + lifted.steps -> -1
+                    else -> 0
+                }
+                val aside by animateFloatAsState(makeWay * (rowHeight + between), spring(0.8f, Spring.StiffnessMediumLow), label = "비켜 주기")
+                val shape = RoundedCornerShape(16.dp)
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(back)
+                    Modifier.zIndex(if (lifted.id == l.id) 1f else 0f).fillMaxWidth().heightIn(min = 60.dp).onSizeChanged { rowHeight = it.height }
+                        .graphicsLayer {
+                            // 자리가 실제로 바뀐 뒤에는 비켜 준 거리가 남아 있으면 안 된다.
+                            translationY = if (lifted.id == l.id) lifted.y else if (lifted.id == 0 || lifted.landing) 0f else aside
+                            scaleX = 1f + 0.03f * raised; scaleY = scaleX
+                        }
+                        .shadow((8f * raised).dp, shape).clip(shape).background(if (raised > 0f) back.compositeOver(colors.surface) else back)
                         .clickable(role = Role.Button, onClickLabel = "이 레이어에 그리기") { view()?.selectLayer(l.id) }
-                        .semantics { selected = on }.padding(6.dp),
+                        .pointerInput(l.id) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    if (latest.size > 1 && (lifted.id == 0 || lifted.landing)) {
+                                        lifted.job?.cancel()
+                                        lifted.id = l.id; lifted.y = 0f; lifted.steps = 0; lifted.landing = false
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                },
+                                onDragEnd = { if (lifted.id == l.id && !lifted.landing) drop() },
+                                onDragCancel = { if (lifted.id == l.id && !lifted.landing) { lifted.steps = 0; drop() } },
+                            ) { change, drag ->
+                                change.consume()
+                                if (lifted.id == l.id && !lifted.landing) {
+                                    val row = rowHeight + between
+                                    val now = latest.indexOfFirst { it.id == l.id }
+                                    // 맨 위와 맨 아래 줄을 많이 벗어나지 않게 한다.
+                                    lifted.y = (lifted.y + drag.y).coerceIn(-(latest.lastIndex - now) * row - between * 2, now * row + between * 2)
+                                    lifted.steps = layerSteps(lifted.y, row, now, latest.size)
+                                }
+                            }
+                        }
+                        .semantics {
+                            selected = on
+                            customActions = listOfNotNull(
+                                if (at < layers.lastIndex) CustomAccessibilityAction("위로 옮기기") { view()?.moveLayer(l.id, 1); true } else null,
+                                if (at > 0) CustomAccessibilityAction("아래로 옮기기") { view()?.moveLayer(l.id, -1); true } else null,
+                            )
+                        }.padding(6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(Color.White).border(if (on) 2.dp else 1.dp, if (on) DaymoryTeal else colors.outlineVariant, RoundedCornerShape(10.dp))) {
@@ -147,8 +245,6 @@ private fun LayerPanel(layers: List<LayerInfo>, active: Int, page: Int, view: ()
                     Text("${(now.opacity * 100).roundToInt()}%", fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.width(36.dp))
                 }
                 Row(Modifier.fillMaxWidth()) {
-                    LayerAction(Icons.Filled.ArrowUpward, "위로", at < layers.lastIndex) { view()?.moveLayer(now.id, 1) }
-                    LayerAction(Icons.Filled.ArrowDownward, "아래로", at > 0) { view()?.moveLayer(now.id, -1) }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
                         LayerAction(Icons.Filled.InvertColors, "색 섞기", at > 0 || now.blend, on = now.blend) { view()?.setLayerBlend(now.id, !now.blend) }
                     LayerAction(Icons.Filled.VerticalAlignBottom, "합치기", at > 0 && layers[at - 1].visible) { view()?.mergeDown(now.id) }
